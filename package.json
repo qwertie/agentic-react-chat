@@ -4,6 +4,12 @@
   "description": "Modular, stylable, reactive React components and plugin stack for agentic chat interfaces (in-browser sandbox and server/desktop modes)",
   "license": "MIT",
   "author": "David Piepgrass",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qwertie/agentic-react-chat.git"
+  },
+  "homepage": "https://github.com/qwertie/agentic-react-chat",
+  "bugs": "https://github.com/qwertie/agentic-react-chat/issues",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

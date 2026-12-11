@@ -12,6 +12,7 @@ import type { InferenceEvent, InferenceProvider } from '../types.js';
 
 afterEach(() => {
     cleanup();
+    localStorage.clear();
 });
 
 function makeMockProvider(replyText = 'See `src/app.ts` and `Widget`.'): InferenceProvider {
@@ -161,5 +162,53 @@ describe('AgentChat end-to-end UI', () => {
             />,
         );
         expect(screen.getByTestId('custom-tabs')).toHaveTextContent('CustomReport.html');
+    });
+
+    it('shows a yellow-tinted New conversation draft at the top and preserves it across thread & tab switches', async () => {
+        const store = makeMemoryStore();
+        const controller = new ChatController({
+            provider: makeMockProvider('Saved reply'),
+            store,
+            autoTitle: false,
+            draftStorageKey: 'test.arc.drafts',
+        });
+        await controller.init();
+        await controller.send('Existing thread');
+
+        const { container, unmount } = render(<AgentChat controller={controller} />);
+        // Click "+" to start a new conversation and type a draft
+        fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
+        const textarea = screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement;
+        fireEvent.change(textarea, { target: { value: 'Unsent prompt I do not want to lose' } });
+
+        // Yellow-tinted draft item appears as the very first item in ThreadList
+        const items = container.querySelectorAll('.arc-thread-item');
+        expect(items[0]).toHaveClass('arc-thread-draft');
+        expect(items[0].textContent).toContain('New conversation');
+        expect(items[0].textContent).toContain('Unsent prompt I do not want to lose');
+
+        // Switch to existing thread: composer clears for that thread, draft row stays at top
+        fireEvent.click(items[1]);
+        await waitFor(() => {
+            expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('');
+        });
+        expect(container.querySelector('.arc-thread-item.arc-thread-draft')).toBeTruthy();
+
+        // Click New conversation draft row: restores unsent prompt
+        fireEvent.click(container.querySelector('.arc-thread-item.arc-thread-draft')!);
+        expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value)
+            .toBe('Unsent prompt I do not want to lose');
+
+        // Simulate tab switch (unmount + new controller mounting against same store & localStorage)
+        unmount();
+        const controller2 = new ChatController({
+            provider: makeMockProvider('Saved reply'),
+            store,
+            autoTitle: false,
+            draftStorageKey: 'test.arc.drafts',
+        });
+        await controller2.init();
+        expect(controller2.hasNewConversationDraft).toBe(true);
+        expect(controller2.composerDraft).toBe('Unsent prompt I do not want to lose');
     });
 });

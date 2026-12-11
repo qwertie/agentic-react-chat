@@ -25,6 +25,8 @@
     --arc-ok: #15803d;
     --arc-context-bar-bg: rgba(100, 116, 139, 0.22);
     --arc-repeat-bg: rgba(245, 158, 11, 0.18);
+    --arc-draft-bg: #fef9c3;
+    --arc-draft-border: #eab308;
     --arc-overhang-shadow: -6px 0 24px rgba(15, 23, 42, 0.14);
     --arc-font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     --arc-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
@@ -294,6 +296,22 @@
 
 .arc-thread-item.arc-settled {
     opacity: 0.72;
+}
+
+.arc-thread-item.arc-thread-draft {
+    background: var(--arc-draft-bg);
+    border-color: var(--arc-draft-border);
+}
+
+.arc-thread-item.arc-thread-draft:hover {
+    background: var(--arc-draft-bg);
+    filter: brightness(0.97);
+}
+
+.arc-thread-item.arc-thread-draft.arc-active {
+    background: var(--arc-draft-bg);
+    border-color: var(--arc-draft-border);
+    box-shadow: inset 3px 0 0 var(--arc-draft-border);
 }
 
 .arc-thread-title {

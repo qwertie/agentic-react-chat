@@ -29,6 +29,10 @@ export interface ChatColors {
     contextBarBg?: string;
     /** Background tint for detected repeated phrases. */
     repeatBg?: string;
+    /** Yellow-tinted background for the unsent "new conversation" draft item in `ThreadList`. */
+    draftThreadBg?: string;
+    /** Border color for the unsent "new conversation" draft item in `ThreadList`. */
+    draftThreadBorder?: string;
     /** Shadow used when one pane overhangs the other in `OverhangSplitPane`. */
     overhangShadow?: string;
 }
@@ -77,6 +81,8 @@ export const lightColors: ChatColors = {
     ok: '#15803d',
     contextBarBg: 'rgba(100, 116, 139, 0.22)',
     repeatBg: 'rgba(245, 158, 11, 0.18)',
+    draftThreadBg: '#fef9c3',
+    draftThreadBorder: '#eab308',
     overhangShadow: '-6px 0 24px rgba(15, 23, 42, 0.14)',
 };
 
@@ -105,6 +111,8 @@ export const darkColors: ChatColors = {
     ok: '#4ade80',
     contextBarBg: 'rgba(148, 163, 184, 0.20)',
     repeatBg: 'rgba(251, 191, 36, 0.16)',
+    draftThreadBg: 'rgba(234, 179, 8, 0.18)',
+    draftThreadBorder: 'rgba(234, 179, 8, 0.45)',
     overhangShadow: '-8px 0 28px rgba(0, 0, 0, 0.45)',
 };
 
@@ -156,6 +164,8 @@ const COLOR_VAR_MAP: Record<Exclude<keyof ChatColors, 'colorScheme'>, string> = 
     ok: '--arc-ok',
     contextBarBg: '--arc-context-bar-bg',
     repeatBg: '--arc-repeat-bg',
+    draftThreadBg: '--arc-draft-bg',
+    draftThreadBorder: '--arc-draft-border',
     overhangShadow: '--arc-overhang-shadow',
 };
 

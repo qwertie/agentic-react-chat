@@ -34,6 +34,8 @@ import { buildSystemPrompt } from './system-prompt.js';
 const DEFAULT_WINDOW_SIZE = 20;
 const DEFAULT_MAX_TOOL_ROUNDS = 20;
 const MAX_RECENT_FOLDERS = 20;
+const NEW_CONVERSATION_KEY = '__new__';
+const DEFAULT_DRAFT_STORAGE_KEY = 'arc.drafts';
 const AUTO_TITLE_SYSTEM_PROMPT =
     'Generate a concise 3-6 word title for this conversation. Output only the title without quotes.';
 
@@ -51,6 +53,8 @@ export interface ChatControllerOptions {
     recentFolders?: readonly string[];
     temperature?: number;
     maxTokens?: number;
+    /** `localStorage` key for persisting unsent drafts across tab/page reloads (`false` disables). */
+    draftStorageKey?: string | false;
 }
 
 /** Optional per-prompt overrides accepted by `ChatController.send`. */
@@ -59,6 +63,8 @@ export interface SendOverrides {
     workingFolder?: string;
     temperature?: number;
     maxTokens?: number;
+    /** `localStorage` key for persisting unsent drafts across tab/page reloads (`false` disables). */
+    draftStorageKey?: string | false;
 }
 
 interface PendingQuestionEntry {
@@ -76,6 +82,8 @@ interface CapturedRunSettings {
     workingFolder?: string;
     temperature?: number;
     maxTokens?: number;
+    /** `localStorage` key for persisting unsent drafts across tab/page reloads (`false` disables). */
+    draftStorageKey?: string | false;
 }
 
 /** Central state container and agentic tool loop orchestrator for chat UIs. */
@@ -85,6 +93,7 @@ export class ChatController extends WatchableBase {
     private readonly maxToolRounds: number;
     private readonly defaultTemperature: number | undefined;
     private readonly defaultMaxTokens: number | undefined;
+    private readonly draftStorageKey: string | false;
 
     private readonly _provider: InferenceProvider;
     private readonly _plugins: readonly ToolPlugin[];
@@ -119,6 +128,8 @@ export class ChatController extends WatchableBase {
     private readonly turnWireMessages = new Map<string, ProviderMessage[]>();
     private readonly pendingQuestions = new Map<string, PendingQuestionEntry>();
     private readonly queuedAsyncAnswers = new Map<string, string[]>();
+    private readonly drafts = new Map<string, { text: string; pictures: ImageAttachment[] }>();
+    private preferNewOnInit = false;
 
     constructor(options: ChatControllerOptions) {
         super();
@@ -131,10 +142,17 @@ export class ChatController extends WatchableBase {
         this.maxToolRounds = options.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
         this.defaultTemperature = options.temperature;
         this.defaultMaxTokens = options.maxTokens;
+        this.draftStorageKey = options.draftStorageKey ?? DEFAULT_DRAFT_STORAGE_KEY;
         this._workingFolder = options.initialWorkingFolder;
         this._recentFolders = buildRecentFolders(options.initialWorkingFolder, options.recentFolders);
         this._autoTitleEnabled = resolveInitialAutoTitle(options.autoTitle, options.provider);
         this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
+        this.loadPersistedDrafts();
+        const initialNew = this.drafts.get(NEW_CONVERSATION_KEY);
+        if (initialNew) {
+            this._composerDraft = initialNew.text;
+            this._composerPictures = [...initialNew.pictures];
+        }
     }
 
     get threads(): readonly ThreadMeta[] {
@@ -183,6 +201,25 @@ export class ChatController extends WatchableBase {
 
     get composerPictures(): readonly ImageAttachment[] {
         return this._composerPictures;
+    }
+
+    /** True when the user has unsent text or pictures in the special "new conversation" draft. */
+    get hasNewConversationDraft(): boolean {
+        const entry = this.drafts.get(NEW_CONVERSATION_KEY);
+        return Boolean(entry && (entry.text.trim().length > 0 || entry.pictures.length > 0));
+    }
+
+    /** Short preview line for the unsent "new conversation" draft shown at the top of `ThreadList`. */
+    get newConversationDraftPreview(): string {
+        const entry = this.drafts.get(NEW_CONVERSATION_KEY);
+        if (!entry) {
+            return '';
+        }
+        const firstLine = entry.text.trim().split(/\r?\n/, 1)[0] ?? '';
+        if (firstLine) {
+            return firstLine.slice(0, 80);
+        }
+        return entry.pictures.length > 0 ? t('{n} picture(s)', { n: entry.pictures.length }) : '';
     }
 
     get annotations(): ThreadAnnotations {
@@ -237,15 +274,39 @@ export class ChatController extends WatchableBase {
         return this._systemPrompt;
     }
 
-    /** Loads persisted threads and activates the most recent thread if one exists. */
+    /** Loads persisted threads and activates the unsent new-conversation draft (if active) or latest thread. */
     async init(): Promise<void> {
         await this.refreshThreads();
+        if (this.preferNewOnInit && this.hasNewConversationDraft) {
+            this.startNewConversation();
+            return;
+        }
         if (this._threads.length > 0) {
             await this.selectThread(this._threads[0].id);
         } else {
             this.resetActiveThreadState();
+            this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
             this.notify();
         }
+    }
+
+    /** Switches to the unsent "new conversation" state, preserving any existing draft text/pictures. */
+    startNewConversation(): void {
+        this.resetActiveThreadState();
+        this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
+        this.persistDrafts(NEW_CONVERSATION_KEY);
+        this.notify();
+    }
+
+    /** Clears the unsent "new conversation" draft from memory and storage. */
+    discardNewConversationDraft(): void {
+        this.drafts.delete(NEW_CONVERSATION_KEY);
+        if (this._activeThreadId === undefined) {
+            this._composerDraft = '';
+            this._composerPictures = [];
+        }
+        this.persistDrafts();
+        this.notify();
     }
 
     /** Creates and selects a fresh empty thread. */
@@ -272,6 +333,8 @@ export class ChatController extends WatchableBase {
         this._totalTurns = 0;
         this._annotations = makeEmptyAnnotations();
         this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
+        this.loadDraftIntoComposer(meta.id);
+        this.persistDrafts(meta.id);
         this.notify();
         return meta;
     }
@@ -300,6 +363,8 @@ export class ChatController extends WatchableBase {
             this._workingFolder = meta.workingFolder;
         }
         this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
+        this.loadDraftIntoComposer(id);
+        this.persistDrafts(id);
         this.notify();
     }
 
@@ -344,6 +409,7 @@ export class ChatController extends WatchableBase {
             maxTokens: overrides?.maxTokens ?? this.defaultMaxTokens,
         };
 
+        const wasNew = !this._activeThreadId;
         this._busy = true;
         this._busyThreadId = this._activeThreadId;
         let handedOff = false;
@@ -354,8 +420,10 @@ export class ChatController extends WatchableBase {
             }
             const threadId = this._activeThreadId!;
             this._busyThreadId = threadId;
+            this.drafts.delete(wasNew ? NEW_CONVERSATION_KEY : threadId);
             this._composerDraft = '';
             this._composerPictures = [];
+            this.persistDrafts(threadId);
             handedOff = true;
             await this.sendOnThread(threadId, text, pics, captured);
         } finally {
@@ -410,6 +478,7 @@ export class ChatController extends WatchableBase {
         this._annotations = annotations;
         this._composerDraft = removed.content;
         this._composerPictures = removed.pictures ? [...removed.pictures] : [];
+        this.saveCurrentDraftToMap();
         this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
         await this.refreshThreads();
         this.notify();
@@ -478,6 +547,8 @@ export class ChatController extends WatchableBase {
         }
         this.cancelQuestionsForTurns(turnIds);
         this.queuedAsyncAnswers.delete(id);
+        this.drafts.delete(id);
+        this.persistDrafts();
 
         await this.store.deleteThread(id);
         await this.refreshThreads();
@@ -692,6 +763,7 @@ export class ChatController extends WatchableBase {
         this._composerDraft = this._composerDraft.trim().length > 0
             ? `${this._composerDraft}\n\n${note.text}`
             : note.text;
+        this.saveCurrentDraftToMap();
         this._annotations = {
             ...this._annotations,
             notes: this._annotations.notes.map(item => (
@@ -702,16 +774,97 @@ export class ChatController extends WatchableBase {
         this.notify();
     }
 
-    /** Sets the current composer draft text. */
+    /** Sets the current composer draft text and persists it per thread (or new-conversation draft). */
     setComposerDraft(text: string): void {
         this._composerDraft = text;
+        this.saveCurrentDraftToMap();
         this.notify();
     }
 
-    /** Sets the current composer attached pictures. */
+    /** Sets the current composer attached pictures and persists them per thread. */
     setComposerPictures(pics: readonly ImageAttachment[]): void {
         this._composerPictures = [...pics];
+        this.saveCurrentDraftToMap();
         this.notify();
+    }
+
+    private currentDraftKey(): string {
+        return this._activeThreadId ?? NEW_CONVERSATION_KEY;
+    }
+
+    private loadDraftIntoComposer(key: string): void {
+        const entry = this.drafts.get(key);
+        this._composerDraft = entry?.text ?? '';
+        this._composerPictures = entry ? [...entry.pictures] : [];
+    }
+
+    private saveCurrentDraftToMap(): void {
+        const key = this.currentDraftKey();
+        if (this._composerDraft.trim().length > 0 || this._composerPictures.length > 0) {
+            this.drafts.set(key, {
+                text: this._composerDraft,
+                pictures: [...this._composerPictures],
+            });
+        } else {
+            this.drafts.delete(key);
+        }
+        this.persistDrafts(key);
+    }
+
+    private loadPersistedDrafts(): void {
+        if (!this.draftStorageKey || typeof localStorage === 'undefined') {
+            return;
+        }
+        try {
+            const raw = localStorage.getItem(this.draftStorageKey);
+            if (!raw) {
+                return;
+            }
+            const parsed = JSON.parse(raw) as {
+                activeKey?: string;
+                entries?: Record<string, { text?: string; pictures?: ImageAttachment[] }>;
+            };
+            if (parsed.activeKey === NEW_CONVERSATION_KEY) {
+                this.preferNewOnInit = true;
+            }
+            if (parsed.entries && typeof parsed.entries === 'object') {
+                for (const [key, entry] of Object.entries(parsed.entries)) {
+                    const text = typeof entry?.text === 'string' ? entry.text : '';
+                    const pictures = Array.isArray(entry?.pictures) ? entry.pictures : [];
+                    if (text.trim().length > 0 || pictures.length > 0) {
+                        this.drafts.set(key, { text, pictures });
+                    }
+                }
+            }
+        } catch { /* ignore corrupt or unavailable storage */ }
+    }
+
+    private persistDrafts(activeKey?: string): void {
+        if (!this.draftStorageKey || typeof localStorage === 'undefined') {
+            return;
+        }
+        const entries: Record<string, { text: string; pictures: ImageAttachment[] }> = {};
+        for (const [key, val] of this.drafts.entries()) {
+            entries[key] = val;
+        }
+        const payload = { activeKey: activeKey ?? this.currentDraftKey(), entries };
+        try {
+            localStorage.setItem(this.draftStorageKey, JSON.stringify(payload));
+        } catch {
+            // Quota fallback: keep draft text without pictures
+            const textOnly: Record<string, { text: string; pictures: ImageAttachment[] }> = {};
+            for (const [key, val] of this.drafts.entries()) {
+                if (val.text.trim().length > 0) {
+                    textOnly[key] = { text: val.text, pictures: [] };
+                }
+            }
+            try {
+                localStorage.setItem(this.draftStorageKey, JSON.stringify({
+                    activeKey: payload.activeKey,
+                    entries: textOnly,
+                }));
+            } catch { /* storage full or disabled */ }
+        }
     }
 
     /** Cancels pending operations and disposes all registered plugins. */

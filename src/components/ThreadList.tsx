@@ -16,7 +16,7 @@ export interface ThreadListProps {
 }
 
 interface ContextMenuState {
-    threadId: string;
+    threadId: string | '__new__';
     x: number;
     y: number;
 }
@@ -95,12 +95,14 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         }
     }, [renamingId]);
 
-    const menuThread = menu
+    const isDraftMenu = menu?.threadId === '__new__';
+    const menuThread = menu && !isDraftMenu
         ? controller.threads.find(thread => thread.id === menu.threadId)
         : undefined;
     const isMenuThreadBusy = Boolean(
         menuThread && controller.busy && controller.busyThreadId === menuThread.id,
     );
+    const showDraftRow = controller.hasNewConversationDraft;
 
     return (
         <aside {...makePartProps(p, 'arc-thread-list')} aria-label={t('Conversations')}>
@@ -118,14 +120,42 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     className="arc-icon-btn"
                     title={t('New chat')}
                     aria-label={t('New chat')}
-                    onClick={() => void controller.newThread()}
+                    onClick={() => controller.startNewConversation()}
                 >
                     {icons.newChat}
                 </button>
             </div>
 
             <div className="arc-thread-items" role="list">
-                {visibleThreads.length === 0 ? (
+                {showDraftRow && (
+                    <div
+                        role="listitem"
+                        tabIndex={0}
+                        aria-current={controller.activeThreadId === undefined ? 'true' : undefined}
+                        className={cx(
+                            'arc-thread-item arc-thread-draft',
+                            controller.activeThreadId === undefined && 'arc-active',
+                        )}
+                        data-thread-id="__new__"
+                        onClick={() => controller.startNewConversation()}
+                        onKeyDown={e => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                controller.startNewConversation();
+                            }
+                        }}
+                        onContextMenu={e => {
+                            e.preventDefault();
+                            setMenu({ threadId: '__new__', x: e.clientX, y: e.clientY });
+                        }}
+                    >
+                        <div className="arc-thread-title">{t('New conversation')}</div>
+                        <div className="arc-thread-meta">
+                            <span>{controller.newConversationDraftPreview || t('Unsent draft')}</span>
+                        </div>
+                    </div>
+                )}
+                {visibleThreads.length === 0 && !showDraftRow ? (
                     <div className="arc-thread-meta" style={{ padding: '12px 8px' }}>
                         {hasSearch ? t('No matching chats') : t('No chats yet')}
                     </div>
@@ -165,6 +195,27 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     </label>
                 )}
             </div>
+
+            {menu && isDraftMenu && (
+                <div
+                    ref={menuRef}
+                    className="arc-context-menu"
+                    role="menu"
+                    style={{ left: menu.x, top: menu.y }}
+                >
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="arc-context-menu-item arc-danger"
+                        onClick={() => {
+                            setMenu(undefined);
+                            controller.discardNewConversationDraft();
+                        }}
+                    >
+                        {t('Discard draft')}
+                    </button>
+                </div>
+            )}
 
             {menu && menuThread && (
                 <div
