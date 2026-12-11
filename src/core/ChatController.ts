@@ -1,0 +1,1524 @@
+import { t } from '../i18n.js';
+import { WatchableBase } from '../reactivity.js';
+import { makeIndexedDBStore } from '../store/indexeddb-store.js';
+import { derivePreviewFromTurns, makeEmptyAnnotations, makeMemoryStore } from '../store/memory-store.js';
+import type {
+    BlockAnnotation,
+    ChatTurn,
+    ContextUsage,
+    EffortLevel,
+    HtmlFileLink,
+    ImageAttachment,
+    InferenceProvider,
+    InlineHtmlBlock,
+    MarginNote,
+    PanelTab,
+    ProviderMessage,
+    ProviderToolSpec,
+    QuestionRecord,
+    SystemPromptConfig,
+    ThreadAnnotations,
+    ThreadMeta,
+    ThreadSearchHit,
+    ThreadStore,
+    ToolCallRecord,
+    ToolCallResult,
+    ToolDefinition,
+    ToolExecutionContext,
+    ToolPlugin,
+    TurnMetrics,
+    WorkspaceAdapter,
+} from '../types.js';
+import { buildSystemPrompt } from './system-prompt.js';
+
+const DEFAULT_WINDOW_SIZE = 20;
+const DEFAULT_MAX_TOOL_ROUNDS = 20;
+const MAX_RECENT_FOLDERS = 20;
+const AUTO_TITLE_SYSTEM_PROMPT =
+    'Generate a concise 3-6 word title for this conversation. Output only the title without quotes.';
+
+/** Configuration options for `ChatController`. */
+export interface ChatControllerOptions {
+    provider: InferenceProvider;
+    store?: ThreadStore;
+    plugins?: readonly ToolPlugin[];
+    systemPrompt?: SystemPromptConfig;
+    /** `'auto'` enables auto-title when `provider.getCapabilities().maxConcurrency > 1`. */
+    autoTitle?: 'auto' | boolean;
+    windowSize?: number;
+    maxToolRounds?: number;
+    initialWorkingFolder?: string;
+    recentFolders?: readonly string[];
+    temperature?: number;
+    maxTokens?: number;
+}
+
+/** Optional per-prompt overrides accepted by `ChatController.send`. */
+export interface SendOverrides {
+    effort?: EffortLevel;
+    workingFolder?: string;
+    temperature?: number;
+    maxTokens?: number;
+}
+
+interface PendingQuestionEntry {
+    threadId: string;
+    turnId: string;
+    record: QuestionRecord;
+    async: boolean;
+    resolve?: (record: QuestionRecord) => void;
+    timer?: ReturnType<typeof setTimeout>;
+    cleanupAbort?: () => void;
+}
+
+interface CapturedRunSettings {
+    effort?: EffortLevel;
+    workingFolder?: string;
+    temperature?: number;
+    maxTokens?: number;
+}
+
+/** Central state container and agentic tool loop orchestrator for chat UIs. */
+export class ChatController extends WatchableBase {
+    private readonly store: ThreadStore;
+    private readonly windowSize: number;
+    private readonly maxToolRounds: number;
+    private readonly defaultTemperature: number | undefined;
+    private readonly defaultMaxTokens: number | undefined;
+
+    private readonly _provider: InferenceProvider;
+    private readonly _plugins: readonly ToolPlugin[];
+    private readonly _systemPrompt: SystemPromptConfig | undefined;
+    private readonly _workspace: WorkspaceAdapter | undefined;
+
+    private _threads: ThreadMeta[] = [];
+    private _activeThreadId: string | undefined;
+    private _turns: ChatTurn[] = [];
+    private _windowStartIndex = 0;
+    private _hasEarlierTurns = false;
+    private _totalTurns = 0;
+    private _busy = false;
+    private _busyThreadId: string | undefined;
+    private _effort: EffortLevel | undefined;
+    private _workingFolder: string | undefined;
+    private _recentFolders: string[] = [];
+    private _composerDraft = '';
+    private _composerPictures: ImageAttachment[] = [];
+    private _annotations: ThreadAnnotations = makeEmptyAnnotations();
+    private _panelTabs: PanelTab[] = [];
+    private _activePanelTabId: string | undefined;
+    private _rightPanelOpen = false;
+    private _contextUsage: ContextUsage = { usedTokens: 0 };
+    private _searchQuery = '';
+    private _searchHits: ThreadSearchHit[] = [];
+    private _showArchived = false;
+    private _autoTitleEnabled: boolean;
+
+    private abortController: AbortController | undefined;
+    private selectSeq = 0;
+    private readonly turnWireMessages = new Map<string, ProviderMessage[]>();
+    private readonly pendingQuestions = new Map<string, PendingQuestionEntry>();
+    private readonly queuedAsyncAnswers = new Map<string, string[]>();
+
+    constructor(options: ChatControllerOptions) {
+        super();
+        this._provider = options.provider;
+        this._plugins = options.plugins ? [...options.plugins] : [];
+        this._systemPrompt = options.systemPrompt;
+        this._workspace = findFirstWorkspace(this._plugins);
+        this.store = options.store ?? (typeof indexedDB !== 'undefined' ? makeIndexedDBStore() : makeMemoryStore());
+        this.windowSize = options.windowSize ?? DEFAULT_WINDOW_SIZE;
+        this.maxToolRounds = options.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
+        this.defaultTemperature = options.temperature;
+        this.defaultMaxTokens = options.maxTokens;
+        this._workingFolder = options.initialWorkingFolder;
+        this._recentFolders = buildRecentFolders(options.initialWorkingFolder, options.recentFolders);
+        this._autoTitleEnabled = resolveInitialAutoTitle(options.autoTitle, options.provider);
+        this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
+    }
+
+    get threads(): readonly ThreadMeta[] {
+        return this._threads;
+    }
+
+    get activeThreadId(): string | undefined {
+        return this._activeThreadId;
+    }
+
+    get turns(): readonly ChatTurn[] {
+        return this._turns;
+    }
+
+    get hasEarlierTurns(): boolean {
+        return this._hasEarlierTurns;
+    }
+
+    get totalTurns(): number {
+        return this._totalTurns;
+    }
+
+    get busy(): boolean {
+        return this._busy;
+    }
+
+    get busyThreadId(): string | undefined {
+        return this._busyThreadId;
+    }
+
+    get effort(): EffortLevel | undefined {
+        return this._effort;
+    }
+
+    get workingFolder(): string | undefined {
+        return this._workingFolder;
+    }
+
+    get recentFolders(): readonly string[] {
+        return this._recentFolders;
+    }
+
+    get composerDraft(): string {
+        return this._composerDraft;
+    }
+
+    get composerPictures(): readonly ImageAttachment[] {
+        return this._composerPictures;
+    }
+
+    get annotations(): ThreadAnnotations {
+        return this._annotations;
+    }
+
+    get panelTabs(): readonly PanelTab[] {
+        return this._panelTabs;
+    }
+
+    get activePanelTabId(): string | undefined {
+        return this._activePanelTabId;
+    }
+
+    get rightPanelOpen(): boolean {
+        return this._rightPanelOpen;
+    }
+
+    get contextUsage(): ContextUsage {
+        return this._contextUsage;
+    }
+
+    get searchQuery(): string {
+        return this._searchQuery;
+    }
+
+    get searchHits(): readonly ThreadSearchHit[] {
+        return this._searchHits;
+    }
+
+    get showArchived(): boolean {
+        return this._showArchived;
+    }
+
+    get autoTitleEnabled(): boolean {
+        return this._autoTitleEnabled;
+    }
+
+    get workspace(): WorkspaceAdapter | undefined {
+        return this._workspace;
+    }
+
+    get provider(): InferenceProvider {
+        return this._provider;
+    }
+
+    get plugins(): readonly ToolPlugin[] {
+        return this._plugins;
+    }
+
+    get systemPrompt(): SystemPromptConfig | undefined {
+        return this._systemPrompt;
+    }
+
+    /** Loads persisted threads and activates the most recent thread if one exists. */
+    async init(): Promise<void> {
+        await this.refreshThreads();
+        if (this._threads.length > 0) {
+            await this.selectThread(this._threads[0].id);
+        } else {
+            this.resetActiveThreadState();
+            this.notify();
+        }
+    }
+
+    /** Creates and selects a fresh empty thread. */
+    async newThread(): Promise<ThreadMeta> {
+        const seq = ++this.selectSeq;
+        const now = Date.now();
+        const meta: ThreadMeta = {
+            id: makeId('thr'),
+            title: t('New chat'),
+            createdAt: now,
+            updatedAt: now,
+            workingFolder: this._workingFolder,
+            turnCount: 0,
+        };
+        await this.store.saveThreadMeta(meta);
+        await this.refreshThreads();
+        if (seq !== this.selectSeq) {
+            return meta;
+        }
+        this._activeThreadId = meta.id;
+        this._turns = [];
+        this._windowStartIndex = 0;
+        this._hasEarlierTurns = false;
+        this._totalTurns = 0;
+        this._annotations = makeEmptyAnnotations();
+        this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
+        this.notify();
+        return meta;
+    }
+
+    /** Selects an existing thread and loads its trailing turn window and annotations. */
+    async selectThread(id: string): Promise<void> {
+        const seq = ++this.selectSeq;
+        const meta = await this.store.getThreadMeta(id);
+        if (!meta || seq !== this.selectSeq) {
+            return;
+        }
+        const [win, annotations] = await Promise.all([
+            this.store.loadWindow(id, { limit: this.windowSize }),
+            this.store.loadAnnotations(id),
+        ]);
+        if (seq !== this.selectSeq) {
+            return;
+        }
+        this._activeThreadId = id;
+        this._turns = win.turns;
+        this._windowStartIndex = win.startIndex;
+        this._hasEarlierTurns = win.hasEarlier;
+        this._totalTurns = win.totalTurns;
+        this._annotations = annotations;
+        if (meta.workingFolder !== undefined) {
+            this._workingFolder = meta.workingFolder;
+        }
+        this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
+        this.notify();
+    }
+
+    /** Prepends the next earlier page of turns into the active thread window. */
+    async loadEarlierTurns(): Promise<void> {
+        if (!this._activeThreadId || !this._hasEarlierTurns) {
+            return;
+        }
+        const threadId = this._activeThreadId;
+        const seq = this.selectSeq;
+        const win = await this.store.loadWindow(threadId, {
+            limit: this.windowSize,
+            beforeIndex: this._windowStartIndex,
+        });
+        if (this._activeThreadId !== threadId || seq !== this.selectSeq) {
+            return;
+        }
+        const existingIds = new Set(this._turns.map(turn => turn.id));
+        const prepended = win.turns.filter(turn => !existingIds.has(turn.id));
+        this._turns = [...prepended, ...this._turns];
+        this._windowStartIndex = win.startIndex;
+        this._hasEarlierTurns = win.hasEarlier;
+        this._totalTurns = win.totalTurns;
+        this.notify();
+    }
+
+    /** Sends a user prompt and runs the append-only agentic streaming + tool loop. */
+    async send(
+        text: string,
+        pictures?: readonly ImageAttachment[],
+        overrides?: SendOverrides,
+    ): Promise<void> {
+        const pics = pictures && pictures.length > 0 ? [...pictures] : undefined;
+        if (this._busy || (!text.trim() && !pics)) {
+            return;
+        }
+
+        const captured: CapturedRunSettings = {
+            effort: overrides?.effort ?? this._effort,
+            workingFolder: overrides?.workingFolder ?? this._workingFolder,
+            temperature: overrides?.temperature ?? this.defaultTemperature,
+            maxTokens: overrides?.maxTokens ?? this.defaultMaxTokens,
+        };
+
+        this._busy = true;
+        this._busyThreadId = this._activeThreadId;
+        let handedOff = false;
+        try {
+            if (!this._activeThreadId) {
+                const created = await this.newThread();
+                this._busyThreadId = created.id;
+            }
+            const threadId = this._activeThreadId!;
+            this._busyThreadId = threadId;
+            this._composerDraft = '';
+            this._composerPictures = [];
+            handedOff = true;
+            await this.sendOnThread(threadId, text, pics, captured);
+        } finally {
+            if (!handedOff) {
+                this._busy = false;
+                this._busyThreadId = undefined;
+                this.notify();
+            }
+        }
+    }
+
+    /** Aborts the currently running generation or tool execution. */
+    stop(): void {
+        if (this.abortController) {
+            this.abortController.abort();
+        }
+    }
+
+    /**
+     * Truncates the active thread from `turnId` onward and restores its text/pictures to composer.
+     */
+    async rewindTo(turnId: string): Promise<void> {
+        const threadId = this._activeThreadId;
+        if (!threadId || (this._busy && this._busyThreadId === threadId)) {
+            return;
+        }
+
+        const allTurns = await this.store.loadAllTurns(threadId);
+        const idx = allTurns.findIndex(turn => turn.id === turnId);
+        if (idx === -1) {
+            return;
+        }
+        const removedIds = new Set(allTurns.slice(idx).map(turn => turn.id));
+        const removed = await this.store.truncateFrom(threadId, turnId);
+        if (!removed) {
+            return;
+        }
+
+        for (const id of removedIds) {
+            this.turnWireMessages.delete(id);
+        }
+        this.cancelQuestionsForTurns(removedIds);
+
+        const [win, annotations] = await Promise.all([
+            this.store.loadWindow(threadId, { limit: this.windowSize }),
+            this.store.loadAnnotations(threadId),
+        ]);
+        this._turns = win.turns;
+        this._windowStartIndex = win.startIndex;
+        this._hasEarlierTurns = win.hasEarlier;
+        this._totalTurns = win.totalTurns;
+        this._annotations = annotations;
+        this._composerDraft = removed.content;
+        this._composerPictures = removed.pictures ? [...removed.pictures] : [];
+        this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
+        await this.refreshThreads();
+        this.notify();
+    }
+
+    /** Renames a thread and locks it against automatic title overwrites. */
+    async renameThread(id: string, title: string): Promise<void> {
+        const trimmed = title.trim();
+        if (!trimmed) {
+            return;
+        }
+        const meta = await this.store.getThreadMeta(id);
+        if (!meta) {
+            return;
+        }
+        await this.store.saveThreadMeta({
+            ...meta,
+            title: trimmed,
+            titleManual: true,
+            updatedAt: Date.now(),
+        });
+        await this.refreshThreads();
+        this.notify();
+    }
+
+    /** Marks a thread as settled (sorted below active threads) or active. */
+    async setSettled(id: string, settled: boolean): Promise<void> {
+        const meta = await this.store.getThreadMeta(id);
+        if (!meta) {
+            return;
+        }
+        await this.store.saveThreadMeta({ ...meta, settled });
+        await this.refreshThreads();
+        this.notify();
+    }
+
+    /** Archives or unarchives a thread. */
+    async archiveThread(id: string, archived: boolean): Promise<void> {
+        const meta = await this.store.getThreadMeta(id);
+        if (!meta) {
+            return;
+        }
+        await this.store.saveThreadMeta({ ...meta, archived });
+        await this.refreshThreads();
+        if (archived && !this._showArchived && this._activeThreadId === id) {
+            if (this._threads.length > 0) {
+                await this.selectThread(this._threads[0].id);
+            } else {
+                this.resetActiveThreadState();
+                this.notify();
+            }
+            return;
+        }
+        this.notify();
+    }
+
+    /** Deletes a thread unless it is currently generating. */
+    async deleteThread(id: string): Promise<void> {
+        if (this._busy && this._busyThreadId === id) {
+            return;
+        }
+        const allTurns = await this.store.loadAllTurns(id);
+        const turnIds = new Set(allTurns.map(turn => turn.id));
+        for (const turnId of turnIds) {
+            this.turnWireMessages.delete(turnId);
+        }
+        this.cancelQuestionsForTurns(turnIds);
+        this.queuedAsyncAnswers.delete(id);
+
+        await this.store.deleteThread(id);
+        await this.refreshThreads();
+        if (this._activeThreadId === id) {
+            if (this._threads.length > 0) {
+                await this.selectThread(this._threads[0].id);
+            } else {
+                this.resetActiveThreadState();
+                this.notify();
+            }
+            return;
+        }
+        this.notify();
+    }
+
+    /** Sets the default effort level for future prompts. */
+    setEffort(effort: EffortLevel | undefined): void {
+        this._effort = effort;
+        this.notify();
+    }
+
+    /** Sets the working folder for future prompts and records it in `recentFolders`. */
+    setWorkingFolder(folder: string | undefined): void {
+        this._workingFolder = folder;
+        if (folder) {
+            this._recentFolders = buildRecentFolders(folder, this._recentFolders);
+        }
+        if (this._activeThreadId) {
+            const activeId = this._activeThreadId;
+            void this.store.getThreadMeta(activeId).then(meta => {
+                if (meta) {
+                    return this.store.saveThreadMeta({ ...meta, workingFolder: folder });
+                }
+                return undefined;
+            }).catch(() => undefined);
+        }
+        this.notify();
+    }
+
+    /** Enables or disables automatic thread titling. */
+    setAutoTitle(enabled: boolean): void {
+        this._autoTitleEnabled = enabled;
+        this.notify();
+    }
+
+    /** Searches stored threads and updates `searchHits`. */
+    async setSearchQuery(q: string): Promise<void> {
+        this._searchQuery = q;
+        if (!q.trim()) {
+            this._searchHits = [];
+            this.notify();
+            return;
+        }
+        const hits = await this.store.searchThreads(q, { includeArchived: this._showArchived });
+        if (this._searchQuery !== q) {
+            return;
+        }
+        this._searchHits = hits;
+        this.notify();
+    }
+
+    /** Toggles whether archived threads are included in `threads` and `searchHits`. */
+    async setShowArchived(show: boolean): Promise<void> {
+        this._showArchived = show;
+        await this.refreshThreads();
+        const query = this._searchQuery;
+        if (query.trim()) {
+            const hits = await this.store.searchThreads(query, {
+                includeArchived: show,
+            });
+            if (this._searchQuery === query && this._showArchived === show) {
+                this._searchHits = hits;
+            }
+        }
+        this.notify();
+    }
+
+    /** Submits a user answer to a pending blocking or non-blocking `ask_user` question. */
+    async answerQuestion(
+        questionId: string,
+        answer: string,
+        selectedOptions?: string[],
+    ): Promise<void> {
+        const entry = this.pendingQuestions.get(questionId);
+        if (!entry || entry.record.status !== 'pending') {
+            return;
+        }
+        this.clearQuestionEntry(questionId, entry);
+
+        entry.record.status = 'answered';
+        entry.record.answer = answer;
+        if (selectedOptions) {
+            entry.record.selectedOptions = [...selectedOptions];
+        }
+        entry.record.answeredAt = Date.now();
+        await this.persistQuestionUpdate(entry.threadId, entry.turnId, entry.record);
+
+        if (!entry.async) {
+            entry.resolve?.({ ...entry.record });
+            return;
+        }
+
+        const delivery = formatAsyncQuestionDelivery(entry.record);
+        await this.deliverAsyncQuestionOutcome(entry.threadId, delivery);
+    }
+
+    /** Opens or focuses a tab in the right panel. */
+    openPanelTab(tab: PanelTab): void {
+        const idx = this._panelTabs.findIndex(existing => existing.id === tab.id);
+        if (idx !== -1) {
+            const next = [...this._panelTabs];
+            next[idx] = tab;
+            this._panelTabs = next;
+        } else {
+            this._panelTabs = [...this._panelTabs, tab];
+        }
+        this._activePanelTabId = tab.id;
+        this._rightPanelOpen = true;
+        this.notify();
+    }
+
+    /** Closes a tab in the right panel. */
+    closePanelTab(tabId: string): void {
+        const next = this._panelTabs.filter(tab => tab.id !== tabId);
+        this._panelTabs = next;
+        if (this._activePanelTabId === tabId) {
+            this._activePanelTabId = next[next.length - 1]?.id;
+        }
+        if (next.length === 0) {
+            this._rightPanelOpen = false;
+        }
+        this.notify();
+    }
+
+    /** Focuses an existing tab in the right panel. */
+    selectPanelTab(tabId: string): void {
+        if (!this._panelTabs.some(tab => tab.id === tabId)) {
+            return;
+        }
+        this._activePanelTabId = tabId;
+        this._rightPanelOpen = true;
+        this.notify();
+    }
+
+    /** Opens or collapses the right panel without closing tabs. */
+    setRightPanelOpen(open: boolean): void {
+        this._rightPanelOpen = open;
+        this.notify();
+    }
+
+    /** Updates out-of-band styling for a rendered block on the active thread. */
+    async setBlockAnnotation(
+        turnId: string,
+        blockKey: string,
+        patch: Partial<BlockAnnotation>,
+    ): Promise<void> {
+        const key = `${turnId}:${blockKey}`;
+        const merged: BlockAnnotation = { ...this._annotations.blocks[key], ...patch };
+        const nextBlocks = { ...this._annotations.blocks };
+        if (!merged.collapsed && !merged.size && !merged.highlight) {
+            delete nextBlocks[key];
+        } else {
+            nextBlocks[key] = merged;
+        }
+        this._annotations = { ...this._annotations, blocks: nextBlocks };
+        await this.persistActiveAnnotations();
+        this.notify();
+    }
+
+    /** Adds a margin note attached to a block on the active thread. */
+    async addMarginNote(turnId: string, blockKey: string, text: string): Promise<MarginNote> {
+        const note: MarginNote = {
+            id: makeId('note'),
+            turnId,
+            blockKey,
+            text,
+            createdAt: Date.now(),
+        };
+        this._annotations = {
+            ...this._annotations,
+            notes: [...this._annotations.notes, note],
+        };
+        await this.persistActiveAnnotations();
+        this.notify();
+        return note;
+    }
+
+    /** Updates the text of an existing margin note on the active thread. */
+    async updateMarginNote(noteId: string, text: string): Promise<void> {
+        const nextNotes = this._annotations.notes.map(note => (
+            note.id === noteId ? { ...note, text } : note
+        ));
+        this._annotations = { ...this._annotations, notes: nextNotes };
+        await this.persistActiveAnnotations();
+        this.notify();
+    }
+
+    /** Deletes a margin note on the active thread. */
+    async deleteMarginNote(noteId: string): Promise<void> {
+        const nextNotes = this._annotations.notes.filter(note => note.id !== noteId);
+        this._annotations = { ...this._annotations, notes: nextNotes };
+        await this.persistActiveAnnotations();
+        this.notify();
+    }
+
+    /** Appends a margin note's text to the composer draft and marks it as copied. */
+    async copyNoteToComposer(noteId: string): Promise<void> {
+        const note = this._annotations.notes.find(item => item.id === noteId);
+        if (!note) {
+            return;
+        }
+        this._composerDraft = this._composerDraft.trim().length > 0
+            ? `${this._composerDraft}\n\n${note.text}`
+            : note.text;
+        this._annotations = {
+            ...this._annotations,
+            notes: this._annotations.notes.map(item => (
+                item.id === noteId ? { ...item, copiedToChat: true } : item
+            )),
+        };
+        await this.persistActiveAnnotations();
+        this.notify();
+    }
+
+    /** Sets the current composer draft text. */
+    setComposerDraft(text: string): void {
+        this._composerDraft = text;
+        this.notify();
+    }
+
+    /** Sets the current composer attached pictures. */
+    setComposerPictures(pics: readonly ImageAttachment[]): void {
+        this._composerPictures = [...pics];
+        this.notify();
+    }
+
+    /** Cancels pending operations and disposes all registered plugins. */
+    async dispose(): Promise<void> {
+        this.stop();
+        for (const [id, entry] of [...this.pendingQuestions.entries()]) {
+            this.clearQuestionEntry(id, entry);
+            if (entry.record.status === 'pending') {
+                entry.record.status = 'cancelled';
+                entry.resolve?.({ ...entry.record });
+            }
+        }
+        for (const plugin of this._plugins) {
+            await plugin.dispose?.();
+        }
+    }
+
+    private async sendOnThread(
+        threadId: string,
+        text: string,
+        pictures: ImageAttachment[] | undefined,
+        captured: CapturedRunSettings,
+    ): Promise<void> {
+        this._busy = true;
+        this._busyThreadId = threadId;
+        let allTurns: ChatTurn[];
+        try {
+            const existingTurns = await this.store.loadAllTurns(threadId);
+            const isFirstUserPrompt = !existingTurns.some(turn => turn.role === 'user');
+            const userTurn: ChatTurn = {
+                id: makeId('turn'),
+                role: 'user',
+                content: text,
+                pictures,
+                effort: captured.effort,
+                workingFolder: captured.workingFolder,
+                createdAt: Date.now(),
+            };
+            allTurns = [...existingTurns, userTurn];
+            await this.store.saveTurns(threadId, [userTurn]);
+            await this.updateThreadMetaAfterTurns(threadId, allTurns, captured.workingFolder);
+
+            if (this._activeThreadId === threadId) {
+                this._turns = [...this._turns, userTurn];
+                this._totalTurns = allTurns.length;
+            }
+            await this.refreshThreads();
+            this.notify();
+
+            if (isFirstUserPrompt && this._autoTitleEnabled && text.trim().length > 0) {
+                void this.runAutoTitle(threadId, text);
+            }
+        } catch (err) {
+            this._busy = false;
+            this._busyThreadId = undefined;
+            this.notify();
+            throw err;
+        }
+
+        await this.runAgentTurn(threadId, allTurns, captured);
+    }
+
+    private async runAgentTurn(
+        threadId: string,
+        priorTurns: readonly ChatTurn[],
+        captured: CapturedRunSettings,
+    ): Promise<void> {
+        const abortController = new AbortController();
+        this.abortController = abortController;
+        this._busy = true;
+        this._busyThreadId = threadId;
+
+        const assistantTurn: ChatTurn = {
+            id: makeId('turn'),
+            role: 'assistant',
+            content: '',
+            effort: captured.effort,
+            workingFolder: captured.workingFolder,
+            createdAt: Date.now(),
+        };
+
+        await this.store.saveTurns(threadId, [assistantTurn]);
+        if (this._activeThreadId === threadId) {
+            this._turns = [...this._turns, { ...assistantTurn }];
+            this._totalTurns = priorTurns.length + 1;
+        }
+        this.notify();
+
+        const messages = this.buildMessagesForTurns(priorTurns);
+        const recordedForTurn: ProviderMessage[] = [];
+        const toolSpecs = this.getToolSpecs();
+        const toolMap = this.getToolMap();
+        const execCtx = this.makeToolExecutionContext(threadId, assistantTurn, captured, abortController.signal);
+
+        let reachedToolRoundLimit = false;
+
+        try {
+            for (let round = 0; round < this.maxToolRounds; round += 1) {
+                this.drainQueuedAnswersInto(threadId, messages, recordedForTurn);
+
+                let roundContent = '';
+                let roundReasoning = '';
+                const roundToolCalls: { id: string; name: string; arguments: Record<string, unknown> }[] = [];
+                let finish: 'stop' | 'length' | 'tool_calls' | 'cancel' = 'stop';
+                let lastMetrics: TurnMetrics | undefined;
+
+                const stream = this._provider.streamChat({
+                    messages: [...messages],
+                    tools: toolSpecs.length > 0 ? toolSpecs : undefined,
+                    effort: captured.effort,
+                    temperature: captured.temperature,
+                    maxTokens: captured.maxTokens,
+                    signal: abortController.signal,
+                });
+
+                for await (const event of stream) {
+                    if (event.kind === 'content') {
+                        if (roundContent.length === 0 && assistantTurn.content.length > 0) {
+                            assistantTurn.content += '\n\n';
+                        }
+                        roundContent += event.text;
+                        assistantTurn.content += event.text;
+                        this.syncTurnInWindow(threadId, assistantTurn);
+                        this.notify();
+                    } else if (event.kind === 'reasoning') {
+                        roundReasoning += event.text;
+                        assistantTurn.reasoning = (assistantTurn.reasoning ?? '') + event.text;
+                        this.syncTurnInWindow(threadId, assistantTurn);
+                        this.notify();
+                    } else if (event.kind === 'tool_call') {
+                        roundToolCalls.push({
+                            id: event.id,
+                            name: event.name,
+                            arguments: event.arguments,
+                        });
+                    } else if (event.kind === 'done') {
+                        finish = event.finish;
+                        lastMetrics = event.metrics;
+                        assistantTurn.metrics = event.metrics;
+                        if (this._activeThreadId === threadId) {
+                            this._contextUsage = deriveContextUsageFromMetrics(
+                                event.metrics,
+                                this.getMaxContext(),
+                                this._contextUsage.usedTokens,
+                            );
+                        }
+                        this.syncTurnInWindow(threadId, assistantTurn);
+                        this.notify();
+                    }
+                }
+
+                if (abortController.signal.aborted || finish === 'cancel') {
+                    // Omit unexecuted tool calls so wire history never has dangling tool_call IDs.
+                    if (roundContent || roundReasoning) {
+                        const partialMsg = makeAssistantWireMessage(roundContent, roundReasoning, []);
+                        messages.push(partialMsg);
+                        recordedForTurn.push(partialMsg);
+                    }
+                    break;
+                }
+
+                const assistantMsg = makeAssistantWireMessage(roundContent, roundReasoning, roundToolCalls);
+                messages.push(assistantMsg);
+                recordedForTurn.push(assistantMsg);
+
+                if (roundToolCalls.length === 0) {
+                    if (this.hasQueuedAnswers(threadId) && round + 1 < this.maxToolRounds) {
+                        continue;
+                    }
+                    break;
+                }
+
+                if (!assistantTurn.toolCalls) {
+                    assistantTurn.toolCalls = [];
+                }
+
+                for (let tcIdx = 0; tcIdx < roundToolCalls.length; tcIdx += 1) {
+                    const tc = roundToolCalls[tcIdx];
+                    const record: ToolCallRecord = {
+                        id: tc.id,
+                        name: tc.name,
+                        arguments: tc.arguments,
+                        running: true,
+                    };
+                    assistantTurn.toolCalls = [...assistantTurn.toolCalls, record];
+                    this.syncTurnInWindow(threadId, assistantTurn);
+                    this.notify();
+
+                    const result = await executeToolCall(toolMap.get(tc.name), tc.name, tc.arguments, execCtx);
+                    record.running = false;
+                    record.result = result;
+                    assistantTurn.toolCalls = assistantTurn.toolCalls.map(item => (
+                        item.id === record.id ? { ...record } : item
+                    ));
+                    this.syncTurnInWindow(threadId, assistantTurn);
+                    this.notify();
+
+                    const toolMsg: ProviderMessage = {
+                        role: 'tool',
+                        toolCallId: tc.id,
+                        content: result.text,
+                        pictures: result.pictures,
+                    };
+                    messages.push(toolMsg);
+                    recordedForTurn.push(toolMsg);
+
+                    if (abortController.signal.aborted) {
+                        for (let rem = tcIdx + 1; rem < roundToolCalls.length; rem += 1) {
+                            const cancelledMsg: ProviderMessage = {
+                                role: 'tool',
+                                toolCallId: roundToolCalls[rem].id,
+                                content: 'Cancelled by user.',
+                            };
+                            messages.push(cancelledMsg);
+                            recordedForTurn.push(cancelledMsg);
+                        }
+                        break;
+                    }
+                }
+
+                if (abortController.signal.aborted) {
+                    break;
+                }
+                if (round === this.maxToolRounds - 1) {
+                    reachedToolRoundLimit = true;
+                }
+                if (lastMetrics) {
+                    assistantTurn.metrics = lastMetrics;
+                }
+            }
+
+            if (reachedToolRoundLimit) {
+                assistantTurn.notice = t('Reached maximum tool rounds ({max}).', { max: this.maxToolRounds });
+            }
+        } catch (err) {
+            if (!abortController.signal.aborted) {
+                assistantTurn.error = err instanceof Error ? err.message : String(err);
+            }
+        } finally {
+            assistantTurn.completedAt = Date.now();
+            if (recordedForTurn.length > 0) {
+                this.turnWireMessages.set(assistantTurn.id, recordedForTurn);
+            }
+            await this.store.saveTurns(threadId, [assistantTurn]);
+            const updatedTurns = [...priorTurns, assistantTurn];
+            await this.updateThreadMetaAfterTurns(threadId, updatedTurns, captured.workingFolder);
+            this.syncTurnInWindow(threadId, assistantTurn);
+            await this.refreshThreads();
+
+            this._busy = false;
+            this._busyThreadId = undefined;
+            this.abortController = undefined;
+            this.notify();
+        }
+
+        if (!abortController.signal.aborted) {
+            const nextQueued = this.dequeueNextAsyncThread(threadId);
+            if (nextQueued) {
+                await this.sendOnThread(nextQueued.threadId, nextQueued.text, undefined, captured);
+            }
+        }
+    }
+
+    private makeToolExecutionContext(
+        threadId: string,
+        assistantTurn: ChatTurn,
+        captured: CapturedRunSettings,
+        signal: AbortSignal,
+    ): ToolExecutionContext {
+        return {
+            threadId,
+            turnId: assistantTurn.id,
+            workingFolder: captured.workingFolder,
+            signal,
+            workspace: this._workspace,
+            openPanelTab: tab => this.openPanelTab(tab),
+            emitHtmlLink: link => {
+                const full: HtmlFileLink = { ...link, id: makeId('html') };
+                assistantTurn.htmlLinks = [...(assistantTurn.htmlLinks ?? []), full];
+                this.syncTurnInWindow(threadId, assistantTurn);
+                this.notify();
+                return full;
+            },
+            emitInlineHtml: (html, title) => {
+                const block: InlineHtmlBlock = { id: makeId('ihtml'), html, title };
+                assistantTurn.inlineHtml = [...(assistantTurn.inlineHtml ?? []), block];
+                this.syncTurnInWindow(threadId, assistantTurn);
+                this.notify();
+                return block;
+            },
+            askUser: input => this.registerQuestion(threadId, assistantTurn, input, signal),
+        };
+    }
+
+    private registerQuestion(
+        threadId: string,
+        assistantTurn: ChatTurn,
+        input: Omit<QuestionRecord, 'id' | 'createdAt' | 'status'>,
+        signal: AbortSignal,
+    ): Promise<QuestionRecord> {
+        const now = Date.now();
+        const record: QuestionRecord = {
+            ...input,
+            id: makeId('q'),
+            createdAt: now,
+            status: 'pending',
+        };
+        assistantTurn.questions = [...(assistantTurn.questions ?? []), record];
+        this.syncTurnInWindow(threadId, assistantTurn);
+        this.notify();
+        void this.store.saveTurns(threadId, [assistantTurn]).catch(() => undefined);
+
+        const timeoutDelay = record.expiresAt !== undefined
+            ? Math.max(0, record.expiresAt - now)
+            : undefined;
+
+        if (record.async) {
+            const entry: PendingQuestionEntry = {
+                threadId,
+                turnId: assistantTurn.id,
+                record,
+                async: true,
+            };
+            if (timeoutDelay !== undefined) {
+                entry.timer = setTimeout(() => {
+                    void this.handleQuestionTimeout(record.id);
+                }, timeoutDelay);
+            }
+            this.pendingQuestions.set(record.id, entry);
+            return Promise.resolve({ ...record });
+        }
+
+        return new Promise<QuestionRecord>(resolve => {
+            if (signal.aborted) {
+                record.status = 'cancelled';
+                void this.persistQuestionUpdate(threadId, assistantTurn.id, record);
+                resolve({ ...record });
+                return;
+            }
+
+            const entry: PendingQuestionEntry = {
+                threadId,
+                turnId: assistantTurn.id,
+                record,
+                async: false,
+                resolve,
+            };
+
+            const onAbort = () => {
+                if (record.status !== 'pending') {
+                    return;
+                }
+                this.clearQuestionEntry(record.id, entry);
+                record.status = 'cancelled';
+                void this.persistQuestionUpdate(threadId, assistantTurn.id, record);
+                resolve({ ...record });
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+            entry.cleanupAbort = () => signal.removeEventListener('abort', onAbort);
+
+            if (timeoutDelay !== undefined) {
+                entry.timer = setTimeout(() => {
+                    void this.handleQuestionTimeout(record.id);
+                }, timeoutDelay);
+            }
+
+            this.pendingQuestions.set(record.id, entry);
+        });
+    }
+
+    private async handleQuestionTimeout(questionId: string): Promise<void> {
+        const entry = this.pendingQuestions.get(questionId);
+        if (!entry || entry.record.status !== 'pending') {
+            return;
+        }
+        this.clearQuestionEntry(questionId, entry);
+        entry.record.status = 'timed_out';
+        await this.persistQuestionUpdate(entry.threadId, entry.turnId, entry.record);
+
+        if (!entry.async) {
+            entry.resolve?.({ ...entry.record });
+            return;
+        }
+
+        const delivery = formatAsyncQuestionDelivery(entry.record);
+        await this.deliverAsyncQuestionOutcome(entry.threadId, delivery);
+    }
+
+    private async deliverAsyncQuestionOutcome(threadId: string, deliveryText: string): Promise<void> {
+        if (this._busy) {
+            const queue = this.queuedAsyncAnswers.get(threadId) ?? [];
+            queue.push(deliveryText);
+            this.queuedAsyncAnswers.set(threadId, queue);
+            return;
+        }
+
+        const captured: CapturedRunSettings = {
+            effort: this._effort,
+            workingFolder: this._workingFolder,
+            temperature: this.defaultTemperature,
+            maxTokens: this.defaultMaxTokens,
+        };
+        await this.sendOnThread(threadId, deliveryText, undefined, captured);
+    }
+
+    private async persistQuestionUpdate(
+        threadId: string,
+        turnId: string,
+        updatedRecord: QuestionRecord,
+    ): Promise<void> {
+        const allTurns = await this.store.loadAllTurns(threadId);
+        const storedTurn = allTurns.find(turn => turn.id === turnId);
+        if (storedTurn) {
+            const existing = storedTurn.questions ?? [];
+            const found = existing.some(q => q.id === updatedRecord.id);
+            storedTurn.questions = found
+                ? existing.map(q => (q.id === updatedRecord.id ? { ...updatedRecord } : q))
+                : [...existing, { ...updatedRecord }];
+            await this.store.saveTurns(threadId, [storedTurn]);
+        }
+
+        if (this._activeThreadId === threadId) {
+            this._turns = this._turns.map(turn => {
+                if (turn.id !== turnId) {
+                    return turn;
+                }
+                const existing = turn.questions ?? [];
+                const questions = existing.map(q => (
+                    q.id === updatedRecord.id ? { ...updatedRecord } : q
+                ));
+                return { ...turn, questions };
+            });
+            this.notify();
+        }
+    }
+
+    private async runAutoTitle(threadId: string, userPrompt: string): Promise<void> {
+        try {
+            const initialMeta = await this.store.getThreadMeta(threadId);
+            if (!initialMeta || initialMeta.titleManual) {
+                return;
+            }
+
+            let rawTitle = '';
+            const stream = this._provider.streamChat({
+                messages: [
+                    { role: 'system', content: AUTO_TITLE_SYSTEM_PROMPT },
+                    { role: 'user', content: userPrompt },
+                ],
+                maxTokens: 32,
+            });
+            for await (const event of stream) {
+                if (event.kind === 'content') {
+                    rawTitle += event.text;
+                }
+            }
+
+            const cleaned = cleanGeneratedTitle(rawTitle);
+            if (!cleaned) {
+                return;
+            }
+
+            const latestMeta = await this.store.getThreadMeta(threadId);
+            if (!latestMeta || latestMeta.titleManual) {
+                return;
+            }
+            await this.store.saveThreadMeta({ ...latestMeta, title: cleaned });
+            await this.refreshThreads();
+            this.notify();
+        } catch {
+            // Auto-title failures are non-fatal and must never disrupt the active conversation.
+        }
+    }
+
+    private buildMessagesForTurns(turns: readonly ChatTurn[]): ProviderMessage[] {
+        const messages: ProviderMessage[] = [];
+        const sys = buildSystemPrompt(this._systemPrompt, this._plugins, this._workspace);
+        if (sys.length > 0) {
+            messages.push({ role: 'system', content: sys });
+        }
+
+        for (const turn of turns) {
+            if (turn.role === 'user') {
+                messages.push({
+                    role: 'user',
+                    content: turn.content,
+                    pictures: turn.pictures,
+                });
+                continue;
+            }
+
+            const cached = this.turnWireMessages.get(turn.id);
+            if (cached && cached.length > 0) {
+                messages.push(...cached);
+                continue;
+            }
+
+            if (turn.toolCalls && turn.toolCalls.length > 0) {
+                messages.push({
+                    role: 'assistant',
+                    content: '',
+                    toolCalls: turn.toolCalls.map(tc => ({
+                        id: tc.id,
+                        name: tc.name,
+                        arguments: tc.arguments,
+                    })),
+                });
+                for (const tc of turn.toolCalls) {
+                    messages.push({
+                        role: 'tool',
+                        toolCallId: tc.id,
+                        content: tc.result?.text ?? '',
+                        pictures: tc.result?.pictures,
+                    });
+                }
+                if (turn.content || turn.reasoning) {
+                    messages.push({
+                        role: 'assistant',
+                        content: turn.content,
+                        reasoning: turn.reasoning,
+                    });
+                }
+            } else {
+                messages.push({
+                    role: 'assistant',
+                    content: turn.content,
+                    reasoning: turn.reasoning,
+                });
+            }
+        }
+        return messages;
+    }
+
+    private drainQueuedAnswersInto(
+        threadId: string,
+        messages: ProviderMessage[],
+        recordedForTurn: ProviderMessage[],
+    ): void {
+        const queued = this.queuedAsyncAnswers.get(threadId);
+        if (!queued || queued.length === 0) {
+            return;
+        }
+        this.queuedAsyncAnswers.delete(threadId);
+        const msg: ProviderMessage = {
+            role: 'user',
+            content: queued.join('\n\n'),
+        };
+        messages.push(msg);
+        recordedForTurn.push(msg);
+    }
+
+    private hasQueuedAnswers(threadId: string): boolean {
+        const queued = this.queuedAsyncAnswers.get(threadId);
+        return Boolean(queued && queued.length > 0);
+    }
+
+    private dequeueNextAsyncThread(
+        preferredThreadId: string,
+    ): { threadId: string; text: string } | undefined {
+        const preferred = this.queuedAsyncAnswers.get(preferredThreadId);
+        if (preferred && preferred.length > 0) {
+            this.queuedAsyncAnswers.delete(preferredThreadId);
+            return { threadId: preferredThreadId, text: preferred.join('\n\n') };
+        }
+        for (const [id, items] of this.queuedAsyncAnswers.entries()) {
+            this.queuedAsyncAnswers.delete(id);
+            if (items.length > 0) {
+                return { threadId: id, text: items.join('\n\n') };
+            }
+        }
+        return undefined;
+    }
+
+    private getToolSpecs(): ProviderToolSpec[] {
+        const specs: ProviderToolSpec[] = [];
+        for (const plugin of this._plugins) {
+            for (const tool of plugin.tools) {
+                specs.push({
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: tool.parameters,
+                });
+            }
+        }
+        return specs;
+    }
+
+    private getToolMap(): Map<string, ToolDefinition> {
+        const map = new Map<string, ToolDefinition>();
+        for (const plugin of this._plugins) {
+            for (const tool of plugin.tools) {
+                map.set(tool.name, tool);
+            }
+        }
+        return map;
+    }
+
+    private async updateThreadMetaAfterTurns(
+        threadId: string,
+        turns: readonly ChatTurn[],
+        workingFolder: string | undefined,
+    ): Promise<void> {
+        const meta = await this.store.getThreadMeta(threadId);
+        if (!meta) {
+            return;
+        }
+        await this.store.saveThreadMeta({
+            ...meta,
+            updatedAt: Date.now(),
+            turnCount: turns.length,
+            preview: derivePreviewFromTurns(turns),
+            workingFolder: workingFolder ?? meta.workingFolder,
+        });
+    }
+
+    private syncTurnInWindow(threadId: string, turn: ChatTurn): void {
+        if (this._activeThreadId !== threadId) {
+            return;
+        }
+        const idx = this._turns.findIndex(item => item.id === turn.id);
+        if (idx === -1) {
+            this._turns = [...this._turns, { ...turn }];
+        } else {
+            const next = [...this._turns];
+            next[idx] = { ...turn };
+            this._turns = next;
+        }
+    }
+
+    private async refreshThreads(): Promise<void> {
+        this._threads = await this.store.listThreads({ includeArchived: this._showArchived });
+    }
+
+    private async persistActiveAnnotations(): Promise<void> {
+        if (!this._activeThreadId) {
+            return;
+        }
+        await this.store.saveAnnotations(this._activeThreadId, this._annotations);
+    }
+
+    private resetActiveThreadState(): void {
+        this.selectSeq += 1;
+        this._activeThreadId = undefined;
+        this._turns = [];
+        this._windowStartIndex = 0;
+        this._hasEarlierTurns = false;
+        this._totalTurns = 0;
+        this._annotations = makeEmptyAnnotations();
+        this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
+    }
+
+    private getMaxContext(): number | undefined {
+        return this._provider.getCapabilities?.().maxContext;
+    }
+
+    private clearQuestionEntry(questionId: string, entry: PendingQuestionEntry): void {
+        this.pendingQuestions.delete(questionId);
+        if (entry.timer !== undefined) {
+            clearTimeout(entry.timer);
+            entry.timer = undefined;
+        }
+        entry.cleanupAbort?.();
+        entry.cleanupAbort = undefined;
+    }
+
+    private cancelQuestionsForTurns(turnIds: ReadonlySet<string>): void {
+        for (const [id, entry] of [...this.pendingQuestions.entries()]) {
+            if (!turnIds.has(entry.turnId)) {
+                continue;
+            }
+            this.clearQuestionEntry(id, entry);
+            entry.record.status = 'cancelled';
+            entry.resolve?.({ ...entry.record });
+        }
+    }
+}
+
+async function executeToolCall(
+    tool: ToolDefinition | undefined,
+    name: string,
+    args: Record<string, unknown>,
+    ctx: ToolExecutionContext,
+): Promise<ToolCallResult> {
+    if (!tool) {
+        return { ok: false, text: `Unknown tool: ${name}` };
+    }
+    const t0 = performance.now();
+    try {
+        const res = await tool.execute(args, ctx);
+        const ms = res.ms ?? Math.max(0, Math.round(performance.now() - t0));
+        return { ...res, ms };
+    } catch (err) {
+        const ms = Math.max(0, Math.round(performance.now() - t0));
+        return {
+            ok: false,
+            text: err instanceof Error ? err.message : String(err),
+            ms,
+        };
+    }
+}
+
+function makeAssistantWireMessage(
+    content: string,
+    reasoning: string,
+    toolCalls: { id: string; name: string; arguments: Record<string, unknown> }[],
+): ProviderMessage {
+    const msg: ProviderMessage = { role: 'assistant', content };
+    if (reasoning.length > 0) {
+        msg.reasoning = reasoning;
+    }
+    if (toolCalls.length > 0) {
+        msg.toolCalls = toolCalls;
+    }
+    return msg;
+}
+
+function formatAsyncQuestionDelivery(record: QuestionRecord): string {
+    if (record.status === 'timed_out') {
+        return `[Question "${record.question}" timed out without an answer]`;
+    }
+    const parts: string[] = [];
+    if (record.selectedOptions && record.selectedOptions.length > 0) {
+        parts.push(record.selectedOptions.join(', '));
+    }
+    if (record.answer && record.answer.trim().length > 0) {
+        parts.push(record.answer.trim());
+    }
+    const response = parts.join(' — ') || '(empty)';
+    return `[User answered question "${record.question}"]: ${response}`;
+}
+
+function resolveInitialAutoTitle(
+    mode: 'auto' | boolean | undefined,
+    provider: InferenceProvider,
+): boolean {
+    if (typeof mode === 'boolean') {
+        return mode;
+    }
+    const maxConcurrency = provider.getCapabilities?.().maxConcurrency ?? 1;
+    return maxConcurrency > 1;
+}
+
+function findFirstWorkspace(plugins: readonly ToolPlugin[]): WorkspaceAdapter | undefined {
+    for (const plugin of plugins) {
+        if (plugin.workspace) {
+            return plugin.workspace;
+        }
+    }
+    return undefined;
+}
+
+function buildRecentFolders(
+    initial: string | undefined,
+    existing: readonly string[] | undefined,
+): string[] {
+    const result: string[] = [];
+    if (initial && initial.trim().length > 0) {
+        result.push(initial);
+    }
+    if (existing) {
+        for (const folder of existing) {
+            if (folder && !result.includes(folder)) {
+                result.push(folder);
+            }
+        }
+    }
+    return result.slice(0, MAX_RECENT_FOLDERS);
+}
+
+function deriveContextUsage(turns: readonly ChatTurn[], maxContext: number | undefined): ContextUsage {
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+        const metrics = turns[i].metrics;
+        if (metrics && (metrics.promptTokens !== undefined || metrics.outputTokens !== undefined)) {
+            return deriveContextUsageFromMetrics(metrics, maxContext, 0);
+        }
+    }
+    return { usedTokens: 0, maxTokens: maxContext };
+}
+
+function deriveContextUsageFromMetrics(
+    metrics: TurnMetrics,
+    maxContext: number | undefined,
+    fallbackUsed: number,
+): ContextUsage {
+    const hasTokens = metrics.promptTokens !== undefined || metrics.outputTokens !== undefined;
+    const usedTokens = hasTokens
+        ? (metrics.promptTokens ?? 0) + (metrics.outputTokens ?? 0)
+        : fallbackUsed;
+    return { usedTokens, maxTokens: maxContext };
+}
+
+function cleanGeneratedTitle(raw: string): string {
+    const firstLine = raw
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .find(line => line.length > 0);
+    if (!firstLine) {
+        return '';
+    }
+    const unquoted = firstLine.replace(/^["'`]+|["'`]+$/g, '').trim();
+    return unquoted.length > 80 ? `${unquoted.slice(0, 80).trim()}…` : unquoted;
+}
+
+let idCounter = 0;
+
+function makeId(prefix: string): string {
+    idCounter += 1;
+    const rand = Math.random().toString(36).slice(2, 8);
+    return `${prefix}_${Date.now().toString(36)}_${idCounter}_${rand}`;
+}
