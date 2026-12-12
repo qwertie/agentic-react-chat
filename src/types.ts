@@ -82,10 +82,17 @@ export interface TurnMetrics {
     decodeMs?: number;
 }
 
+/** Position of streamed text or a generated item within an assistant turn. */
+export type TurnPart =
+    | { kind: 'content' | 'reasoning'; start: number; end: number }
+    | { kind: 'toolCalls' | 'questions' | 'htmlLinks' | 'inlineHtml'; index: number };
+
 /** One turn in a conversation (a user prompt or an assistant response). */
 export interface ChatTurn {
     id: string;
     role: 'user' | 'assistant';
+    /** Display order for turns recorded by timeline-aware clients. */
+    parts?: TurnPart[];
     /** Raw text or Markdown content. */
     content: string;
     /** Reasoning / thinking text streamed by the model. */

@@ -129,6 +129,33 @@ export const OverhangSplitPane = reactive(function OverhangSplitPane(p: Overhang
         prevOpenRef.current = p.rightOpen;
     }, [p.rightOpen]);
 
+    useEffect(() => {
+        if (!p.rightOpen) {
+            return;
+        }
+        let timer: ReturnType<typeof setTimeout>;
+        window.addEventListener('blur', handleBlur);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('blur', handleBlur);
+        };
+
+        function handleBlur() {
+            // A sandboxed frame receives pointer events in its own document.
+            timer = setTimeout(() => {
+                const frame = document.activeElement;
+                if (frame instanceof HTMLIFrameElement && containerRef.current?.contains(frame)) {
+                    const pane = frame.closest('.arc-overhang-right') ? 'right' : 'left';
+                    if (onFocusChangeRef.current) {
+                        onFocusChangeRef.current(pane);
+                    } else {
+                        setLocalFocus(pane);
+                    }
+                }
+            }, 0);
+        }
+    }, [p.rightOpen]);
+
     const geom = computeOverhangGeometry(
         containerWidth, leftHolder.get(), rightHolder.get(), leftMin, rightMin, focused,
     );

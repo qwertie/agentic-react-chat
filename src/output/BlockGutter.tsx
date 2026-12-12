@@ -35,7 +35,7 @@ export interface BlockGutterProps extends PartStyle {
     annotation?: BlockAnnotation;
     /** Controlled collapsed override; defaults to `annotation?.collapsed ?? false`. */
     collapsed?: boolean;
-    /** Hidden token count rendered as wrapping bars in the 55px left gutter when > 0. */
+    /** Hidden token count rendered as wrapping bars in the 47px left gutter when > 0. */
     hiddenTokens?: number;
     /** Single-line preview shown when collapsed. */
     collapsedPreview?: ReactNode;
@@ -105,7 +105,7 @@ export function resolveHighlightColor(highlight?: string): string | undefined {
     return swatch ? swatch.color : highlight;
 }
 
-/** Wraps a transcript block with the 55px left gutter (wrapping hidden-token bars + translucent
+/** Wraps a transcript block with the 47px left gutter (wrapping hidden-token bars + translucent
  *  18px hover buttons for collapse and style/highlight/note actions) and optional right-margin
  *  notes. */
 export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
@@ -126,7 +126,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const highlightBg = resolveHighlightColor(activeHighlight);
 
     const hiddenTokens = p.hiddenTokens ?? 0;
-    const bars = computeTokenBars(hiddenTokens);
+    const bars = computeTokenBars(hiddenTokens, 41);
     const showStyleMenu = p.showStyleMenu !== false;
 
     useEffect(() => {
@@ -186,7 +186,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                 ref={gutterRef}
                 className="arc-gutter"
                 style={{
-                    width: 'var(--arc-gutter-width, 55px)',
+                    width: 'var(--arc-gutter-width, 47px)',
                     flexShrink: 0,
                     position: 'relative',
                     paddingLeft: 2,
@@ -230,18 +230,6 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                         zIndex: 1,
                     }}
                 >
-                    <button
-                        type="button"
-                        className="arc-gutter-btn arc-gutter-collapse"
-                        aria-label={isCollapsed ? t('Expand block') : t('Collapse block')}
-                        aria-expanded={!isCollapsed}
-                        title={isCollapsed ? t('Expand block') : t('Collapse block')}
-                        onClick={handleToggleCollapse}
-                        style={{ height: 18, lineHeight: '16px' }}
-                    >
-                        {isCollapsed ? '▸' : '▾'}
-                    </button>
-
                     {showStyleMenu && (
                         <button
                             ref={styleBtnRef}
@@ -257,6 +245,18 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                             {config.icons.styleMenu}
                         </button>
                     )}
+
+                    <button
+                        type="button"
+                        className="arc-gutter-btn arc-gutter-collapse"
+                        aria-label={isCollapsed ? t('Expand block') : t('Collapse block')}
+                        aria-expanded={!isCollapsed}
+                        title={isCollapsed ? t('Expand block') : t('Collapse block')}
+                        onClick={handleToggleCollapse}
+                        style={{ height: 18, lineHeight: '16px' }}
+                    >
+                        {isCollapsed ? '▸' : '▾'}
+                    </button>
                 </div>
 
                 {menuOpen && (

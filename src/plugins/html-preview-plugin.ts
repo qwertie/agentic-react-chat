@@ -9,10 +9,9 @@ export interface HtmlPreviewPluginOptions {
 }
 
 const HTML_PREVIEW_SYSTEM_PROMPT = [
-    'Use `display_html` to open a workspace HTML file in the right preview panel and leave a',
-    'durable link in chat (best for interactive charts, dashboards, or multi-file pages).',
-    'Use `display_inline_html` for small, self-contained HTML widgets or visual snippets',
-    'rendered directly inside your response.',
+    'When the user asks to see a chart, diagram, widget or other visual, use display_inline_html',
+    'to show it directly in the conversation. Use display_html when the user requests a file',
+    'or sidebar preview, or the preview needs resources from the workspace.',
 ].join(' ');
 
 /** Creates a `ToolPlugin` providing `display_html` and `display_inline_html`. */
