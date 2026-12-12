@@ -107,6 +107,7 @@ export class ChatController extends WatchableBase {
     private _hasEarlierTurns = false;
     private _totalTurns = 0;
     private readonly runs = new Map<string, AbortController>();
+    private readonly annotationWrites = new Map<string, Promise<void>>();
     private readonly liveTurns = new Map<string, ChatTurn>();
     private _effort: EffortLevel | undefined;
     private readonly initialFolder: string | undefined;
@@ -306,6 +307,7 @@ export class ChatController extends WatchableBase {
 
     /** Clears the unsent "new conversation" draft from memory and storage. */
     discardNewConversationDraft(): void {
+        this.panels.delete(NEW_CONVERSATION_KEY);
         this.drafts.delete(NEW_CONVERSATION_KEY);
         if (this._activeThreadId === undefined) {
             this._composerDraft = '';
@@ -317,6 +319,10 @@ export class ChatController extends WatchableBase {
 
     /** Creates and selects a fresh empty thread. */
     async newThread(): Promise<ThreadMeta> {
+        return this.makeThread();
+    }
+
+    private async makeThread(run?: AbortController): Promise<ThreadMeta> {
         const seq = ++this.selectSeq;
         const now = Date.now();
         const meta: ThreadMeta = {
@@ -330,6 +336,14 @@ export class ChatController extends WatchableBase {
         };
         await this.store.saveThreadMeta(meta);
         await this.refreshThreads();
+        if (run) {
+            this.runs.set(meta.id, run);
+            const pending = this.panels.get(NEW_CONVERSATION_KEY);
+            if (pending) {
+                this.panels.set(meta.id, pending);
+                this.panels.delete(NEW_CONVERSATION_KEY);
+            }
+        }
         if (seq !== this.selectSeq) {
             return meta;
         }
@@ -355,7 +369,7 @@ export class ChatController extends WatchableBase {
         }
         const [win, annotations] = await Promise.all([
             this.store.loadWindow(id, { limit: this.windowSize }),
-            this.store.loadAnnotations(id),
+            this.loadAnnotations(id),
         ]);
         if (seq !== this.selectSeq) {
             return;
@@ -366,7 +380,7 @@ export class ChatController extends WatchableBase {
         this._hasEarlierTurns = win.hasEarlier;
         this._totalTurns = win.totalTurns;
         this._annotations = annotations;
-        this._workingFolder = meta.workingFolder ?? this.initialFolder;
+        this._workingFolder = meta.workingFolder;
         this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
         const live = this.liveTurns.get(id);
         if (live) {
@@ -427,8 +441,7 @@ export class ChatController extends WatchableBase {
         this.runs.set(key, run);
         this.notify();
         try {
-            const threadId = this._activeThreadId ?? (await this.newThread()).id;
-            this.runs.set(threadId, run);
+            const threadId = this._activeThreadId ?? (await this.makeThread(run)).id;
             if (threadId !== key) {
                 this.runs.delete(key);
             }
@@ -467,6 +480,7 @@ export class ChatController extends WatchableBase {
             return;
         }
         const removedIds = new Set(allTurns.slice(idx).map(turn => turn.id));
+        await this.annotationWrites.get(threadId)?.catch(() => undefined);
         const removed = await this.store.truncateFrom(threadId, turnId);
         if (!removed) {
             return;
@@ -479,17 +493,22 @@ export class ChatController extends WatchableBase {
 
         const [win, annotations] = await Promise.all([
             this.store.loadWindow(threadId, { limit: this.windowSize }),
-            this.store.loadAnnotations(threadId),
+            this.loadAnnotations(threadId),
         ]);
-        this._turns = win.turns;
-        this._windowStartIndex = win.startIndex;
-        this._hasEarlierTurns = win.hasEarlier;
-        this._totalTurns = win.totalTurns;
-        this._annotations = annotations;
-        this._composerDraft = removed.content;
-        this._composerPictures = removed.pictures ? [...removed.pictures] : [];
-        this.saveCurrentDraftToMap();
-        this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
+        const draft = { text: removed.content, pictures: removed.pictures ?? [] };
+        this.drafts.set(threadId, draft);
+        const next = { ...annotations, draft };
+        if (this._activeThreadId === threadId) {
+            this._turns = win.turns;
+            this._windowStartIndex = win.startIndex;
+            this._hasEarlierTurns = win.hasEarlier;
+            this._totalTurns = win.totalTurns;
+            this._annotations = next;
+            this.loadDraftIntoComposer(threadId);
+            this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
+        }
+        this.persistDrafts();
+        await this.saveAnnotations(threadId, next);
         await this.refreshThreads();
         this.notify();
     }
@@ -561,6 +580,7 @@ export class ChatController extends WatchableBase {
         this.drafts.delete(id);
         this.persistDrafts();
 
+        await this.annotationWrites.get(id)?.catch(() => undefined);
         await this.store.deleteThread(id);
         await this.refreshThreads();
         if (this._activeThreadId === id) {
@@ -833,7 +853,7 @@ export class ChatController extends WatchableBase {
 
     private saveCurrentDraftToMap(): void {
         const key = this.currentDraftKey();
-        if (this._composerDraft.trim().length > 0 || this._composerPictures.length > 0) {
+        if (this._composerDraft.length > 0 || this._composerPictures.length > 0) {
             this.drafts.set(key, {
                 text: this._composerDraft,
                 pictures: [...this._composerPictures],
@@ -843,7 +863,7 @@ export class ChatController extends WatchableBase {
         }
         if (this._activeThreadId) {
             this._annotations = { ...this._annotations, draft: this.drafts.get(key) };
-            void this.persistActiveAnnotations();
+            void this.persistActiveAnnotations().catch(() => this.persistDrafts(key));
         }
         this.persistDrafts(key);
     }
@@ -916,6 +936,7 @@ export class ChatController extends WatchableBase {
                 entry.resolve?.({ ...entry.record });
             }
         }
+        await Promise.allSettled(this.annotationWrites.values());
         for (const plugin of this._plugins) {
             await plugin.dispose?.();
         }
@@ -1038,6 +1059,10 @@ export class ChatController extends WatchableBase {
                         this.syncTurnInWindow(threadId, assistantTurn);
                         this.notify();
                     } else if (event.kind === 'tool_call') {
+                        assistantTurn.parts?.push({
+                            kind: 'toolCalls',
+                            index: (assistantTurn.toolCalls?.length ?? 0) + roundToolCalls.length,
+                        });
                         roundToolCalls.push({
                             id: event.id,
                             name: event.name,
@@ -1093,7 +1118,6 @@ export class ChatController extends WatchableBase {
                         running: true,
                     };
                     assistantTurn.toolCalls = [...assistantTurn.toolCalls, record];
-                    assistantTurn.parts?.push({ kind: 'toolCalls', index: assistantTurn.toolCalls.length - 1 });
                     this.syncTurnInWindow(threadId, assistantTurn);
                     this.notify();
 
@@ -1291,6 +1315,10 @@ export class ChatController extends WatchableBase {
     }
 
     private async deliverAsyncQuestionOutcome(threadId: string, deliveryText: string): Promise<void> {
+        const meta = await this.store.getThreadMeta(threadId);
+        if (!meta) {
+            return;
+        }
         if (this.isThreadBusy(threadId)) {
             const queue = this.queuedAsyncAnswers.get(threadId) ?? [];
             queue.push(deliveryText);
@@ -1300,7 +1328,7 @@ export class ChatController extends WatchableBase {
 
         const captured: CapturedRunSettings = {
             effort: this._effort,
-            workingFolder: (await this.store.getThreadMeta(threadId))?.workingFolder,
+            workingFolder: meta.workingFolder,
             temperature: this.defaultTemperature,
             maxTokens: this.defaultMaxTokens,
         };
@@ -1526,12 +1554,33 @@ export class ChatController extends WatchableBase {
         if (!this._activeThreadId) {
             return;
         }
-        await this.store.saveAnnotations(this._activeThreadId, this._annotations);
+        await this.saveAnnotations(this._activeThreadId, this._annotations);
+    }
+
+    private async loadAnnotations(id: string): Promise<ThreadAnnotations> {
+        await this.annotationWrites.get(id)?.catch(() => undefined);
+        return this.store.loadAnnotations(id);
+    }
+
+    private async saveAnnotations(id: string, annotations: ThreadAnnotations): Promise<void> {
+        const previous = this.annotationWrites.get(id);
+        const write = previous
+            ? previous.catch(() => undefined).then(() => this.store.saveAnnotations(id, annotations))
+            : this.store.saveAnnotations(id, annotations);
+        this.annotationWrites.set(id, write);
+        try {
+            await write;
+        } finally {
+            if (this.annotationWrites.get(id) === write) {
+                this.annotationWrites.delete(id);
+            }
+        }
     }
 
     private resetActiveThreadState(): void {
         this.selectSeq += 1;
         this._activeThreadId = undefined;
+        this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
         this._turns = [];
         this._windowStartIndex = 0;
         this._hasEarlierTurns = false;
