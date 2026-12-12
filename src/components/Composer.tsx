@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
@@ -6,6 +6,7 @@ import { t } from '../i18n.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import type { EffortLevel, ImageAttachment } from '../types.js';
+import { FolderCombo } from './FolderCombo.js';
 import { ContextMeter } from './ContextMeter.js';
 
 /** Props for `Composer`. */
@@ -41,9 +42,22 @@ const REMOVE_BTN_STYLE: React.CSSProperties = {
 export const Composer = reactive(function Composer(p: ComposerProps) {
     const controller = useWatched(p.controller);
     const { icons } = useChatConfig();
-    const datalistId = useId();
+    const composerRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [dragOver, setDragOver] = useState(false);
+
+    useLayoutEffect(() => {
+        const composer = composerRef.current;
+        const column = composer?.closest<HTMLElement>('.arc-chat-column');
+        if (!composer || !column || typeof ResizeObserver === 'undefined') {
+            return;
+        }
+        const observer = new ResizeObserver(() => {
+            column.style.setProperty('--arc-composer-height', `${composer.offsetHeight}px`);
+        });
+        observer.observe(composer);
+        return () => observer.disconnect();
+    }, []);
 
     const caps = controller.provider.getCapabilities?.();
     const visionDisabled = caps?.supportsVision === false;
@@ -58,6 +72,7 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
     return (
         <div
             {...makePartProps(p, cx('arc-composer', dragOver && 'arc-composer-drag-over'))}
+            ref={composerRef}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
@@ -109,32 +124,14 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
 
             <div className="arc-composer-toolbar">
                 {workspace?.supportsFolders && (
-                    <div className="arc-folder-combo">
-                        <input
-                            type="text"
-                            list={datalistId}
-                            value={controller.workingFolder ?? ''}
-                            placeholder={t('Working folder')}
-                            aria-label={t('Working folder')}
-                            onChange={e => controller.setWorkingFolder(e.target.value || undefined)}
-                        />
-                        <datalist id={datalistId}>
-                            {controller.recentFolders.map(folder => (
-                                <option key={folder} value={folder} />
-                            ))}
-                        </datalist>
-                        {workspace.pickFolder && (
-                            <button
-                                type="button"
-                                className="arc-icon-btn"
-                                title={t('Browse folder')}
-                                aria-label={t('Browse folder')}
-                                onClick={handleBrowseFolder}
-                            >
-                                {icons.folder}
-                            </button>
-                        )}
-                    </div>
+                    <FolderCombo key={controller.activeThreadId ?? 'new'}
+                        value={{
+                            get: () => controller.workingFolder ?? '',
+                            set: value => controller.setWorkingFolder(value || undefined),
+                        }}
+                        listFolders={() => controller.listWorkingFolders()}
+                        browse={workspace.pickFolder ? handleBrowseFolder : undefined}
+                    />
                 )}
 
                 {workspace?.mode === 'browser' && p.onOpenWorkspaceFiles && (
@@ -162,7 +159,7 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
                     <option value="high">{t('High')}</option>
                 </select>
 
-                <div style={{ flex: 1 }} />
+                <div className="arc-toolbar-spacer" />
 
                 <ContextMeter usage={controller.contextUsage} />
 
@@ -269,8 +266,9 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
     }
 
     async function attachImageFiles(files: readonly File[]) {
+        const threadId = controller.activeThreadId;
         const loaded = await readImageFiles(files);
-        if (loaded.length > 0) {
+        if (loaded.length > 0 && controller.activeThreadId === threadId) {
             controller.setComposerPictures([...controller.composerPictures, ...loaded]);
         }
     }
@@ -285,8 +283,9 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
             return;
         }
         try {
+            const threadId = controller.activeThreadId;
             const chosen = await workspace.pickFolder(controller.workingFolder);
-            if (chosen) {
+            if (chosen && threadId === controller.activeThreadId) {
                 controller.setWorkingFolder(chosen);
             }
         } catch {

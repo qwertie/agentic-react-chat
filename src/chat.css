@@ -398,8 +398,21 @@
 
 /* Chat Main Column */
 .arc-chat-column {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+
+.arc-chat-column > .arc-message-list {
+    grid-area: 1 / 1 / 3 / 2;
+    padding-bottom: calc(var(--arc-composer-height, 126px) + 28px);
+}
+
+.arc-chat-column > .arc-composer {
+    grid-area: 2 / 1;
+    z-index: 1;
+}
+
+.arc-chat-column {
     height: 100%;
     min-width: 0;
     min-height: 0;
@@ -900,8 +913,10 @@
 }
 
 .arc-picture-thumb img {
-    max-width: 140px;
-    max-height: 110px;
+    width: 104px;
+    height: 80px;
+    object-fit: contain;
+    background: var(--arc-surface-subtle);
     border-radius: var(--arc-radius-sm);
     border: 1px solid var(--arc-border);
     display: block;
@@ -910,8 +925,14 @@
 /* Composer */
 .arc-composer {
     padding: 10px 14px 12px;
-    border-top: 1px solid var(--arc-border);
-    background: var(--arc-surface);
+    margin: 0 14px 12px;
+    min-width: 0;
+    border: 1px solid var(--arc-border);
+    border-radius: 18px;
+    background: var(--arc-surface-elevated);
+    background: color-mix(in srgb, var(--arc-surface-elevated) 84%, transparent);
+    backdrop-filter: blur(18px);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.14);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -922,16 +943,16 @@
     min-height: 54px;
     max-height: 220px;
     padding: 8px 10px;
-    border: 1px solid var(--arc-border-strong);
+    border: 0;
     border-radius: var(--arc-radius-sm);
-    background: var(--arc-bg);
+    background: transparent;
     color: var(--arc-text);
     font: inherit;
     resize: vertical;
     outline: none;
 }
 
-.arc-composer-input:focus {
+.arc-composer:focus-within {
     border-color: var(--arc-accent);
 }
 
@@ -945,22 +966,64 @@
 .arc-folder-combo {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    min-width: 180px;
-    max-width: 340px;
+    position: relative;
+    flex: 1 1 240px;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .arc-folder-combo input {
     flex: 1;
-    min-width: 120px;
+    min-width: 0;
+    width: 100%;
     height: 28px;
-    padding: 0 8px;
+    padding: 0 28px 0 8px;
     border: 1px solid var(--arc-border-strong);
     border-radius: var(--arc-radius-sm);
     background: var(--arc-bg);
     color: var(--arc-text);
     font: inherit;
     font-size: 12.5px;
+}
+
+.arc-folder-arrow {
+    position: absolute;
+    right: 1px;
+    height: 26px;
+    width: 26px;
+    border: 0;
+    background: transparent;
+    color: var(--arc-text);
+    cursor: pointer;
+}
+
+.arc-folder-options {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    min-width: 100%;
+    max-width: 100%;
+    max-height: min(35vh, 300px);
+    overflow: auto;
+    background: var(--arc-surface-elevated);
+    border: 1px solid var(--arc-border-strong);
+    border-radius: var(--arc-radius-sm);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
+    z-index: 3;
+}
+
+.arc-folder-options [role=option] {
+    padding: 5px 8px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.arc-folder-options [aria-selected=true] {
+    background: var(--arc-surface-subtle);
+}
+
+.arc-toolbar-spacer {
+    margin-left: auto;
 }
 
 .arc-select {
