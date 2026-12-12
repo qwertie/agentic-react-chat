@@ -720,7 +720,7 @@ export class ChatController extends WatchableBase {
         const key = `${turnId}:${blockKey}`;
         const merged: BlockAnnotation = { ...this._annotations.blocks[key], ...patch };
         const nextBlocks = { ...this._annotations.blocks };
-        if (!merged.collapsed && !merged.size && !merged.highlight) {
+        if (merged.collapsed === undefined && !merged.size && !merged.highlight) {
             delete nextBlocks[key];
         } else {
             nextBlocks[key] = merged;
@@ -958,6 +958,7 @@ export class ChatController extends WatchableBase {
         const assistantTurn: ChatTurn = {
             id: makeId('turn'),
             role: 'assistant',
+            parts: [],
             content: '',
             effort: captured.effort,
             workingFolder: captured.workingFolder,
@@ -1006,11 +1007,13 @@ export class ChatController extends WatchableBase {
                         }
                         roundContent += event.text;
                         assistantTurn.content += event.text;
+                        recordTextPart(assistantTurn, 'content', event.text.length);
                         this.syncTurnInWindow(threadId, assistantTurn);
                         this.notify();
                     } else if (event.kind === 'reasoning') {
                         roundReasoning += event.text;
                         assistantTurn.reasoning = (assistantTurn.reasoning ?? '') + event.text;
+                        recordTextPart(assistantTurn, 'reasoning', event.text.length);
                         this.syncTurnInWindow(threadId, assistantTurn);
                         this.notify();
                     } else if (event.kind === 'tool_call') {
@@ -1069,6 +1072,7 @@ export class ChatController extends WatchableBase {
                         running: true,
                     };
                     assistantTurn.toolCalls = [...assistantTurn.toolCalls, record];
+                    assistantTurn.parts?.push({ kind: 'toolCalls', index: assistantTurn.toolCalls.length - 1 });
                     this.syncTurnInWindow(threadId, assistantTurn);
                     this.notify();
 
@@ -1153,6 +1157,7 @@ export class ChatController extends WatchableBase {
             emitHtmlLink: link => {
                 const full: HtmlFileLink = { ...link, id: makeId('html') };
                 assistantTurn.htmlLinks = [...(assistantTurn.htmlLinks ?? []), full];
+                assistantTurn.parts?.push({ kind: 'htmlLinks', index: assistantTurn.htmlLinks.length - 1 });
                 this.syncTurnInWindow(threadId, assistantTurn);
                 this.notify();
                 return full;
@@ -1160,6 +1165,7 @@ export class ChatController extends WatchableBase {
             emitInlineHtml: (html, title) => {
                 const block: InlineHtmlBlock = { id: makeId('ihtml'), html, title };
                 assistantTurn.inlineHtml = [...(assistantTurn.inlineHtml ?? []), block];
+                assistantTurn.parts?.push({ kind: 'inlineHtml', index: assistantTurn.inlineHtml.length - 1 });
                 this.syncTurnInWindow(threadId, assistantTurn);
                 this.notify();
                 return block;
@@ -1182,6 +1188,7 @@ export class ChatController extends WatchableBase {
             status: 'pending',
         };
         assistantTurn.questions = [...(assistantTurn.questions ?? []), record];
+        assistantTurn.parts?.push({ kind: 'questions', index: assistantTurn.questions.length - 1 });
         this.syncTurnInWindow(threadId, assistantTurn);
         this.notify();
         void this.store.saveTurns(threadId, [assistantTurn]).catch(() => undefined);
@@ -1531,6 +1538,16 @@ export class ChatController extends WatchableBase {
             entry.record.status = 'cancelled';
             entry.resolve?.({ ...entry.record });
         }
+    }
+}
+
+function recordTextPart(turn: ChatTurn, kind: 'content' | 'reasoning', length: number): void {
+    const end = turn[kind]?.length ?? 0;
+    const last = turn.parts?.at(-1);
+    if (last?.kind === kind) {
+        last.end = end;
+    } else {
+        turn.parts?.push({ kind, start: end - length, end });
     }
 }
 

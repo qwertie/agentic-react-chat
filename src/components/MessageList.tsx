@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useChatConfig } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
+import { BlockGutter, estimateTokens } from '../output/BlockGutter.js';
 import { MarginNotes } from '../output/MarginNotes.js';
 import { MarkdownView } from '../output/MarkdownView.js';
 import { QuestionCard } from '../output/QuestionCard.js';
@@ -20,6 +21,7 @@ import type {
     TextPostProcessor,
     ToolCallRecord,
     ToolPlugin,
+    TurnPart,
 } from '../types.js';
 
 /** Props for `MessageList`. */
@@ -374,88 +376,12 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
         ? t('{s} tok/s', { s: turn.metrics.tokensPerSecond.toFixed(1) })
         : undefined;
 
+    const parts = turn.parts ?? getLegacyParts(turn);
+
     return (
         <div className="arc-turn arc-turn-assistant" data-turn-id={turn.id}>
-            {turn.reasoning && (
-                <ReasoningDetails
-                    reasoning={turn.reasoning}
-                    activelyThinking={isActivelyThinking}
-                />
-            )}
-
-            {(turn.content.length > 0 || p.isStreaming) && (
-                <MarkdownView
-                    text={turn.content}
-                    streaming={p.isStreaming}
-                    turnId={turn.id}
-                    turnIndex={p.turnIndex}
-                    priorAssistantTurns={p.priorAssistantTurns}
-                    renderers={p.markdownRenderers}
-                    postProcessors={p.postProcessors}
-                    annotations={controller.annotations.blocks}
-                    notes={controller.annotations.notes}
-                    onSetAnnotation={handleSetAnnotation}
-                    onAddNote={handleAddNote}
-                    onUpdateNote={handleUpdateNote}
-                    onDeleteNote={handleDeleteNote}
-                    onCopyNoteToChat={handleCopyNoteToChat}
-                    onClickPath={p.onClickPath}
-                    onClickSymbol={p.onClickSymbol}
-                />
-            )}
-
-            {turn.toolCalls && turn.toolCalls.map(tc => {
-                const blockKey = `tool:${tc.id}`;
-                const annotation = controller.annotations.blocks[`${turn.id}:${blockKey}`];
-                const toolNotes = findNotesForBlock(controller.annotations.notes, turn.id, blockKey);
-                const marginNotes = toolNotes.length > 0 ? (
-                    <MarginNotes
-                        notes={toolNotes}
-                        onUpdateNote={handleUpdateNote}
-                        onDeleteNote={handleDeleteNote}
-                        onCopyToChat={handleCopyNoteToChat}
-                    />
-                ) : undefined;
-                return (
-                    <ToolCallCard
-                        key={tc.id}
-                        record={tc}
-                        renderCard={p.toolRenderMap.get(tc.name)}
-                        annotation={annotation}
-                        onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
-                        onAddNote={() => handleAddNote(blockKey)}
-                        marginNotes={marginNotes}
-                    />
-                );
-            })}
-
-            {turn.questions && turn.questions.map(question => (
-                <QuestionCard
-                    key={question.id}
-                    record={question}
-                    onAnswer={p.onAnswerQuestion}
-                />
-            ))}
-
-            {turn.htmlLinks && turn.htmlLinks.map(link => (
-                <button
-                    key={link.id}
-                    type="button"
-                    className="arc-html-link"
-                    onClick={() => p.onOpenHtmlLink(link)}
-                >
-                    <span>{link.title ?? link.path}</span>
-                </button>
-            ))}
-
-            {turn.inlineHtml && turn.inlineHtml.map(block => (
-                <iframe
-                    key={block.id}
-                    className="arc-inline-html-frame"
-                    sandbox="allow-scripts"
-                    title={block.title ?? t('Inline HTML preview')}
-                    srcDoc={block.html}
-                />
+            {parts.map((part, index) => (
+                <React.Fragment key={index}>{renderPart(part, index)}</React.Fragment>
             ))}
 
             {p.outputPlugins.map(plugin => {
@@ -494,32 +420,135 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
             </div>
         </div>
     );
+
+    function renderPart(part: TurnPart, index: number) {
+        if (part.kind === 'reasoning') {
+            const reasoning = turn.reasoning?.slice(part.start, part.end) ?? '';
+            const blockKey = `reasoning:${index}`;
+            const annotation = controller.annotations.blocks[`${turn.id}:${blockKey}`];
+            const thinking = isActivelyThinking && index === parts.length - 1;
+            const collapsed = annotation?.collapsed ?? !thinking;
+            const notes = findNotesForBlock(controller.annotations.notes, turn.id, blockKey);
+            return (
+                <BlockGutter
+                    annotation={annotation}
+                    collapsed={collapsed}
+                    collapsedPreview={t('Reasoning')}
+                    hiddenTokens={collapsed ? estimateTokens(reasoning) : 0}
+                    onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
+                    onAddNote={() => handleAddNote(blockKey)}
+                    marginNotes={notes.length > 0 && <MarginNotes notes={notes} onUpdateNote={handleUpdateNote}
+                        onDeleteNote={handleDeleteNote} onCopyToChat={handleCopyNoteToChat} />}
+                >
+                    <div className="arc-reasoning">
+                        {thinking ? t('Thinking...') : t('Reasoning')}
+                        <div className="arc-reasoning-body">{reasoning}</div>
+                    </div>
+                </BlockGutter>
+            );
+        }
+        if (part.kind === 'content') {
+            return (
+                <MarkdownView
+                    text={turn.content.slice(part.start, part.end)}
+                    blockKeyPrefix={turn.parts && index ? `s${index}:` : ''}
+                    streaming={p.isStreaming && index === parts.length - 1}
+                    turnId={turn.id}
+                    turnIndex={p.turnIndex}
+                    priorAssistantTurns={p.priorAssistantTurns}
+                    renderers={p.markdownRenderers}
+                    postProcessors={p.postProcessors}
+                    annotations={controller.annotations.blocks}
+                    notes={controller.annotations.notes}
+                    onSetAnnotation={handleSetAnnotation}
+                    onAddNote={handleAddNote}
+                    onUpdateNote={handleUpdateNote}
+                    onDeleteNote={handleDeleteNote}
+                    onCopyNoteToChat={handleCopyNoteToChat}
+                    onClickPath={p.onClickPath}
+                    onClickSymbol={p.onClickSymbol}
+                />
+            );
+        }
+        if (part.kind === 'toolCalls') {
+            const tc = turn.toolCalls?.[part.index];
+            if (!tc) {
+                return null;
+            }
+            const blockKey = `tool:${tc.id}`;
+            const annotation = controller.annotations.blocks[`${turn.id}:${blockKey}`];
+            const toolNotes = findNotesForBlock(controller.annotations.notes, turn.id, blockKey);
+            const marginNotes = toolNotes.length > 0 ? (
+                <MarginNotes
+                    notes={toolNotes}
+                    onUpdateNote={handleUpdateNote}
+                    onDeleteNote={handleDeleteNote}
+                    onCopyToChat={handleCopyNoteToChat}
+                />
+            ) : undefined;
+            return (
+                <ToolCallCard
+                    key={tc.id}
+                    record={tc}
+                    renderCard={p.toolRenderMap.get(tc.name)}
+                    annotation={annotation}
+                    onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
+                    onAddNote={() => handleAddNote(blockKey)}
+                    marginNotes={marginNotes}
+                />
+            );
+        }
+        if (part.kind === 'questions') {
+            const question = turn.questions?.[part.index];
+            return question && (
+                <QuestionCard
+                    key={question.id}
+                    record={question}
+                    onAnswer={p.onAnswerQuestion}
+                />
+            );
+        }
+        if (part.kind === 'htmlLinks') {
+            const link = turn.htmlLinks?.[part.index];
+            return link && (
+                <button
+                    key={link.id}
+                    type="button"
+                    className="arc-html-link"
+                    onClick={() => p.onOpenHtmlLink(link)}
+                >
+                    <span>{link.title ?? link.path}</span>
+                </button>
+            );
+        }
+        if (part.kind === 'inlineHtml') {
+            const block = turn.inlineHtml?.[part.index];
+            return block && (
+                <div className="arc-inline-html-resizer">
+                    <iframe
+                        className="arc-inline-html-frame"
+                        sandbox="allow-scripts"
+                        title={block.title ?? t('Inline HTML preview')}
+                        srcDoc={block.html}
+                    />
+                </div>
+            );
+        }
+    }
 }
 
-interface ReasoningDetailsProps {
-    reasoning: string;
-    activelyThinking: boolean;
-}
-
-function ReasoningDetails(p: ReasoningDetailsProps) {
-    const [manualOpen, setManualOpen] = useState<boolean | undefined>(undefined);
-    const isOpen = manualOpen !== undefined ? manualOpen : p.activelyThinking;
-
-    return (
-        <details
-            className="arc-reasoning"
-            open={isOpen}
-            onToggle={e => {
-                const nextOpen = e.currentTarget.open;
-                if (nextOpen !== isOpen) {
-                    setManualOpen(nextOpen);
-                }
-            }}
-        >
-            <summary>{p.activelyThinking ? t('Thinking...') : t('Reasoning')}</summary>
-            <div className="arc-reasoning-body">{p.reasoning}</div>
-        </details>
-    );
+function getLegacyParts(turn: ChatTurn): TurnPart[] {
+    const parts: TurnPart[] = [];
+    if (turn.reasoning) {
+        parts.push({ kind: 'reasoning', start: 0, end: turn.reasoning.length });
+    }
+    for (const kind of ['toolCalls', 'questions', 'htmlLinks', 'inlineHtml'] as const) {
+        turn[kind]?.forEach((_, index) => parts.push({ kind, index }));
+    }
+    if (turn.content) {
+        parts.push({ kind: 'content', start: 0, end: turn.content.length });
+    }
+    return parts;
 }
 
 const EMPTY_PRIOR: readonly PriorTurnEntry[] = [];

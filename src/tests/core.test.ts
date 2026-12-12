@@ -593,6 +593,7 @@ describe('ChatController', () => {
         ]);
 
         expect(ctrl.turns).toHaveLength(4);
+        expect(ctrl.turns[1].parts?.map(part => part.kind)).toEqual(['reasoning', 'toolCalls', 'content']);
         expect(ctrl.turns[1].toolCalls?.[0].result?.text).toBe('5');
         expect(ctrl.turns[1].content).toBe('The sum is 5.');
         expect(ctrl.turns[3].content).toBe('Doubled is 10.');

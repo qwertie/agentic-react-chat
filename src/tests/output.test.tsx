@@ -393,8 +393,8 @@ describe('BlockGutter', () => {
 
         const bars = container.querySelectorAll('.arc-token-bar');
         expect(bars).toHaveLength(2);
-        expect(bars[0]).toHaveStyle({ width: '49px', height: '22px' });
-        expect(bars[1]).toHaveStyle({ width: '11px', height: '12px' });
+        expect(bars[0]).toHaveStyle({ width: '41px', height: '22px' });
+        expect(bars[1]).toHaveStyle({ width: '19px', height: '12px' });
 
         fireEvent.click(expandBtn);
         expect(onToggle).toHaveBeenCalledWith(false);

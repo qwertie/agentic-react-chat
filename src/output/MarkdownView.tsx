@@ -34,6 +34,8 @@ export interface MarkdownViewProps extends PartStyle {
     onClickSymbol?: (symbol: string) => void;
     /** Whether to wrap top-level blocks with `BlockGutter` & `MarginNotes` (default: true). */
     enableBlockControls?: boolean;
+    /** Distinguishes Markdown segments separated by tools in the same turn. */
+    blockKeyPrefix?: string;
 }
 
 type PriorTurns = readonly { id: string; index: number; content: string }[];
@@ -170,7 +172,7 @@ export const MarkdownView = reactive(function MarkdownView(p: MarkdownViewProps)
     return (
         <div {...makePartProps(p, cx('arc-markdown', p.streaming && 'arc-markdown-streaming'))}>
             {blocks.map((block, index) => {
-                const blockKey = `b${index}`;
+                const blockKey = `${p.blockKeyPrefix ?? ''}b${index}`;
                 const sealed = !p.streaming || index < blocks.length - 1;
                 const annotation = p.annotations?.[blockKey]
                     ?? p.annotations?.[`${p.turnId}:${blockKey}`];
