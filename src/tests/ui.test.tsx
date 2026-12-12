@@ -159,6 +159,7 @@ describe('AgentChat end-to-end UI', () => {
         const divider = screen.getByRole('separator', { name: 'Resize margin note' });
         fireEvent.keyDown(divider, { key: 'ArrowLeft' });
         expect(divider.parentElement).toHaveStyle({ width: '216px' });
+        expect(divider).toHaveAttribute('aria-valuetext', '216 pixels');
     });
 
     it('Regression_2026_12_4 places the folder picker after archived folder choices', async () => {
