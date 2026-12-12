@@ -145,6 +145,51 @@ describe('AgentChat end-to-end UI', () => {
         expect(openInCode).toHaveBeenCalledWith('src/app.ts', undefined);
     });
 
+    it('Regression_2026_12_4 places the folder picker after archived folder choices', async () => {
+        const pickFolder = vi.fn(async () => '/picked');
+        const controller = new ChatController({
+            provider: makeMockProvider(), store: makeMemoryStore(),
+            plugins: [makeRemoteWorkspacePlugin({ baseUrl: '/workspace', pickFolder })],
+        });
+        controller.setWorkingFolder('/archived');
+        const archived = await controller.newThread();
+        await controller.archiveThread(archived.id, true);
+        controller.setWorkingFolder('/current');
+        render(<AgentChat controller={controller} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Show working folders' }));
+        await screen.findByRole('option', { name: '/archived' });
+        const choices = screen.getAllByRole('option').filter(el => el.closest('[role=listbox]'));
+        expect(choices.at(-1)).toHaveTextContent('Browse folder...');
+        fireEvent.click(choices.at(-1)!);
+        await waitFor(() => expect(screen.getByRole('combobox', { name: 'Working folder' })).toHaveValue('/picked'));
+    });
+
+    it('Regression_2026_12_5 displays interleaved Markdown and calls in stream order after reload', async () => {
+        const store = makeMemoryStore();
+        let round = 0;
+        const provider: InferenceProvider = {
+            id: 'interleaved',
+            async *streamChat() {
+                if (round++ === 0) {
+                    yield { kind: 'content', text: 'Before' };
+                    yield { kind: 'tool_call', id: 'call', name: 'example', arguments: {} };
+                    yield { kind: 'content', text: 'After' };
+                }
+            },
+        };
+        const options = { provider, store, autoTitle: false };
+        const writer = new ChatController(options);
+        await writer.send('test');
+        const reader = new ChatController(options);
+        await reader.init();
+        const { container } = render(<AgentChat controller={reader} />);
+        expect(container.querySelector('.arc-turn-assistant')?.textContent).toMatch(/Before.*example.*After/s);
+        for (const paragraph of ['Before', 'After']) {
+            const block = screen.getByText(paragraph, { selector: '.arc-md-p' }).closest('.arc-block');
+            expect(block?.querySelector('.arc-gutter-controls button')).toHaveAccessibleName('Block style');
+        }
+    });
+
     it('supports pluggable renderPanelTabs', async () => {
         const controller = new ChatController({
             provider: makeMockProvider('ok'),
