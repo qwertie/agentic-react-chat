@@ -106,24 +106,21 @@ export class ChatController extends WatchableBase {
     private _windowStartIndex = 0;
     private _hasEarlierTurns = false;
     private _totalTurns = 0;
-    private _busy = false;
-    private _busyThreadId: string | undefined;
+    private readonly runs = new Map<string, AbortController>();
+    private readonly liveTurns = new Map<string, ChatTurn>();
     private _effort: EffortLevel | undefined;
     private _workingFolder: string | undefined;
     private _recentFolders: string[] = [];
     private _composerDraft = '';
     private _composerPictures: ImageAttachment[] = [];
     private _annotations: ThreadAnnotations = makeEmptyAnnotations();
-    private _panelTabs: PanelTab[] = [];
-    private _activePanelTabId: string | undefined;
-    private _rightPanelOpen = false;
+    private readonly panels = new Map<string, { tabs: PanelTab[]; active?: string; open: boolean }>();
     private _contextUsage: ContextUsage = { usedTokens: 0 };
     private _searchQuery = '';
     private _searchHits: ThreadSearchHit[] = [];
     private _showArchived = false;
     private _autoTitleEnabled: boolean;
 
-    private abortController: AbortController | undefined;
     private selectSeq = 0;
     private readonly turnWireMessages = new Map<string, ProviderMessage[]>();
     private readonly pendingQuestions = new Map<string, PendingQuestionEntry>();
@@ -176,11 +173,16 @@ export class ChatController extends WatchableBase {
     }
 
     get busy(): boolean {
-        return this._busy;
+        return this.isThreadBusy(this.currentDraftKey());
     }
 
     get busyThreadId(): string | undefined {
-        return this._busyThreadId;
+        return this.busy ? this._activeThreadId : undefined;
+    }
+
+    /** Whether a specific conversation has a pending or streaming request. */
+    isThreadBusy(id: string): boolean {
+        return this.runs.has(id);
     }
 
     get effort(): EffortLevel | undefined {
@@ -227,15 +229,15 @@ export class ChatController extends WatchableBase {
     }
 
     get panelTabs(): readonly PanelTab[] {
-        return this._panelTabs;
+        return this.getPanel().tabs;
     }
 
     get activePanelTabId(): string | undefined {
-        return this._activePanelTabId;
+        return this.getPanel().active;
     }
 
     get rightPanelOpen(): boolean {
-        return this._rightPanelOpen;
+        return this.getPanel().open;
     }
 
     get contextUsage(): ContextUsage {
@@ -363,6 +365,14 @@ export class ChatController extends WatchableBase {
             this._workingFolder = meta.workingFolder;
         }
         this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
+        const live = this.liveTurns.get(id);
+        if (live) {
+            this.syncTurnInWindow(id, live);
+            this._contextUsage = deriveContextUsage(this._turns, this.getMaxContext());
+        }
+        if (annotations.draft) {
+            this.drafts.set(id, annotations.draft);
+        }
         this.loadDraftIntoComposer(id);
         this.persistDrafts(id);
         this.notify();
@@ -398,7 +408,7 @@ export class ChatController extends WatchableBase {
         overrides?: SendOverrides,
     ): Promise<void> {
         const pics = pictures && pictures.length > 0 ? [...pictures] : undefined;
-        if (this._busy || (!text.trim() && !pics)) {
+        if (this.busy || (!text.trim() && !pics)) {
             return;
         }
 
@@ -409,37 +419,34 @@ export class ChatController extends WatchableBase {
             maxTokens: overrides?.maxTokens ?? this.defaultMaxTokens,
         };
 
-        const wasNew = !this._activeThreadId;
-        this._busy = true;
-        this._busyThreadId = this._activeThreadId;
-        let handedOff = false;
+        const key = this.currentDraftKey();
+        const run = new AbortController();
+        this.runs.set(key, run);
+        this.notify();
         try {
-            if (!this._activeThreadId) {
-                const created = await this.newThread();
-                this._busyThreadId = created.id;
+            const threadId = this._activeThreadId ?? (await this.newThread()).id;
+            this.runs.set(threadId, run);
+            if (threadId !== key) {
+                this.runs.delete(key);
             }
-            const threadId = this._activeThreadId!;
-            this._busyThreadId = threadId;
-            this.drafts.delete(wasNew ? NEW_CONVERSATION_KEY : threadId);
-            this._composerDraft = '';
-            this._composerPictures = [];
-            this.persistDrafts(threadId);
-            handedOff = true;
-            await this.sendOnThread(threadId, text, pics, captured);
+            this.drafts.delete(key);
+            if (threadId === this._activeThreadId) {
+                this._composerDraft = '';
+                this._composerPictures = [];
+                this.saveCurrentDraftToMap();
+            }
+            await this.sendOnThread(threadId, text, pics, captured, run);
         } finally {
-            if (!handedOff) {
-                this._busy = false;
-                this._busyThreadId = undefined;
-                this.notify();
+            if (this.runs.get(key) === run) {
+                this.runs.delete(key);
             }
+            this.notify();
         }
     }
 
-    /** Aborts the currently running generation or tool execution. */
+    /** Aborts generation in the selected conversation. */
     stop(): void {
-        if (this.abortController) {
-            this.abortController.abort();
-        }
+        this.runs.get(this.currentDraftKey())?.abort();
     }
 
     /**
@@ -447,7 +454,7 @@ export class ChatController extends WatchableBase {
      */
     async rewindTo(turnId: string): Promise<void> {
         const threadId = this._activeThreadId;
-        if (!threadId || (this._busy && this._busyThreadId === threadId)) {
+        if (!threadId || this.isThreadBusy(threadId)) {
             return;
         }
 
@@ -537,7 +544,7 @@ export class ChatController extends WatchableBase {
 
     /** Deletes a thread unless it is currently generating. */
     async deleteThread(id: string): Promise<void> {
-        if (this._busy && this._busyThreadId === id) {
+        if (this.isThreadBusy(id)) {
             return;
         }
         const allTurns = await this.store.loadAllTurns(id);
@@ -546,6 +553,7 @@ export class ChatController extends WatchableBase {
             this.turnWireMessages.delete(turnId);
         }
         this.cancelQuestionsForTurns(turnIds);
+        this.panels.delete(id);
         this.queuedAsyncAnswers.delete(id);
         this.drafts.delete(id);
         this.persistDrafts();
@@ -655,47 +663,51 @@ export class ChatController extends WatchableBase {
         await this.deliverAsyncQuestionOutcome(entry.threadId, delivery);
     }
 
-    /** Opens or focuses a tab in the right panel. */
-    openPanelTab(tab: PanelTab): void {
-        const idx = this._panelTabs.findIndex(existing => existing.id === tab.id);
-        if (idx !== -1) {
-            const next = [...this._panelTabs];
-            next[idx] = tab;
-            this._panelTabs = next;
-        } else {
-            this._panelTabs = [...this._panelTabs, tab];
+    private getPanel(id = this.currentDraftKey()) {
+        let panel = this.panels.get(id);
+        if (!panel) {
+            panel = { tabs: [], open: false };
+            this.panels.set(id, panel);
         }
-        this._activePanelTabId = tab.id;
-        this._rightPanelOpen = true;
+        return panel;
+    }
+
+    /** Opens or focuses a tab in the conversation that owns it. */
+    openPanelTab(tab: PanelTab, threadId = this.currentDraftKey()): void {
+        const panel = this.getPanel(threadId);
+        const existing = panel.tabs.some(item => item.id === tab.id);
+        panel.tabs = existing ? panel.tabs.map(item => item.id === tab.id ? tab : item) : [...panel.tabs, tab];
+        panel.active = tab.id;
+        panel.open = true;
         this.notify();
     }
 
     /** Closes a tab in the right panel. */
     closePanelTab(tabId: string): void {
-        const next = this._panelTabs.filter(tab => tab.id !== tabId);
-        this._panelTabs = next;
-        if (this._activePanelTabId === tabId) {
-            this._activePanelTabId = next[next.length - 1]?.id;
+        const next = this.getPanel().tabs.filter(tab => tab.id !== tabId);
+        this.getPanel().tabs = next;
+        if (this.getPanel().active === tabId) {
+            this.getPanel().active = next[next.length - 1]?.id;
         }
         if (next.length === 0) {
-            this._rightPanelOpen = false;
+            this.getPanel().open = false;
         }
         this.notify();
     }
 
     /** Focuses an existing tab in the right panel. */
     selectPanelTab(tabId: string): void {
-        if (!this._panelTabs.some(tab => tab.id === tabId)) {
+        if (!this.getPanel().tabs.some(tab => tab.id === tabId)) {
             return;
         }
-        this._activePanelTabId = tabId;
-        this._rightPanelOpen = true;
+        this.getPanel().active = tabId;
+        this.getPanel().open = true;
         this.notify();
     }
 
     /** Opens or collapses the right panel without closing tabs. */
     setRightPanelOpen(open: boolean): void {
-        this._rightPanelOpen = open;
+        this.getPanel().open = open;
         this.notify();
     }
 
@@ -808,6 +820,10 @@ export class ChatController extends WatchableBase {
         } else {
             this.drafts.delete(key);
         }
+        if (this._activeThreadId) {
+            this._annotations = { ...this._annotations, draft: this.drafts.get(key) };
+            void this.persistActiveAnnotations();
+        }
         this.persistDrafts(key);
     }
 
@@ -869,7 +885,9 @@ export class ChatController extends WatchableBase {
 
     /** Cancels pending operations and disposes all registered plugins. */
     async dispose(): Promise<void> {
-        this.stop();
+        for (const run of this.runs.values()) {
+            run.abort();
+        }
         for (const [id, entry] of [...this.pendingQuestions.entries()]) {
             this.clearQuestionEntry(id, entry);
             if (entry.record.status === 'pending') {
@@ -887,9 +905,10 @@ export class ChatController extends WatchableBase {
         text: string,
         pictures: ImageAttachment[] | undefined,
         captured: CapturedRunSettings,
+        run = new AbortController(),
     ): Promise<void> {
-        this._busy = true;
-        this._busyThreadId = threadId;
+        this.runs.set(threadId, run);
+        this.notify();
         let allTurns: ChatTurn[];
         try {
             const existingTurns = await this.store.loadAllTurns(threadId);
@@ -908,7 +927,7 @@ export class ChatController extends WatchableBase {
             await this.updateThreadMetaAfterTurns(threadId, allTurns, captured.workingFolder);
 
             if (this._activeThreadId === threadId) {
-                this._turns = [...this._turns, userTurn];
+                this.syncTurnInWindow(threadId, userTurn);
                 this._totalTurns = allTurns.length;
             }
             await this.refreshThreads();
@@ -917,26 +936,25 @@ export class ChatController extends WatchableBase {
             if (isFirstUserPrompt && this._autoTitleEnabled && text.trim().length > 0) {
                 void this.runAutoTitle(threadId, text);
             }
-        } catch (err) {
-            this._busy = false;
-            this._busyThreadId = undefined;
+            await this.runAgentTurn(threadId, allTurns, captured, run);
+        } finally {
+            this.runs.delete(threadId);
+            this.liveTurns.delete(threadId);
             this.notify();
-            throw err;
         }
-
-        await this.runAgentTurn(threadId, allTurns, captured);
+        const queued = this.queuedAsyncAnswers.get(threadId);
+        this.queuedAsyncAnswers.delete(threadId);
+        if (!run.signal.aborted && queued?.length) {
+            await this.sendOnThread(threadId, queued.join('\n\n'), undefined, captured);
+        }
     }
 
     private async runAgentTurn(
         threadId: string,
         priorTurns: readonly ChatTurn[],
         captured: CapturedRunSettings,
+        abortController: AbortController,
     ): Promise<void> {
-        const abortController = new AbortController();
-        this.abortController = abortController;
-        this._busy = true;
-        this._busyThreadId = threadId;
-
         const assistantTurn: ChatTurn = {
             id: makeId('turn'),
             role: 'assistant',
@@ -946,9 +964,10 @@ export class ChatController extends WatchableBase {
             createdAt: Date.now(),
         };
 
+        this.liveTurns.set(threadId, assistantTurn);
         await this.store.saveTurns(threadId, [assistantTurn]);
         if (this._activeThreadId === threadId) {
-            this._turns = [...this._turns, { ...assistantTurn }];
+            this.syncTurnInWindow(threadId, assistantTurn);
             this._totalTurns = priorTurns.length + 1;
         }
         this.notify();
@@ -1114,17 +1133,7 @@ export class ChatController extends WatchableBase {
             this.syncTurnInWindow(threadId, assistantTurn);
             await this.refreshThreads();
 
-            this._busy = false;
-            this._busyThreadId = undefined;
-            this.abortController = undefined;
             this.notify();
-        }
-
-        if (!abortController.signal.aborted) {
-            const nextQueued = this.dequeueNextAsyncThread(threadId);
-            if (nextQueued) {
-                await this.sendOnThread(nextQueued.threadId, nextQueued.text, undefined, captured);
-            }
         }
     }
 
@@ -1140,7 +1149,7 @@ export class ChatController extends WatchableBase {
             workingFolder: captured.workingFolder,
             signal,
             workspace: this._workspace,
-            openPanelTab: tab => this.openPanelTab(tab),
+            openPanelTab: tab => this.openPanelTab(tab, threadId),
             emitHtmlLink: link => {
                 const full: HtmlFileLink = { ...link, id: makeId('html') };
                 assistantTurn.htmlLinks = [...(assistantTurn.htmlLinks ?? []), full];
@@ -1254,7 +1263,7 @@ export class ChatController extends WatchableBase {
     }
 
     private async deliverAsyncQuestionOutcome(threadId: string, deliveryText: string): Promise<void> {
-        if (this._busy) {
+        if (this.isThreadBusy(threadId)) {
             const queue = this.queuedAsyncAnswers.get(threadId) ?? [];
             queue.push(deliveryText);
             this.queuedAsyncAnswers.set(threadId, queue);
@@ -1263,7 +1272,7 @@ export class ChatController extends WatchableBase {
 
         const captured: CapturedRunSettings = {
             effort: this._effort,
-            workingFolder: this._workingFolder,
+            workingFolder: (await this.store.getThreadMeta(threadId))?.workingFolder,
             temperature: this.defaultTemperature,
             maxTokens: this.defaultMaxTokens,
         };
@@ -1419,23 +1428,6 @@ export class ChatController extends WatchableBase {
     private hasQueuedAnswers(threadId: string): boolean {
         const queued = this.queuedAsyncAnswers.get(threadId);
         return Boolean(queued && queued.length > 0);
-    }
-
-    private dequeueNextAsyncThread(
-        preferredThreadId: string,
-    ): { threadId: string; text: string } | undefined {
-        const preferred = this.queuedAsyncAnswers.get(preferredThreadId);
-        if (preferred && preferred.length > 0) {
-            this.queuedAsyncAnswers.delete(preferredThreadId);
-            return { threadId: preferredThreadId, text: preferred.join('\n\n') };
-        }
-        for (const [id, items] of this.queuedAsyncAnswers.entries()) {
-            this.queuedAsyncAnswers.delete(id);
-            if (items.length > 0) {
-                return { threadId: id, text: items.join('\n\n') };
-            }
-        }
-        return undefined;
     }
 
     private getToolSpecs(): ProviderToolSpec[] {

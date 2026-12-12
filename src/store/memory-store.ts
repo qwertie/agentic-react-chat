@@ -202,7 +202,7 @@ export function pruneAnnotationsForTurns(
         }
     }
     const notes = annotations.notes.filter(note => !removedTurnIds.has(note.turnId));
-    return { blocks, notes };
+    return { ...annotations, blocks, notes };
 }
 
 /** Runs a case-insensitive search across a thread's title and turns. */
