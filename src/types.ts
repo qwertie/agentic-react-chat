@@ -138,6 +138,8 @@ export interface MarginNote {
 
 /** All user annotations & margin notes for a thread, stored out-of-band from LLM history. */
 export interface ThreadAnnotations {
+    /** Unsent composer contents stored alongside this conversation. */
+    draft?: { text: string; pictures: ImageAttachment[] };
     /** Keyed by `${turnId}:${blockKey}`. */
     blocks: Record<string, BlockAnnotation>;
     notes: MarginNote[];

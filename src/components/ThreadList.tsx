@@ -100,7 +100,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         ? controller.threads.find(thread => thread.id === menu.threadId)
         : undefined;
     const isMenuThreadBusy = Boolean(
-        menuThread && controller.busy && controller.busyThreadId === menuThread.id,
+        menuThread && controller.isThreadBusy(menuThread.id),
     );
     const showDraftRow = controller.hasNewConversationDraft;
 

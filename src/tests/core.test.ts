@@ -1207,3 +1207,53 @@ async function flushMicrotasks(): Promise<void> {
         await new Promise(resolve => setTimeout(resolve, 0));
     }
 }
+
+describe('conversation isolation', () => {
+    it('Regression_2026_12_2 restores each draft from IndexedDB and isolates sidebar tabs', async () => {
+        const store = makeIndexedDBStore('thread-drafts-' + Date.now());
+        const provider: InferenceProvider = { id: 'idle', async *streamChat() {} };
+        const options = { provider, store, draftStorageKey: false as const };
+        const ctrl = new ChatController(options);
+        const a = await ctrl.newThread();
+        ctrl.setComposerDraft('unfinished A');
+        const b = await ctrl.newThread();
+        ctrl.setComposerDraft('unfinished B');
+        ctrl.openPanelTab({ id: 'file', kind: 'file', title: 'File' }, a.id);
+        expect(ctrl.panelTabs).toHaveLength(0);
+        await ctrl.selectThread(a.id);
+        expect(ctrl.activePanelTabId).toBe('file');
+        const restored = new ChatController(options);
+        await restored.selectThread(a.id);
+        expect(restored.composerDraft).toBe('unfinished A');
+        await restored.selectThread(b.id);
+        expect(restored.composerDraft).toBe('unfinished B');
+    });
+
+    it('Regression_2026_12_1 runs and stops two chats independently', async () => {
+        const signals: AbortSignal[] = [];
+        const provider: InferenceProvider = {
+            id: 'paused',
+            async *streamChat({ signal }) {
+                signals.push(signal!);
+                yield { kind: 'content', text: 'waiting' };
+                await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
+            },
+        };
+        const ctrl = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
+        const first = await ctrl.newThread();
+        const a = ctrl.send('one');
+        await vi.waitFor(() => expect(signals).toHaveLength(1));
+        await ctrl.newThread();
+        expect(ctrl.busy).toBe(false);
+        const b = ctrl.send('two');
+        await vi.waitFor(() => expect(signals).toHaveLength(2));
+        ctrl.stop();
+        await b;
+        expect(signals[0].aborted).toBe(false);
+        await ctrl.selectThread(first.id);
+        expect(ctrl.busy).toBe(true);
+        expect(ctrl.turns.at(-1)?.content).toBe('waiting');
+        ctrl.stop();
+        await a;
+    });
+});
