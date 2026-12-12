@@ -163,6 +163,8 @@ export interface ThreadMeta {
     /** Settled threads sort to the bottom of the active list. */
     settled?: boolean;
     archived?: boolean;
+    /** Folders used by submitted turns, when indexed by the recording client. */
+    usedFolders?: string[];
     /** Active working folder remembered for this thread. */
     workingFolder?: string;
     /** Number of turns currently stored in the thread. */

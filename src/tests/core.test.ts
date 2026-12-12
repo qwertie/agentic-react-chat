@@ -1210,6 +1210,22 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 describe('conversation isolation', () => {
+    it('Regression_2026_12_3 includes archived folders and folders from older turns', async () => {
+        const store = makeMemoryStore();
+        await store.saveThreadMeta({
+            id: 'old', title: 'Archived', archived: true, settled: true,
+            workingFolder: '/current', createdAt: 0, updatedAt: 0, turnCount: 1,
+        });
+        await store.saveTurns('old', [{
+            id: 'prompt', createdAt: 0, role: 'user', content: 'Test', workingFolder: '/earlier',
+        }]);
+        const provider: InferenceProvider = { id: 'idle', async *streamChat() {} };
+        const ctrl = new ChatController({ provider, store });
+        expect(await ctrl.listWorkingFolders()).toEqual(['/current', '/earlier']);
+        await ctrl.deleteThread('old');
+        expect(await ctrl.listWorkingFolders()).toEqual([]);
+    });
+
     it('Regression_2026_12_2 restores each draft from IndexedDB and isolates sidebar tabs', async () => {
         const store = makeIndexedDBStore('thread-drafts-' + Date.now());
         const provider: InferenceProvider = { id: 'idle', async *streamChat() {} };

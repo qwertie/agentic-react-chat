@@ -109,6 +109,8 @@ export class ChatController extends WatchableBase {
     private readonly runs = new Map<string, AbortController>();
     private readonly liveTurns = new Map<string, ChatTurn>();
     private _effort: EffortLevel | undefined;
+    private readonly initialFolder: string | undefined;
+    private readonly suggestedFolders: readonly string[];
     private _workingFolder: string | undefined;
     private _recentFolders: string[] = [];
     private _composerDraft = '';
@@ -140,7 +142,9 @@ export class ChatController extends WatchableBase {
         this.defaultTemperature = options.temperature;
         this.defaultMaxTokens = options.maxTokens;
         this.draftStorageKey = options.draftStorageKey ?? DEFAULT_DRAFT_STORAGE_KEY;
-        this._workingFolder = options.initialWorkingFolder;
+        this.initialFolder = options.initialWorkingFolder;
+        this.suggestedFolders = options.recentFolders ?? [];
+        this._workingFolder = this.initialFolder;
         this._recentFolders = buildRecentFolders(options.initialWorkingFolder, options.recentFolders);
         this._autoTitleEnabled = resolveInitialAutoTitle(options.autoTitle, options.provider);
         this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
@@ -321,6 +325,7 @@ export class ChatController extends WatchableBase {
             createdAt: now,
             updatedAt: now,
             workingFolder: this._workingFolder,
+            usedFolders: [],
             turnCount: 0,
         };
         await this.store.saveThreadMeta(meta);
@@ -361,9 +366,7 @@ export class ChatController extends WatchableBase {
         this._hasEarlierTurns = win.hasEarlier;
         this._totalTurns = win.totalTurns;
         this._annotations = annotations;
-        if (meta.workingFolder !== undefined) {
-            this._workingFolder = meta.workingFolder;
-        }
+        this._workingFolder = meta.workingFolder ?? this.initialFolder;
         this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
         const live = this.liveTurns.get(id);
         if (live) {
@@ -576,6 +579,24 @@ export class ChatController extends WatchableBase {
     setEffort(effort: EffortLevel | undefined): void {
         this._effort = effort;
         this.notify();
+    }
+
+    /** Lists distinct folders from the current and historical turns of all surviving threads. */
+    async listWorkingFolders(): Promise<string[]> {
+        const threads = await this.store.listThreads({ includeArchived: true });
+        const folders = new Set([this._workingFolder, this.initialFolder, ...this.suggestedFolders]);
+        for (const thread of threads) {
+            folders.add(thread.workingFolder);
+            for (const folder of thread.usedFolders ?? []) {
+                folders.add(folder);
+            }
+            if (!thread.usedFolders) {
+                for (const turn of await this.store.loadAllTurns(thread.id)) {
+                    folders.add(turn.workingFolder);
+                }
+            }
+        }
+        return [...folders].filter((folder): folder is string => Boolean(folder));
     }
 
     /** Sets the working folder for future prompts and records it in `recentFolders`. */
@@ -1475,7 +1496,11 @@ export class ChatController extends WatchableBase {
             updatedAt: Date.now(),
             turnCount: turns.length,
             preview: derivePreviewFromTurns(turns),
-            workingFolder: workingFolder ?? meta.workingFolder,
+            usedFolders: [...new Set([
+                ...(meta.usedFolders ?? []),
+                ...turns.flatMap(turn => turn.workingFolder ? [turn.workingFolder] : []),
+                ...(workingFolder ? [workingFolder] : []),
+            ])],
         });
     }
 
