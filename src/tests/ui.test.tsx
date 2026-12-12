@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
@@ -143,6 +143,22 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.contextMenu(headerPath);
         fireEvent.click(screen.getByText('Open in VS Code'));
         expect(openInCode).toHaveBeenCalledWith('src/app.ts', undefined);
+    });
+
+    it('Regression_2026_12_6 adds and resizes a note beside its own paragraph', async () => {
+        const controller = new ChatController({ provider: makeMockProvider('First paragraph.\n\nSecond paragraph.'),
+            store: makeMemoryStore() });
+        await controller.send('test');
+        render(<AgentChat controller={controller} />);
+        const first = screen.getByText('First paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
+        const second = screen.getByText('Second paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
+        fireEvent.click(within(second).getByRole('button', { name: 'Add note' }));
+        const note = await screen.findByRole('textbox', { name: 'Margin note' });
+        expect(second).toContainElement(note);
+        expect(first).not.toContainElement(note);
+        const divider = screen.getByRole('separator', { name: 'Resize margin note' });
+        fireEvent.keyDown(divider, { key: 'ArrowLeft' });
+        expect(divider.parentElement).toHaveStyle({ width: '216px' });
     });
 
     it('Regression_2026_12_4 places the folder picker after archived folder choices', async () => {

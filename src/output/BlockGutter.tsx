@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, type CSSProperties, type ReactNode 
 
 import { useChatConfig } from '../config.js';
 import { t } from '../i18n.js';
+import { Draggable } from '../layout/Draggable.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import type { BlockAnnotation, PartStyle, TextSizeLevel } from '../types.js';
@@ -45,7 +46,7 @@ export interface BlockGutterProps extends PartStyle {
     onToggleCollapse?: (collapsed: boolean) => void;
     /** Called when the user edits block annotation settings (collapse, size, highlight). */
     onChangeAnnotation?: (patch: Partial<BlockAnnotation>) => void;
-    /** Called when the user selects "Add note" in the style popover. */
+    /** Called when the user adds a note from the right gutter or the style menu. */
     onAddNote?: () => void;
     /** Optional right-margin notes rendered alongside the block. */
     marginNotes?: ReactNode;
@@ -353,10 +354,8 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                 ) : p.children}
             </div>
 
-            {p.marginNotes && (
-                <div className="arc-block-margin" style={{ flexShrink: 0 }}>
-                    {p.marginNotes}
-                </div>
+            {(p.onAddNote || p.marginNotes) && (
+                <NoteGutter onAddNote={p.onAddNote} notes={p.marginNotes} />
             )}
         </div>
     );
@@ -393,3 +392,42 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
         p.onAddNote?.();
     }
 });
+
+function NoteGutter(p: { onAddNote?: () => void; notes?: ReactNode }) {
+    const { icons } = useChatConfig();
+    const gutter = useRef<HTMLDivElement>(null);
+    const [width, setWidth] = useState<number>();
+    const getWidth = () => gutter.current?.offsetWidth || width || 200;
+
+    return (
+        <div ref={gutter} className={cx('arc-note-gutter', Boolean(p.notes) && 'arc-note-gutter-open')}
+            style={p.notes && width ? { width } : undefined}>
+            {p.onAddNote && (
+                <button type="button" className="arc-icon-btn arc-add-margin-note"
+                    title={t('Add note')} aria-label={t('Add note')} onClick={p.onAddNote}>
+                    {icons.note}
+                </button>
+            )}
+            {p.notes && (
+                <>
+                    <Draggable className="arc-note-divider" role="separator" tabIndex={0}
+                        aria-orientation="vertical" aria-label={t('Resize margin note')}
+                        xValue={{ get: getWidth, set: resize }} xPerPixel={-1}
+                        onKeyDown={event => {
+                            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                                event.preventDefault();
+                                resize(getWidth() + (event.key === 'ArrowLeft' ? 16 : -16));
+                            }
+                        }} />
+                    {p.notes}
+                </>
+            )}
+        </div>
+    );
+
+    function resize(value: number) {
+        const blockWidth = gutter.current?.parentElement?.clientWidth;
+        const max = blockWidth ? Math.max(100, blockWidth * 0.6) : Infinity;
+        setWidth(Math.min(max, Math.max(100, value)));
+    }
+}
