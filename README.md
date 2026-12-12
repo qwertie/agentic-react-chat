@@ -87,3 +87,10 @@ npm run typecheck
 npm run build
 npm run testpack
 ```
+
+The homepage and live demo live in `site/` (Vite; deployed to GitHub Pages by
+`.github/workflows/pages.yml`). It imports the library from `src/`, so install both:
+
+```bash
+npm install && cd site && npm install && npm run dev
+```
