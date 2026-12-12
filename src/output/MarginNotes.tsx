@@ -25,12 +25,7 @@ export const MarginNotes = reactive(function MarginNotes(p: MarginNotesProps) {
 
     return (
         <aside
-            {...makePartProps(p, 'arc-margin-notes', {
-                width: 'var(--arc-note-margin-width, 210px)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-            })}
+            {...makePartProps(p, 'arc-margin-notes')}
             aria-label={t('Margin notes')}
         >
             {p.notes.map(note => {

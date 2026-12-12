@@ -46,7 +46,7 @@ export interface ChatMetrics {
     radiusSm?: string;
     /** Total left gutter width for context bars & hover buttons (default 47px). */
     gutterWidth?: string;
-    /** Right margin width for user notes-to-self when notes exist. */
+    /** Initial width of an open margin note (default 200px). */
     noteMarginWidth?: string;
     messageGap?: string;
 }
@@ -126,7 +126,7 @@ export const defaultMetrics: ChatMetrics = {
     radius: '10px',
     radiusSm: '6px',
     gutterWidth: '47px',
-    noteMarginWidth: '210px',
+    noteMarginWidth: '200px',
     messageGap: '14px',
 };
 
