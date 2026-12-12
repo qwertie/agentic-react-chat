@@ -92,3 +92,17 @@ Use a subagent to review each completed series of changes with minimal initial c
 - Subject line <= 79 chars: `<area>: <action-phrase summary>`.
 - Wrap commit body lines at <= 79 characters.
 - Describe *the goal* and *the reasons why*, using action phrases.
+- Release commits are the exception: subject `⬤ Version X.Y.Z`, body summarizing what's new.
+
+## Releasing
+
+1. `git pull`, then check that `npm test`, `npm run typecheck`, `npm run build` and
+   `npm run testpack` all pass.
+2. Bump with `npm version <minor|patch> --no-git-tag-version` (while 0.x: minor for new
+   features, patch for fixes only).
+3. Commit `package.json` and `package-lock.json` as `⬤ Version X.Y.Z` (see Commit messages).
+4. Publish with `npm run safePublish`. npm 2FA uses a security key in the browser, which an
+   agent's non-interactive shell can't complete: after testpack passes, ask the user to run
+   `npm publish` (and `npm login` first if `npm whoami` fails) in their own terminal.
+5. Confirm with `npm view agentic-react-chat dist-tags`, then tag the release commit
+   `vX.Y.Z` and push: `git push origin main vX.Y.Z`.
