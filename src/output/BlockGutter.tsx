@@ -397,10 +397,28 @@ function NoteGutter(p: { onAddNote?: () => void; notes?: ReactNode }) {
     const { icons } = useChatConfig();
     const gutter = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState<number>();
-    const getWidth = () => gutter.current?.offsetWidth || width || 200;
+    const [measured, setMeasured] = useState<{ width: number; max: number }>();
+    const hasNotes = Boolean(p.notes);
+
+    useEffect(() => {
+        const el = gutter.current;
+        const block = el?.parentElement;
+        if (!hasNotes || !el || !block || typeof ResizeObserver === 'undefined') {
+            return;
+        }
+        const observer = new ResizeObserver(() => {
+            setMeasured({ width: el.offsetWidth, max: Math.round(block.clientWidth * 0.6) });
+        });
+        observer.observe(el);
+        observer.observe(block);
+        return () => observer.disconnect();
+    }, [hasNotes]);
+
+    const current = measured?.width || width || 200;
+    const min = Math.min(100, measured?.max ?? 100);
 
     return (
-        <div ref={gutter} className={cx('arc-note-gutter', Boolean(p.notes) && 'arc-note-gutter-open')}
+        <div ref={gutter} className={cx('arc-note-gutter', hasNotes && 'arc-note-gutter-open')}
             style={p.notes && width ? { width } : undefined}>
             {p.onAddNote && (
                 <button type="button" className="arc-icon-btn arc-add-margin-note"
@@ -412,6 +430,8 @@ function NoteGutter(p: { onAddNote?: () => void; notes?: ReactNode }) {
                 <>
                     <Draggable className="arc-note-divider" role="separator" tabIndex={0}
                         aria-orientation="vertical" aria-label={t('Resize margin note')}
+                        aria-valuemin={min} aria-valuemax={measured?.max} aria-valuenow={current}
+                        aria-valuetext={t('{n} pixels', { n: current })}
                         xValue={{ get: getWidth, set: resize }} xPerPixel={-1}
                         onKeyDown={event => {
                             if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -425,9 +445,11 @@ function NoteGutter(p: { onAddNote?: () => void; notes?: ReactNode }) {
         </div>
     );
 
+    function getWidth() {
+        return gutter.current?.offsetWidth || current;
+    }
+
     function resize(value: number) {
-        const blockWidth = gutter.current?.parentElement?.clientWidth;
-        const max = blockWidth ? Math.max(100, blockWidth * 0.6) : Infinity;
-        setWidth(Math.min(max, Math.max(100, value)));
+        setWidth(Math.min(measured?.max ?? Infinity, Math.max(min, value)));
     }
 }
