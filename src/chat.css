@@ -770,6 +770,12 @@
     padding: 1px 4px;
 }
 
+/* A body is a flow root, so its first child's top margin (e.g. a <p>'s default 1em) would push
+ * the text below the gutter buttons */
+.arc-block-body > :is(:first-child, .arc-note-float + *) {
+    margin-top: 0;
+}
+
 .arc-block-body.arc-size-sm {
     font-size: 0.84em;
     line-height: 1.4;
