@@ -389,7 +389,14 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                         }}
                     />
                 ) : (
-                    <div className="arc-thread-title">{thread.title}</div>
+                    <div className="arc-thread-title">
+                        {!controller.groupByFolder && thread.workingFolder && (
+                            <span className="arc-thread-folder-name" title={thread.workingFolder}>
+                                {getBaseName(thread.workingFolder)}
+                            </span>
+                        )}
+                        {thread.title}
+                    </div>
                 )}
 
                 {(previewText || thread.archived) && (

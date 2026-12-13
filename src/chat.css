@@ -323,6 +323,14 @@
     text-overflow: ellipsis;
 }
 
+/* The working folder at the start of a thread's title, when threads aren't grouped by folder */
+.arc-thread-folder-name {
+    margin-right: 6px;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--arc-text-muted);
+}
+
 .arc-thread-meta {
     display: flex;
     align-items: center;

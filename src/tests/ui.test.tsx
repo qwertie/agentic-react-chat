@@ -273,8 +273,11 @@ describe('AgentChat end-to-end UI', () => {
         controller.setWorkingFolder('/repo/beta');
         await controller.send('B');
         const { container } = render(<AgentChat controller={controller} />);
+        const folderName = () => container.querySelector(`[data-thread-id="${alphaId}"] .arc-thread-folder-name`);
+        expect(folderName()).toHaveTextContent(/^alpha$/);
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
         fireEvent.click(screen.getByRole('checkbox', { name: 'Group by working folder' }));
+        expect(folderName()).toBeNull();
 
         const folders = [...container.querySelectorAll('.arc-thread-folder')].map(el => el.textContent);
         expect(folders).toEqual(['▾beta1', '▾alpha1']);
