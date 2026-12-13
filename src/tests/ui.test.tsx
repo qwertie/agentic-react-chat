@@ -211,6 +211,35 @@ describe('AgentChat end-to-end UI', () => {
         }
     });
 
+    it('wraps finished work in a "Worked for" group, collapsed unless a member was expanded', async () => {
+        let round = 0;
+        const provider: InferenceProvider = {
+            id: 'worker',
+            async *streamChat() {
+                if (round++ === 0) {
+                    yield { kind: 'reasoning', text: 'Let me look.' };
+                    yield { kind: 'tool_call', id: 'c1', name: 'example', arguments: {} };
+                    yield { kind: 'content', text: 'Checking more.' };
+                    yield { kind: 'tool_call', id: 'c2', name: 'example', arguments: {} };
+                } else {
+                    yield { kind: 'content', text: 'Here is the answer.\n\nIn two paragraphs.' };
+                }
+            },
+        };
+        const controller = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
+        await controller.send('test');
+        const { container } = render(<AgentChat controller={controller} />);
+        expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for \d+s$/);
+        expect(screen.queryByText('Checking more.')).toBeNull();
+        expect(screen.getByText('Here is the answer.')).toBeInTheDocument();
+
+        await controller.setBlockAnnotation(controller.turns[1].id, 'tool:c1', { collapsed: false });
+        expect(await screen.findByText('Checking more.')).toBeInTheDocument();
+
+        fireEvent.click(container.querySelector('.arc-work-group .arc-block-header')!);
+        await waitFor(() => expect(screen.queryByText('Checking more.')).toBeNull());
+    });
+
     it('supports pluggable renderPanelTabs', async () => {
         const controller = new ChatController({
             provider: makeMockProvider('ok'),

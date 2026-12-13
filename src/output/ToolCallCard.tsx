@@ -14,11 +14,11 @@ export interface ToolCallCardProps extends PartStyle {
     defaultCollapsed?: boolean;
     /** Controlled collapsed override. */
     collapsed?: boolean;
-    /** Called when the user toggles collapse/expand. */
+    /** Called when the user toggles collapse/expand (default: `onChangeAnnotation`, if any). */
     onToggleCollapse?: (collapsed: boolean) => void;
     /** Optional custom renderer for expanded tool content (e.g. `ToolDefinition.renderCard`). */
     renderCard?: (record: ToolCallRecord) => ReactNode;
-    /** Optional block annotation (size, highlight). */
+    /** Optional block annotation (collapsed, size, highlight, word wrap). */
     annotation?: BlockAnnotation;
     onChangeAnnotation?: (patch: Partial<BlockAnnotation>) => void;
     /** Right-margin notes attached to this tool call. */
@@ -32,14 +32,12 @@ export interface ToolCallCardProps extends PartStyle {
 export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps) {
     const { icons } = useChatConfig();
     const [localCollapsed, setLocalCollapsed] = useState(p.defaultCollapsed ?? true);
-    const isCollapsed = p.collapsed !== undefined ? p.collapsed : localCollapsed;
+    const isCollapsed = p.collapsed ?? p.annotation?.collapsed ?? localCollapsed;
 
-    const totalTokens = useMemo(() => {
-        if (p.record.result?.estimatedTokens !== undefined) {
-            return p.record.result.estimatedTokens;
-        }
-        return estimateTokens(JSON.stringify(p.record.arguments) + (p.record.result?.text ?? ''));
-    }, [p.record.arguments, p.record.result?.estimatedTokens, p.record.result?.text]);
+    const totalTokens = useMemo(
+        () => estimateToolTokens(p.record),
+        [p.record.arguments, p.record.result?.estimatedTokens, p.record.result?.text],
+    );
 
     const status = getToolStatus(p.record);
     const durationText = p.record.result?.ms !== undefined ? formatDuration(p.record.result.ms) : undefined;
@@ -88,11 +86,20 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
     function handleToggleCollapse(next: boolean) {
         if (p.onToggleCollapse) {
             p.onToggleCollapse(next);
+        } else if (p.onChangeAnnotation) {
+            p.onChangeAnnotation({ collapsed: next });
         } else {
             setLocalCollapsed(next);
         }
     }
 });
+
+/** Estimates the tokens in a tool call's arguments and result, preferring the result's own
+ *  `estimatedTokens`. */
+export function estimateToolTokens(record: ToolCallRecord): number {
+    return record.result?.estimatedTokens
+        ?? estimateTokens(JSON.stringify(record.arguments) + (record.result?.text ?? ''));
+}
 
 function renderDefaultToolBody(record: ToolCallRecord): ReactNode {
     const formattedArgs = formatArguments(record.arguments);

@@ -29,6 +29,7 @@ export * from './output/MarginNotes.js';
 export * from './output/MarkdownView.js';
 export * from './output/ToolCallCard.js';
 export * from './output/QuestionCard.js';
+export * from './output/work-groups.js';
 
 export * from './plugins/question-plugin.js';
 export * from './plugins/html-preview-plugin.js';

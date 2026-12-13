@@ -10,7 +10,10 @@ import { MarkdownView } from '../output/MarkdownView.js';
 import { QuestionCard } from '../output/QuestionCard.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
 import { ToolCallCard } from '../output/ToolCallCard.js';
-import type { MarginNote, ParsedMarkdownTable, QuestionRecord, ToolCallRecord } from '../types.js';
+import { findWorkGroups, formatWorkDuration } from '../output/work-groups.js';
+import type {
+    ChatTurn, MarginNote, ParsedMarkdownTable, QuestionRecord, ToolCallRecord, TurnPart,
+} from '../types.js';
 
 afterEach(() => {
     cleanup();
@@ -597,6 +600,57 @@ describe('ToolCallCard', () => {
 
         expect(screen.getByTestId('custom-tool-body')).toHaveTextContent('Custom: custom_tool');
     });
+});
+
+describe('findWorkGroups', () => {
+    it('groups reasoning and tool calls with a short paragraph between them, timed by the parts', () => {
+        expect(findGroups(['r', 't', 'Checking the logs.', 't', 'Final\nanswer'])).toEqual([
+            { start: 0, end: 4, ms: 4000 },
+        ]);
+        expect(findGroups(['Intro.\n\nMore.', 'r', 't', 'Done.'])).toEqual([{ start: 1, end: 3, ms: 2000 }]);
+    });
+
+    it('needs two reasoning blocks or tool calls, and a paragraph that is short and on one line', () => {
+        expect(findGroups(['t', 'Answer'])).toEqual([]);
+        expect(findGroups(['r', 'x'.repeat(255), 't'])).toEqual([]);
+        expect(findGroups(['r', 'two\nlines', 't'])).toEqual([]);
+        expect(findGroups(['r', 'x'.repeat(254), 't'], { completedAt: 9000 })).toEqual([
+            { start: 0, end: 3, ms: 9000 },
+        ]);
+    });
+
+    it('waits while streaming until something that cannot join the group follows it', () => {
+        const streaming = { streaming: true };
+        expect(findGroups(['r', 't'], streaming)).toEqual([]);
+        expect(findGroups(['r', 't', 'Still short'], streaming)).toEqual([]);
+        expect(findGroups(['r', 't', 'Two\nlines'], streaming)).toEqual([{ start: 0, end: 2, ms: 2000 }]);
+        expect(findGroups(['r', 't', 'Short', 'q'], streaming)).toEqual([{ start: 0, end: 2, ms: 2000 }]);
+    });
+
+    it('formats durations', () => {
+        expect(formatWorkDuration(10)).toBe('1s');
+        expect(formatWorkDuration(45_000)).toBe('45s');
+        expect(formatWorkDuration(1_387_000)).toBe('23m 7s');
+        expect(formatWorkDuration(3_720_000)).toBe('1h 2m');
+    });
+
+    /** Finds the work groups of a turn whose part `i` starts at `i` seconds and is reasoning (`r`),
+     *  a tool call (`t`), a question (`q`) or the given text. */
+    function findGroups(pieces: string[], opt: { streaming?: boolean; completedAt?: number } = {}) {
+        const turn: ChatTurn = { id: 't1', role: 'assistant', content: '', createdAt: 0, completedAt: opt.completedAt };
+        const parts = pieces.map((piece, i): TurnPart => {
+            const at = i * 1000;
+            if (piece === 'r') {
+                return { kind: 'reasoning', start: 0, end: 0, at };
+            }
+            if (piece === 't' || piece === 'q') {
+                return { kind: piece === 't' ? 'toolCalls' : 'questions', index: i, at };
+            }
+            turn.content += piece;
+            return { kind: 'content', start: turn.content.length - piece.length, end: turn.content.length, at };
+        });
+        return findWorkGroups(turn, parts, Boolean(opt.streaming));
+    }
 });
 
 describe('QuestionCard', () => {

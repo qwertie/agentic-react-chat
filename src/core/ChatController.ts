@@ -27,6 +27,7 @@ import type {
     ToolExecutionContext,
     ToolPlugin,
     TurnMetrics,
+    TurnPart,
     WorkspaceAdapter,
 } from '../types.js';
 import { buildSystemPrompt } from './system-prompt.js';
@@ -1059,7 +1060,7 @@ export class ChatController extends WatchableBase {
                         this.syncTurnInWindow(threadId, assistantTurn);
                         this.notify();
                     } else if (event.kind === 'tool_call') {
-                        assistantTurn.parts?.push({
+                        pushPart(assistantTurn, {
                             kind: 'toolCalls',
                             index: (assistantTurn.toolCalls?.length ?? 0) + roundToolCalls.length,
                         });
@@ -1202,7 +1203,7 @@ export class ChatController extends WatchableBase {
             emitHtmlLink: link => {
                 const full: HtmlFileLink = { ...link, id: makeId('html') };
                 assistantTurn.htmlLinks = [...(assistantTurn.htmlLinks ?? []), full];
-                assistantTurn.parts?.push({ kind: 'htmlLinks', index: assistantTurn.htmlLinks.length - 1 });
+                pushPart(assistantTurn, { kind: 'htmlLinks', index: assistantTurn.htmlLinks.length - 1 });
                 this.syncTurnInWindow(threadId, assistantTurn);
                 this.notify();
                 return full;
@@ -1210,7 +1211,7 @@ export class ChatController extends WatchableBase {
             emitInlineHtml: (html, title) => {
                 const block: InlineHtmlBlock = { id: makeId('ihtml'), html, title };
                 assistantTurn.inlineHtml = [...(assistantTurn.inlineHtml ?? []), block];
-                assistantTurn.parts?.push({ kind: 'inlineHtml', index: assistantTurn.inlineHtml.length - 1 });
+                pushPart(assistantTurn, { kind: 'inlineHtml', index: assistantTurn.inlineHtml.length - 1 });
                 this.syncTurnInWindow(threadId, assistantTurn);
                 this.notify();
                 return block;
@@ -1233,7 +1234,7 @@ export class ChatController extends WatchableBase {
             status: 'pending',
         };
         assistantTurn.questions = [...(assistantTurn.questions ?? []), record];
-        assistantTurn.parts?.push({ kind: 'questions', index: assistantTurn.questions.length - 1 });
+        pushPart(assistantTurn, { kind: 'questions', index: assistantTurn.questions.length - 1 });
         this.syncTurnInWindow(threadId, assistantTurn);
         this.notify();
         void this.store.saveTurns(threadId, [assistantTurn]).catch(() => undefined);
@@ -1621,8 +1622,12 @@ function recordTextPart(turn: ChatTurn, kind: 'content' | 'reasoning', length: n
     if (last?.kind === kind) {
         last.end = end;
     } else {
-        turn.parts?.push({ kind, start: end - length, end });
+        pushPart(turn, { kind, start: end - length, end });
     }
+}
+
+function pushPart(turn: ChatTurn, part: TurnPart): void {
+    turn.parts?.push({ ...part, at: Date.now() });
 }
 
 async function executeToolCall(
