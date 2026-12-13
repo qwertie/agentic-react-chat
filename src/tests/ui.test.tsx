@@ -153,6 +153,8 @@ describe('AgentChat end-to-end UI', () => {
         render(<AgentChat controller={controller} />);
         const first = screen.getByText('First paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
         const second = screen.getByText('Second paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
+        expect(within(second).queryByRole('button', { name: 'Add note' })).toBeNull();
+        fireEvent.mouseEnter(second);
         fireEvent.click(within(second).getByRole('button', { name: 'Add note' }));
         const note = await screen.findByRole('textbox', { name: 'Margin note' });
         expect(second.querySelector('.arc-block-body > .arc-note-float')).toContainElement(note);
@@ -203,8 +205,9 @@ describe('AgentChat end-to-end UI', () => {
         const { container } = render(<AgentChat controller={reader} />);
         expect(container.querySelector('.arc-turn-assistant')?.textContent).toMatch(/Before.*example.*After/s);
         for (const paragraph of ['Before', 'After']) {
-            const block = screen.getByText(paragraph, { selector: '.arc-md-p' }).closest('.arc-block');
-            expect(block?.querySelector('.arc-gutter-controls button')).toHaveAccessibleName('Block style');
+            const block = screen.getByText(paragraph, { selector: '.arc-md-p' }).closest('.arc-block')!;
+            fireEvent.mouseEnter(block);
+            expect(block.querySelector('.arc-gutter-controls button')).toHaveAccessibleName('Block style');
         }
     });
 

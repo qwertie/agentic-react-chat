@@ -496,6 +496,7 @@
 }
 
 .arc-reasoning {
+    white-space: pre-wrap;
     padding: 6px 10px;
     border-left: 2px solid var(--arc-border-strong);
     background: var(--arc-surface-subtle);
@@ -504,15 +505,6 @@
     color: var(--arc-text-muted);
 }
 
-.arc-reasoning summary {
-    cursor: pointer;
-    font-weight: 500;
-}
-
-.arc-reasoning-body {
-    margin-top: 6px;
-    white-space: pre-wrap;
-}
 
 /* Transcript blocks and their margin controls */
 .arc-block {
@@ -554,14 +546,6 @@
     align-items: center;
     gap: 2px;
     height: 18px;
-    opacity: 0;
-    transition: opacity 0.12s;
-}
-
-.arc-block:hover > .arc-gutter > .arc-gutter-controls,
-.arc-gutter-controls.arc-gutter-controls-open,
-.arc-gutter-controls:focus-within {
-    opacity: 1;
 }
 
 .arc-gutter-btn {
@@ -660,18 +644,6 @@
 .arc-add-margin-note {
     width: 24px;
     height: 24px;
-    opacity: 0;
-}
-
-.arc-block:hover > .arc-note-gutter > .arc-add-margin-note,
-.arc-note-gutter:focus-within > .arc-add-margin-note {
-    opacity: 1;
-}
-
-@media (hover: none) {
-    .arc-add-margin-note, .arc-gutter-controls {
-        opacity: 1;
-    }
 }
 
 /* Text of the block wraps around its notes only where they are */
@@ -717,7 +689,8 @@
     line-height: 1.5;
 }
 
-.arc-collapsed-line {
+.arc-collapsed-line,
+.arc-block-header {
     font-size: 0.85em;
     color: var(--arc-text-muted);
     white-space: nowrap;
@@ -871,8 +844,7 @@
 /* Tool Call Card, Question Card, HTML Links & Inline HTML.
  * Tool calls are unframed. To frame one, style `.arc-tool-card > .arc-block-body`, which holds only
  * the text, not the margins with their token bars and buttons. */
-.arc-tool-summary,
-.arc-tool-header {
+.arc-tool-summary {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -880,12 +852,7 @@
     line-height: 22px;
 }
 
-.arc-tool-header {
-    font-size: 0.85em;
-}
-
-.arc-tool-summary > .arc-icon,
-.arc-tool-header > .arc-icon {
+.arc-tool-summary > .arc-icon {
     flex: none;
     color: var(--arc-accent);
 }

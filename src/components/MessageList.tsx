@@ -439,16 +439,14 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                     annotation={annotation}
                     collapsed={collapsed}
                     collapsedPreview={t('Reasoning')}
+                    header={thinking ? t('Thinking...') : t('Reasoning')}
                     hiddenTokens={collapsed ? estimateTokens(reasoning) : 0}
                     onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
                     onAddNote={() => handleAddNote(blockKey)}
                     marginNotes={notes.length > 0 && <MarginNotes notes={notes} onUpdateNote={handleUpdateNote}
                         onDeleteNote={handleDeleteNote} onCopyToChat={handleCopyNoteToChat} />}
                 >
-                    <div className="arc-reasoning">
-                        {thinking ? t('Thinking...') : t('Reasoning')}
-                        <div className="arc-reasoning-body">{reasoning}</div>
-                    </div>
+                    <div className="arc-reasoning">{reasoning}</div>
                 </BlockGutter>
             );
         }

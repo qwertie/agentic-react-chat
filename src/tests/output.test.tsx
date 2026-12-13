@@ -373,6 +373,8 @@ describe('BlockGutter', () => {
             </BlockGutter>,
         );
 
+        expect(screen.queryByRole('button', { name: 'Collapse block' })).toBeNull();
+        hoverBlock(container);
         const toggleBtn = screen.getByRole('button', { name: 'Collapse block' });
         expect(toggleBtn).toHaveTextContent('▾');
         expect(container.querySelector('.arc-collapsed-line')).toBeNull();
@@ -403,22 +405,53 @@ describe('BlockGutter', () => {
 
         fireEvent.click(expandBtn);
         expect(onToggle).toHaveBeenCalledWith(false);
+
+        fireEvent.mouseLeave(container.querySelector('.arc-block')!);
+        expect(container.querySelector('.arc-gutter-controls')).toBeNull();
     });
 
-    it('opens the style menu for text size, highlight swatch, and Add note', () => {
-        const onChangeAnnotation = vi.fn();
-        const onAddNote = vi.fn();
+    it('collapses when its header is clicked and expands when its preview is clicked', () => {
+        const { container } = render(
+            <BlockGutter header="Reasoning" collapsedPreview="Reasoning">
+                <p>Deep thoughts</p>
+            </BlockGutter>,
+        );
+        fireEvent.click(container.querySelector('.arc-block-header')!);
+        expect(screen.queryByText('Deep thoughts')).toBeNull();
+        fireEvent.click(container.querySelector('.arc-collapsed-line')!);
+        expect(screen.getByText('Deep thoughts')).toBeInTheDocument();
+    });
 
+    it('offers its buttons and header toggle to the keyboard', () => {
         render(
+            <BlockGutter header="Reasoning" collapsedPreview="Reasoning">
+                <p>Deep thoughts</p>
+            </BlockGutter>,
+        );
+        const header = screen.getByRole('button', { name: 'Reasoning' });
+        fireEvent.focus(header);
+        expect(screen.getByRole('button', { name: 'Collapse block' })).toBeInTheDocument();
+        fireEvent.keyDown(header, { key: 'Enter' });
+        expect(screen.queryByText('Deep thoughts')).toBeNull();
+    });
+
+    it('opens the style menu for text size, highlight swatch, and Copy original text', () => {
+        const onChangeAnnotation = vi.fn();
+        const writeText = vi.fn(async () => {});
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+        const { container } = render(
             <BlockGutter
                 annotation={{ size: 'md' }}
                 onChangeAnnotation={onChangeAnnotation}
-                onAddNote={onAddNote}
+                onAddNote={vi.fn()}
+                originalText="Styled **block** body"
             >
                 <p>Styled block body</p>
             </BlockGutter>,
         );
 
+        hoverBlock(container);
         const styleBtn = screen.getByRole('button', { name: 'Block style' });
         fireEvent.click(styleBtn);
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Shrunk' }));
@@ -433,8 +466,9 @@ describe('BlockGutter', () => {
         expect(onChangeAnnotation).toHaveBeenCalledWith({ highlight: 'yellow' });
 
         fireEvent.click(styleBtn);
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add note' }));
-        expect(onAddNote).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('menuitem', { name: 'Add note' })).toBeNull();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Copy original text' }));
+        expect(writeText).toHaveBeenCalledWith('Styled **block** body');
     });
 });
 
@@ -511,6 +545,7 @@ describe('ToolCallCard', () => {
         const bar = container.querySelector('.arc-token-bar');
         expect(bar).toHaveStyle({ width: '25px', height: '4px' });
 
+        hoverBlock(container);
         fireEvent.click(screen.getByRole('button', { name: 'Expand block' }));
         expect(container.querySelector('.arc-token-bar')).toBeNull();
         expect(screen.getByText(/src\/index\.ts/)).toBeInTheDocument();
@@ -518,6 +553,9 @@ describe('ToolCallCard', () => {
         expect(screen.getByAltText('chart.png')).toBeInTheDocument();
         expect(screen.getByText('Result')).toBeInTheDocument();
         expect(screen.queryByText('Arguments')).toBeNull();
+
+        fireEvent.click(container.querySelector('.arc-block-header')!);
+        expect(screen.queryByText('export const version = 1;')).toBeNull();
     });
 
     it('offers Word wrap in its menu, which wraps the arguments and result', () => {
@@ -529,6 +567,7 @@ describe('ToolCallCard', () => {
             onChangeAnnotation={onChangeAnnotation} />);
         expect(container.querySelector('.arc-block-wrap')).toBeNull();
 
+        hoverBlock(container);
         fireEvent.click(screen.getByRole('button', { name: 'Block style' }));
         const item = screen.getByRole('menuitemcheckbox', { name: 'Word wrap' });
         expect(item).toHaveAttribute('aria-checked', 'false');
@@ -624,3 +663,8 @@ describe('QuestionCard', () => {
         expect(screen.getByText('Cancelled')).toBeInTheDocument();
     });
 });
+
+/** Moves the mouse over the first block in `container`, which reveals its buttons. */
+function hoverBlock(container: HTMLElement) {
+    fireEvent.mouseEnter(container.querySelector('.arc-block')!);
+}

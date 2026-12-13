@@ -66,6 +66,12 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
             collapsed={isCollapsed}
             hiddenTokens={isCollapsed ? totalTokens : 0}
             collapsedPreview={collapsedPreview}
+            header={(
+                <span className="arc-tool-summary">
+                    {title}
+                    {p.record.result?.truncated && <span className="arc-tool-truncated">{t('Truncated')}</span>}
+                </span>
+            )}
             annotation={p.annotation}
             onToggleCollapse={handleToggleCollapse}
             onChangeAnnotation={p.onChangeAnnotation}
@@ -74,13 +80,6 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
             canWordWrap
         >
             <div className="arc-tool-expanded">
-                <div className="arc-tool-header">
-                    {title}
-                    {p.record.result?.truncated && (
-                        <span className="arc-tool-truncated">{t('Truncated')}</span>
-                    )}
-                </div>
-
                 {p.renderCard ? p.renderCard(p.record) : renderDefaultToolBody(p.record)}
             </div>
         </BlockGutter>

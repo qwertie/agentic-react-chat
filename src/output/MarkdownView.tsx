@@ -244,6 +244,7 @@ function MarkdownBlock(p: MarkdownBlockProps) {
             annotation={p.annotation}
             hiddenTokens={hiddenTokens}
             collapsedPreview={collapsedPreview}
+            originalText={p.raw.trimEnd()}
             onChangeAnnotation={p.onSetAnnotation
                 ? patch => p.onSetAnnotation?.(p.blockKey, patch)
                 : undefined}

@@ -38,8 +38,12 @@ export interface BlockGutterProps extends PartStyle {
     collapsed?: boolean;
     /** Hidden token count rendered as wrapping bars in the 47px left gutter when > 0. */
     hiddenTokens?: number;
-    /** Single-line preview shown when collapsed. */
+    /** Single-line preview shown when collapsed; clicking it expands the block. */
     collapsedPreview?: ReactNode;
+    /** Single line shown above `children` when expanded; clicking it collapses the block. */
+    header?: ReactNode;
+    /** Source text offered by the style menu's "Copy original text" command. */
+    originalText?: string;
     /** Whether to render the style menu button (default: true). */
     showStyleMenu?: boolean;
     /** Whether the style menu offers "Word wrap" for preformatted text. */
@@ -106,12 +110,16 @@ export function resolveHighlightColor(highlight?: string): string | undefined {
 }
 
 /** Wraps a transcript block with the 47px left gutter (wrapping hidden-token bars + translucent
- *  18px hover buttons for collapse and style/highlight/note actions), an add-note button in the
- *  right margin, and optional notes floated beside the block's text. */
+ *  18px buttons for collapse and the style menu), an add-note button in the right margin, and
+ *  optional notes floated beside the block's text. The buttons exist only while the mouse is over
+ *  the block, focus is in it, or its menu is open, so they stay out of saved pages and copied
+ *  text. */
 export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const config = useChatConfig();
     const [localAnnotation, setLocalAnnotation] = useState<BlockAnnotation>({});
     const [menuOpen, setMenuOpen] = useState(false);
+    const [hovered, setHovered] = useState(false);
+    const [focused, setFocused] = useState(false);
     const gutterRef = useRef<HTMLDivElement>(null);
     const styleBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -167,6 +175,8 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     };
 
     const previewTitle = typeof p.collapsedPreview === 'string' ? p.collapsedPreview : undefined;
+    const headLine = isCollapsed ? p.collapsedPreview ?? p.children : p.header;
+    const showControls = hovered || focused || menuOpen;
 
     return (
         <div
@@ -183,6 +193,10 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
             )}
             data-size={activeSize}
             data-highlight={activeHighlight ?? undefined}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocus={() => setFocused(true)}
+            onBlur={e => setFocused(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))}
         >
             <div
                 ref={gutterRef}
@@ -220,7 +234,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                     </div>
                 )}
 
-                <div
+                {showControls && <div
                     className={cx('arc-gutter-controls', menuOpen && 'arc-gutter-controls-open')}
                     style={{
                         position: 'absolute',
@@ -259,7 +273,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                     >
                         {isCollapsed ? '▸' : '▾'}
                     </button>
-                </div>
+                </div>}
 
                 {menuOpen && (
                     <div
@@ -333,16 +347,15 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                             </div>
                         )}
 
-                        {p.onAddNote && (
+                        {p.originalText !== undefined && (
                             <div className="arc-style-section">
                                 <button
                                     type="button"
                                     role="menuitem"
                                     className="arc-style-menu-item"
-                                    onClick={handleAddNote}
+                                    onClick={handleCopyOriginalText}
                                 >
-                                    {config.icons.note}
-                                    <span>{t('Add note')}</span>
+                                    {t('Copy original text')}
                                 </button>
                             </div>
                         )}
@@ -352,11 +365,20 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
 
             <div className="arc-block-body" style={bodyStyle}>
                 {p.marginNotes && <NoteFloat>{p.marginNotes}</NoteFloat>}
-                {isCollapsed ? (
+                {headLine !== undefined && (
                     <div
-                        className="arc-collapsed-line"
-                        title={previewTitle}
+                        className={isCollapsed ? 'arc-collapsed-line' : 'arc-block-header'}
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={!isCollapsed}
+                        title={isCollapsed ? previewTitle : undefined}
                         onClick={handleToggleCollapse}
+                        onKeyDown={e => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleToggleCollapse();
+                            }
+                        }}
                         style={{
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
@@ -365,17 +387,20 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                             cursor: 'pointer',
                         }}
                     >
-                        {p.collapsedPreview ?? p.children}
+                        {headLine}
                     </div>
-                ) : p.children}
+                )}
+                {!isCollapsed && p.children}
             </div>
 
             {p.onAddNote && (
                 <div className="arc-note-gutter">
-                    <button type="button" className="arc-icon-btn arc-add-margin-note"
-                        title={t('Add note')} aria-label={t('Add note')} onClick={p.onAddNote}>
-                        {config.icons.note}
-                    </button>
+                    {showControls && (
+                        <button type="button" className="arc-icon-btn arc-add-margin-note"
+                            title={t('Add note')} aria-label={t('Add note')} onClick={p.onAddNote}>
+                            {config.icons.note}
+                        </button>
+                    )}
                 </div>
             )}
         </div>
@@ -413,9 +438,9 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
         setMenuOpen(false);
     }
 
-    function handleAddNote() {
+    function handleCopyOriginalText() {
         setMenuOpen(false);
-        p.onAddNote?.();
+        void navigator.clipboard?.writeText(p.originalText ?? '');
     }
 });
 
