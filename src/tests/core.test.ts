@@ -780,6 +780,57 @@ describe('ChatController', () => {
         expect(ctrl.annotations.notes).toHaveLength(0);
     });
 
+    it('retries a failed request by replacing its empty turn', async () => {
+        const { ctrl, calls } = await sendAndFail([async function* () {
+            throw new Error('No model is loaded');
+        }]);
+        expect(ctrl.turns[1].error).toBe('No model is loaded');
+
+        await ctrl.retry(ctrl.turns[1].id);
+        expect(summarizeTurns(ctrl.turns)).toEqual(['go', 'A:Retried']);
+        expect(calls[1].messages).toEqual(calls[0].messages);
+    });
+
+    it('retries a response that failed midway by continuing after its partial output', async () => {
+        const { ctrl, calls } = await sendAndFail([async function* () {
+            yield { kind: 'content', text: 'Partial' };
+            throw new Error('Connection reset');
+        }]);
+
+        await ctrl.retry(ctrl.turns[1].id);
+        expect(summarizeTurns(ctrl.turns)).toEqual(['go', 'A:Partial', 'A:Retried']);
+        expect(ctrl.turns[1].error).toBe('Connection reset');
+        expect(calls[1].messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Partial' });
+    });
+
+    it('keeps text that failed after a tool round in the history it retries with', async () => {
+        const { ctrl, calls } = await sendAndFail([
+            async function* () {
+                yield { kind: 'tool_call', id: 'c1', name: 'probe', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+            },
+            async function* () {
+                yield { kind: 'content', text: 'Partial after tool' };
+                throw new Error('Connection reset');
+            },
+        ], [makeToolPlugin('probe', async () => ({ ok: true, text: 'probed' }))]);
+
+        await ctrl.retry(ctrl.turns[1].id);
+        expect(calls[2].messages.slice(-3)).toMatchObject([
+            { role: 'assistant', toolCalls: [{ id: 'c1' }] },
+            { role: 'tool', content: 'probed' },
+            { role: 'assistant', content: 'Partial after tool' },
+        ]);
+    });
+
+    it('retries only the failed last turn', async () => {
+        const { ctrl, calls } = await sendAndFail([async function* () {
+            throw new Error('Down');
+        }]);
+        await ctrl.retry(ctrl.turns[0].id);
+        expect(calls).toHaveLength(1);
+    });
+
     it('supports blocking timed ask_user questions (answer and timeout)', async () => {
         let capturedRecord: QuestionRecord | undefined;
         let questionCreated!: (id: string) => void;

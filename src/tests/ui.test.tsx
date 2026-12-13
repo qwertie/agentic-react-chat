@@ -72,6 +72,35 @@ describe('AgentChat end-to-end UI', () => {
         expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('Hi agent');
     });
 
+    it('retries a failed response from its error box', async () => {
+        let failNext = true;
+        const provider = makeMockProvider('Recovered');
+        const controller = new ChatController({
+            provider: {
+                ...provider,
+                streamChat(request) {
+                    if (failNext) {
+                        failNext = false;
+                        throw new Error('No model is loaded');
+                    }
+                    return provider.streamChat(request);
+                },
+            },
+            store: makeMemoryStore(),
+            autoTitle: false,
+        });
+        render(<AgentChat controller={controller} />);
+        await controller.send('Hi');
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('No model is loaded');
+        fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+        await waitFor(() => {
+            expect(screen.getByText('Recovered', { selector: '.arc-md-p' })).toBeInTheDocument();
+        });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it('shows Settle first in thread right-click menu and moves settled threads to bottom', async () => {
         const store = makeMemoryStore();
         const controller = new ChatController({

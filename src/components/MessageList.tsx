@@ -202,13 +202,14 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
                             />
                         );
                     }
-                    const isStreamingLast = isActiveThreadBusy && idx === turns.length - 1;
+                    const isLast = idx === turns.length - 1;
                     return (
                         <AssistantTurnView
                             key={turn.id}
                             turn={turn}
                             turnIndex={idx}
-                            isStreaming={isStreamingLast}
+                            isStreaming={isActiveThreadBusy && isLast}
+                            canRetry={!isActiveThreadBusy && isLast}
                             controller={controller}
                             priorAssistantTurns={priorTurnsByTurnId.get(turn.id) ?? EMPTY_PRIOR}
                             markdownRenderers={p.markdownRenderers}
@@ -328,6 +329,8 @@ interface AssistantTurnViewProps {
     turn: ChatTurn;
     turnIndex: number;
     isStreaming: boolean;
+    /** Whether a failed turn offers to retry, which only the idle thread's last turn does. */
+    canRetry: boolean;
     controller: ChatController;
     priorAssistantTurns: readonly PriorTurnEntry[];
     markdownRenderers?: MarkdownRenderers;
@@ -421,8 +424,13 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
             )}
 
             {turn.error && (
-                <div className="arc-error" role="alert">
-                    {turn.error}
+                <div className="arc-error arc-turn-error" role="alert">
+                    <span>{turn.error}</span>
+                    {p.canRetry && (
+                        <button type="button" className="arc-btn" onClick={() => void controller.retry(turn.id)}>
+                            {t('Retry')}
+                        </button>
+                    )}
                 </div>
             )}
 

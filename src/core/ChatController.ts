@@ -583,6 +583,34 @@ export class ChatController extends WatchableBase {
         this.notify();
     }
 
+    /** Runs the agent again after `turnId`, the failed last turn of the active thread. Replaces the
+     *  turn if it produced nothing; otherwise keeps its partial output and continues after it. */
+    async retry(turnId: string): Promise<void> {
+        const threadId = this._activeThreadId;
+        const failed = this._turns[this._turns.length - 1];
+        if (threadId && !this.isThreadBusy(threadId) && failed?.id === turnId && failed.error) {
+            const captured = this.captureRunSettings();
+            const run = new AbortController();
+            this.runs.set(threadId, run);
+            this.notify();
+            try {
+                if (!failed.content && !failed.reasoning && !failed.toolCalls?.length) {
+                    await this.store.truncateFrom(threadId, turnId);
+                    this.turnWireMessages.delete(turnId);
+                    if (this._activeThreadId === threadId) {
+                        this._turns = this._turns.filter(turn => turn.id !== turnId);
+                    }
+                }
+                await this.sendOnThread(threadId, [], captured, run);
+            } finally {
+                if (this.runs.get(threadId) === run) {
+                    this.runs.delete(threadId);
+                    this.notify();
+                }
+            }
+        }
+    }
+
     /**
      * Truncates the active thread from `turnId` onward and restores its text/pictures to composer.
      */
@@ -1138,8 +1166,10 @@ export class ChatController extends WatchableBase {
         this.runs.set(threadId, run);
         this.notify();
         try {
-            while (inputs.length > 0) {
-                const allTurns = await this.appendUserTurns(threadId, inputs, captured);
+            do {
+                const allTurns = inputs.length > 0
+                    ? await this.appendUserTurns(threadId, inputs, captured)
+                    : await this.store.loadAllTurns(threadId);
                 const outcome = await this.runAgentTurn(threadId, allTurns, captured, run);
                 if (outcome === 'interrupted') {
                     run = new AbortController();
@@ -1150,7 +1180,7 @@ export class ChatController extends WatchableBase {
                     : [];
                 inputs = due;
                 captured = due[due.length - 1]?.captured ?? captured;
-            }
+            } while (inputs.length > 0);
         } finally {
             this.runs.delete(threadId);
             this.liveTurns.delete(threadId);

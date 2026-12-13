@@ -1447,3 +1447,15 @@
     background: rgba(220, 38, 38, 0.08);
     font-size: 13px;
 }
+
+.arc-turn-error {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.arc-turn-error > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
