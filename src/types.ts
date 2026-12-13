@@ -131,6 +131,8 @@ export interface BlockAnnotation {
     size?: TextSizeLevel;
     /** Highlight color key or CSS color string. */
     highlight?: string;
+    /** Wraps long lines of preformatted text (offered for tool calls). */
+    wordWrap?: boolean;
 }
 
 /** User note-to-self placed in the right margin of a paragraph/block. */

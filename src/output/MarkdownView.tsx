@@ -344,7 +344,8 @@ function sameAnnotation(a?: BlockAnnotation, b?: BlockAnnotation): boolean {
     }
     return Boolean(a?.collapsed) === Boolean(b?.collapsed)
         && a?.size === b?.size
-        && a?.highlight === b?.highlight;
+        && a?.highlight === b?.highlight
+        && Boolean(a?.wordWrap) === Boolean(b?.wordWrap);
 }
 
 function sameNotes(a?: readonly MarginNote[], b?: readonly MarginNote[]): boolean {

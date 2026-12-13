@@ -761,7 +761,7 @@ export class ChatController extends WatchableBase {
         const key = `${turnId}:${blockKey}`;
         const merged: BlockAnnotation = { ...this._annotations.blocks[key], ...patch };
         const nextBlocks = { ...this._annotations.blocks };
-        if (merged.collapsed === undefined && !merged.size && !merged.highlight) {
+        if (merged.collapsed === undefined && !merged.size && !merged.highlight && !merged.wordWrap) {
             delete nextBlocks[key];
         } else {
             nextBlocks[key] = merged;

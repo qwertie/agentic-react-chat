@@ -1,5 +1,6 @@
 import React, { useMemo, useState, type ReactNode } from 'react';
 
+import { useChatConfig } from '../config.js';
 import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
@@ -25,9 +26,11 @@ export interface ToolCallCardProps extends PartStyle {
     onAddNote?: () => void;
 }
 
-/** Displays a single tool call inside `BlockGutter`, collapsed by default with a left-gutter
- *  horizontal context bar reflecting how many tokens are hidden inside the call. */
+/** Displays a single tool call inside `BlockGutter` (unframed, marked by a tool icon), collapsed
+ *  by default with a left-gutter horizontal context bar reflecting how many tokens are hidden
+ *  inside the call. */
 export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps) {
+    const { icons } = useChatConfig();
     const [localCollapsed, setLocalCollapsed] = useState(p.defaultCollapsed ?? true);
     const isCollapsed = p.collapsed !== undefined ? p.collapsed : localCollapsed;
 
@@ -42,11 +45,17 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
     const durationText = p.record.result?.ms !== undefined ? formatDuration(p.record.result.ms) : undefined;
     const summaryText = buildToolSummary(p.record);
 
-    const collapsedPreview = (
-        <span className="arc-tool-summary">
+    const title = (
+        <>
+            {icons.toolCall}
             <span className="arc-tool-name">{p.record.name}</span>
             <span className={cx('arc-tool-status', `arc-tool-status-${status.kind}`)}>{status.label}</span>
             {durationText && <span className="arc-tool-duration">{durationText}</span>}
+        </>
+    );
+    const collapsedPreview = (
+        <span className="arc-tool-summary">
+            {title}
             {summaryText && <span className="arc-tool-snippet">{summaryText}</span>}
         </span>
     );
@@ -62,14 +71,11 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
             onChangeAnnotation={p.onChangeAnnotation}
             marginNotes={p.marginNotes}
             onAddNote={p.onAddNote}
+            canWordWrap
         >
             <div className="arc-tool-expanded">
                 <div className="arc-tool-header">
-                    <span className="arc-tool-name">{p.record.name}</span>
-                    <span className={cx('arc-tool-status', `arc-tool-status-${status.kind}`)}>
-                        {status.label}
-                    </span>
-                    {durationText && <span className="arc-tool-duration">{durationText}</span>}
+                    {title}
                     {p.record.result?.truncated && (
                         <span className="arc-tool-truncated">{t('Truncated')}</span>
                     )}
@@ -94,10 +100,7 @@ function renderDefaultToolBody(record: ToolCallRecord): ReactNode {
     return (
         <div className="arc-tool-body">
             {formattedArgs && (
-                <div className="arc-tool-section">
-                    <div className="arc-tool-section-label">{t('Arguments')}</div>
-                    <pre className="arc-tool-args"><code>{formattedArgs}</code></pre>
-                </div>
+                <pre className="arc-tool-args"><code>{formattedArgs}</code></pre>
             )}
 
             {record.running && (

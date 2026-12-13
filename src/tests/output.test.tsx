@@ -97,23 +97,28 @@ describe('computeTokenBars & estimateTokens', () => {
         expect(computeTokenBars(-50)).toEqual([]);
 
         expect(computeTokenBars(5)).toEqual([
-            { widthPx: 2, heightPx: 22, gapTopPx: 0 },
+            { widthPx: 2, heightPx: 4, gapTopPx: 0 },
         ]);
         expect(computeTokenBars(100)).toEqual([
-            { widthPx: 10, heightPx: 22, gapTopPx: 0 },
+            { widthPx: 10, heightPx: 4, gapTopPx: 0 },
         ]);
         expect(computeTokenBars(490)).toEqual([
-            { widthPx: 49, heightPx: 22, gapTopPx: 0 },
+            { widthPx: 49, heightPx: 4, gapTopPx: 0 },
         ]);
         expect(computeTokenBars(500)).toEqual([
-            { widthPx: 49, heightPx: 22, gapTopPx: 0 },
-            { widthPx: 1, heightPx: 12, gapTopPx: 2 },
+            { widthPx: 49, heightPx: 4, gapTopPx: 0 },
+            { widthPx: 1, heightPx: 4, gapTopPx: 1 },
         ]);
         expect(computeTokenBars(1200)).toEqual([
-            { widthPx: 49, heightPx: 22, gapTopPx: 0 },
-            { widthPx: 49, heightPx: 12, gapTopPx: 2 },
-            { widthPx: 22, heightPx: 12, gapTopPx: 2 },
+            { widthPx: 49, heightPx: 4, gapTopPx: 0 },
+            { widthPx: 49, heightPx: 4, gapTopPx: 1 },
+            { widthPx: 22, heightPx: 4, gapTopPx: 1 },
         ]);
+    });
+
+    it('shrinks bars to 3px when there are more than 4 rows', () => {
+        expect(computeTokenBars(1960).map(row => row.heightPx)).toEqual([4, 4, 4, 4]);
+        expect(computeTokenBars(2000).map(row => row.heightPx)).toEqual([3, 3, 3, 3, 3]);
     });
 });
 
@@ -393,8 +398,8 @@ describe('BlockGutter', () => {
 
         const bars = container.querySelectorAll('.arc-token-bar');
         expect(bars).toHaveLength(2);
-        expect(bars[0]).toHaveStyle({ width: '41px', height: '22px' });
-        expect(bars[1]).toHaveStyle({ width: '19px', height: '12px' });
+        expect(bars[0]).toHaveStyle({ width: '41px', height: '4px' });
+        expect(bars[1]).toHaveStyle({ width: '19px', height: '4px', marginTop: '1px' });
 
         fireEvent.click(expandBtn);
         expect(onToggle).toHaveBeenCalledWith(false);
@@ -504,13 +509,35 @@ describe('ToolCallCard', () => {
         expect(container.querySelector('.arc-collapsed-line')).toHaveTextContent('read_file');
         expect(container.querySelector('.arc-collapsed-line')).toHaveTextContent('42ms');
         const bar = container.querySelector('.arc-token-bar');
-        expect(bar).toHaveStyle({ width: '25px', height: '22px' });
+        expect(bar).toHaveStyle({ width: '25px', height: '4px' });
 
         fireEvent.click(screen.getByRole('button', { name: 'Expand block' }));
         expect(container.querySelector('.arc-token-bar')).toBeNull();
         expect(screen.getByText(/src\/index\.ts/)).toBeInTheDocument();
         expect(screen.getByText('export const version = 1;')).toBeInTheDocument();
         expect(screen.getByAltText('chart.png')).toBeInTheDocument();
+        expect(screen.getByText('Result')).toBeInTheDocument();
+        expect(screen.queryByText('Arguments')).toBeNull();
+    });
+
+    it('offers Word wrap in its menu, which wraps the arguments and result', () => {
+        const record: ToolCallRecord = {
+            id: 'tc3', name: 'run', arguments: { code: 'x' }, result: { ok: true, text: 'y' },
+        };
+        const onChangeAnnotation = vi.fn();
+        const { container, rerender } = render(<ToolCallCard record={record} defaultCollapsed={false}
+            onChangeAnnotation={onChangeAnnotation} />);
+        expect(container.querySelector('.arc-block-wrap')).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Block style' }));
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Word wrap' });
+        expect(item).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(item);
+        expect(onChangeAnnotation).toHaveBeenCalledWith({ wordWrap: true });
+
+        rerender(<ToolCallCard record={record} defaultCollapsed={false} annotation={{ wordWrap: true }}
+            onChangeAnnotation={onChangeAnnotation} />);
+        expect(container.querySelector('.arc-block-wrap pre.arc-tool-result')).toBeInTheDocument();
     });
 
     it('renders custom renderCard output when expanded', () => {

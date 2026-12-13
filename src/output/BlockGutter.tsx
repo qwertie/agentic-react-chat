@@ -42,6 +42,8 @@ export interface BlockGutterProps extends PartStyle {
     collapsedPreview?: ReactNode;
     /** Whether to render the style menu button (default: true). */
     showStyleMenu?: boolean;
+    /** Whether the style menu offers "Word wrap" for preformatted text. */
+    canWordWrap?: boolean;
     /** Called when the user toggles collapse/expand. */
     onToggleCollapse?: (collapsed: boolean) => void;
     /** Called when the user edits block annotation settings (collapse, size, highlight). */
@@ -76,23 +78,20 @@ export function estimateTokens(text: string): number {
 
 /** Computes wrapping horizontal context-bar rows for `tokens` hidden tokens.
  *  Scale is 1px per 10 tokens (min 2px when `tokens > 0`), wrapping at `maxBarPx` (default 49px).
- *  First row is 22px tall (extending above and below the 18px hover buttons); subsequent rows are
- *  12px tall with a 2px vertical gap. */
+ *  Rows are 4px tall with a 1px vertical gap, or 3px tall when there are more than 4 rows. */
 export function computeTokenBars(tokens: number, maxBarPx = 49): TokenBarRow[] {
     if (tokens <= 0 || maxBarPx <= 0) {
         return [];
     }
-    let remaining = Math.max(2, Math.round(tokens / 10));
+    const totalPx = Math.max(2, Math.round(tokens / 10));
+    const count = Math.ceil(totalPx / maxBarPx);
     const rows: TokenBarRow[] = [];
-    while (remaining > 0) {
-        const widthPx = Math.min(remaining, maxBarPx);
-        const isFirst = rows.length === 0;
+    for (let i = 0; i < count; i++) {
         rows.push({
-            widthPx,
-            heightPx: isFirst ? 22 : 12,
-            gapTopPx: isFirst ? 0 : 2,
+            widthPx: Math.min(totalPx - i * maxBarPx, maxBarPx),
+            heightPx: count > 4 ? 3 : 4,
+            gapTopPx: i ? 1 : 0,
         });
-        remaining -= widthPx;
     }
     return rows;
 }
@@ -122,8 +121,9 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
         ? p.collapsed
         : (isControlledCollapsed ? Boolean(p.annotation?.collapsed) : Boolean(localAnnotation.collapsed));
 
-    const activeSize: TextSizeLevel = p.annotation?.size ?? localAnnotation.size ?? 'md';
-    const activeHighlight = p.annotation !== undefined ? p.annotation.highlight : localAnnotation.highlight;
+    const annotation = p.onChangeAnnotation ? p.annotation ?? {} : { ...p.annotation, ...localAnnotation };
+    const activeSize: TextSizeLevel = annotation.size ?? 'md';
+    const activeHighlight = annotation.highlight;
     const highlightBg = resolveHighlightColor(activeHighlight);
 
     const hiddenTokens = p.hiddenTokens ?? 0;
@@ -177,6 +177,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                     isCollapsed && 'arc-block-collapsed',
                     activeSize !== 'md' && `arc-block-size-${activeSize}`,
                     activeHighlight && 'arc-block-highlighted',
+                    annotation.wordWrap && 'arc-block-wrap',
                 ),
                 { display: 'flex', alignItems: 'flex-start', position: 'relative' },
             )}
@@ -201,7 +202,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                         className="arc-token-bars"
                         data-hidden-tokens={hiddenTokens}
                         title={t('~{n} hidden tokens', { n: hiddenTokens })}
-                        style={{ display: 'flex', flexDirection: 'column' }}
+                        style={{ position: 'absolute', top: 2, left: 2, display: 'flex', flexDirection: 'column' }}
                     >
                         {bars.map((bar, idx) => (
                             <div
@@ -212,7 +213,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                                     height: bar.heightPx,
                                     marginTop: bar.gapTopPx,
                                     backgroundColor: 'var(--arc-context-bar-bg, rgba(100, 116, 139, 0.22))',
-                                    borderRadius: 2,
+                                    borderRadius: 1,
                                 }}
                             />
                         ))}
@@ -318,12 +319,26 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                             ))}
                         </div>
 
+                        {p.canWordWrap && (
+                            <div className="arc-style-section">
+                                <button
+                                    type="button"
+                                    role="menuitemcheckbox"
+                                    aria-checked={Boolean(annotation.wordWrap)}
+                                    className="arc-style-menu-item"
+                                    onClick={handleToggleWordWrap}
+                                >
+                                    {annotation.wordWrap ? '✓ ' : ''}{t('Word wrap')}
+                                </button>
+                            </div>
+                        )}
+
                         {p.onAddNote && (
                             <div className="arc-style-section">
                                 <button
                                     type="button"
                                     role="menuitem"
-                                    className="arc-style-add-note"
+                                    className="arc-style-menu-item"
                                     onClick={handleAddNote}
                                 >
                                     {config.icons.note}
@@ -390,6 +405,11 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
 
     function handleSelectHighlight(highlight: string | undefined) {
         updateAnnotation({ highlight });
+        setMenuOpen(false);
+    }
+
+    function handleToggleWordWrap() {
+        updateAnnotation({ wordWrap: !annotation.wordWrap });
         setMenuOpen(false);
     }
 

@@ -23,7 +23,7 @@
     --arc-tip: #047857;
     --arc-tip-bg: rgba(16, 185, 129, 0.11);
     --arc-ok: #15803d;
-    --arc-context-bar-bg: rgba(100, 116, 139, 0.22);
+    --arc-context-bar-bg: #e2e8f0;
     --arc-repeat-bg: rgba(245, 158, 11, 0.18);
     --arc-draft-bg: #fef9c3;
     --arc-draft-border: #eab308;
@@ -532,23 +532,18 @@
     user-select: none;
 }
 
+/* Absolute, so that many rows bleed into the gutters below instead of stretching the block */
 .arc-token-bars {
+    position: absolute;
+    top: 2px;
+    left: 2px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
 }
 
 .arc-token-bar {
     background: var(--arc-context-bar-bg);
-    border-radius: 3px;
-}
-
-.arc-token-bar-first {
-    height: 22px;
-}
-
-.arc-token-bar-cont {
-    height: 12px;
+    border-radius: 1px;
 }
 
 .arc-gutter-controls {
@@ -627,7 +622,7 @@
     outline-offset: 1px;
 }
 
-.arc-style-size-btn, .arc-style-add-note {
+.arc-style-size-btn, .arc-style-menu-item {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -873,12 +868,60 @@
     padding: 0 2px;
 }
 
-/* Tool Call Card, Question Card, HTML Links & Inline HTML */
-.arc-tool-card {
-    border: 1px solid var(--arc-border);
-    border-radius: var(--arc-radius-sm);
-    background: var(--arc-surface);
-    padding: 6px 10px;
+/* Tool Call Card, Question Card, HTML Links & Inline HTML.
+ * Tool calls are unframed. To frame one, style `.arc-tool-card > .arc-block-body`, which holds only
+ * the text, not the margins with their token bars and buttons. */
+.arc-tool-summary,
+.arc-tool-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    line-height: 22px;
+}
+
+.arc-tool-header {
+    font-size: 0.85em;
+}
+
+.arc-tool-summary > .arc-icon,
+.arc-tool-header > .arc-icon {
+    flex: none;
+    color: var(--arc-accent);
+}
+
+.arc-tool-name {
+    font-family: var(--arc-mono);
+    font-weight: 600;
+    color: var(--arc-text);
+}
+
+.arc-tool-status-ok {
+    color: var(--arc-ok);
+}
+
+.arc-tool-status-error {
+    color: var(--arc-danger);
+}
+
+.arc-tool-status-running,
+.arc-tool-status-pending,
+.arc-tool-duration,
+.arc-tool-truncated {
+    color: var(--arc-text-muted);
+}
+
+.arc-tool-snippet {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--arc-mono);
+}
+
+.arc-tool-section-label {
+    margin-top: 6px;
+    font-style: italic;
+    color: var(--arc-text-muted);
 }
 
 .arc-tool-card pre {
@@ -890,6 +933,11 @@
     font-size: 12px;
     overflow: auto;
     max-height: 280px;
+}
+
+.arc-block-wrap pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .arc-question-card {
