@@ -5,7 +5,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatConfig } from '../config.js';
-import { BlockGutter, computeTokenBars, estimateTokens } from '../output/BlockGutter.js';
+import { BlockGutter, computeHiddenBars } from '../output/BlockGutter.js';
 import { MarginNotes } from '../output/MarginNotes.js';
 import { getMarkdownTableColumnWidths, MarkdownTable } from '../output/MarkdownTable.js';
 import { MarkdownView } from '../output/MarkdownView.js';
@@ -89,32 +89,25 @@ describe('makeRepeatDetector', () => {
     });
 });
 
-describe('computeTokenBars & estimateTokens', () => {
-    it('estimates tokens as ceil(chars / 4)', () => {
-        expect(estimateTokens('')).toBe(0);
-        expect(estimateTokens('a')).toBe(1);
-        expect(estimateTokens('abcd')).toBe(1);
-        expect(estimateTokens('abcde')).toBe(2);
-    });
-
+describe('computeHiddenBars', () => {
     it('computes exact bar widths, heights, gaps, and wrapping at 49px', () => {
-        expect(computeTokenBars(0)).toEqual([]);
-        expect(computeTokenBars(-50)).toEqual([]);
+        expect(computeHiddenBars(0)).toEqual([]);
+        expect(computeHiddenBars(-50)).toEqual([]);
 
-        expect(computeTokenBars(5)).toEqual([
+        expect(computeHiddenBars(5)).toEqual([
             { widthPx: 2, heightPx: 4, gapTopPx: 0 },
         ]);
-        expect(computeTokenBars(100)).toEqual([
+        expect(computeHiddenBars(400)).toEqual([
             { widthPx: 10, heightPx: 4, gapTopPx: 0 },
         ]);
-        expect(computeTokenBars(490)).toEqual([
+        expect(computeHiddenBars(1960)).toEqual([
             { widthPx: 49, heightPx: 4, gapTopPx: 0 },
         ]);
-        expect(computeTokenBars(500)).toEqual([
+        expect(computeHiddenBars(2000)).toEqual([
             { widthPx: 49, heightPx: 4, gapTopPx: 0 },
             { widthPx: 1, heightPx: 4, gapTopPx: 1 },
         ]);
-        expect(computeTokenBars(1200)).toEqual([
+        expect(computeHiddenBars(4800)).toEqual([
             { widthPx: 49, heightPx: 4, gapTopPx: 0 },
             { widthPx: 49, heightPx: 4, gapTopPx: 1 },
             { widthPx: 22, heightPx: 4, gapTopPx: 1 },
@@ -122,8 +115,8 @@ describe('computeTokenBars & estimateTokens', () => {
     });
 
     it('shrinks bars to 3px when there are more than 4 rows', () => {
-        expect(computeTokenBars(1960).map(row => row.heightPx)).toEqual([4, 4, 4, 4]);
-        expect(computeTokenBars(2000).map(row => row.heightPx)).toEqual([3, 3, 3, 3, 3]);
+        expect(computeHiddenBars(7840).map(row => row.heightPx)).toEqual([4, 4, 4, 4]);
+        expect(computeHiddenBars(8000).map(row => row.heightPx)).toEqual([3, 3, 3, 3, 3]);
     });
 });
 
@@ -490,11 +483,11 @@ describe('MarkdownTable', () => {
 });
 
 describe('BlockGutter', () => {
-    it('collapses to a single truncated preview line and reveals token bars when hiddenTokens > 0', () => {
+    it('collapses to a single truncated preview line and reveals hidden bars when hiddenChars > 0', () => {
         const { container, rerender } = render(
             <BlockGutter
                 collapsed={false}
-                hiddenTokens={0}
+                hiddenChars={0}
                 collapsedPreview="Important summary text that truncates on one line"
                 onToggleCollapse={vi.fn()}
             >
@@ -513,7 +506,7 @@ describe('BlockGutter', () => {
         rerender(
             <BlockGutter
                 collapsed
-                hiddenTokens={600}
+                hiddenChars={2400}
                 collapsedPreview="Important summary text that truncates on one line"
                 onToggleCollapse={onToggle}
             >
@@ -521,6 +514,7 @@ describe('BlockGutter', () => {
             </BlockGutter>,
         );
 
+        expect(container.querySelector('.arc-token-bars')).toHaveAttribute('title', '2400 hidden characters');
         const expandBtn = screen.getByRole('button', { name: 'Expand block' });
         expect(expandBtn).toHaveTextContent('▸');
         const preview = container.querySelector('.arc-collapsed-line');
@@ -653,7 +647,7 @@ describe('MarginNotes', () => {
 });
 
 describe('ToolCallCard', () => {
-    it('is collapsed by default with a hidden token bar and expands to show args, result, and pictures', () => {
+    it('is collapsed by default with a hidden character bar and expands to show args, result, and pictures', () => {
         const record: ToolCallRecord = {
             id: 'tc1',
             name: 'read_file',
@@ -662,7 +656,6 @@ describe('ToolCallCard', () => {
                 ok: true,
                 text: 'export const version = 1;',
                 ms: 42,
-                estimatedTokens: 250,
                 pictures: [{ url: 'data:image/png;base64,AAAA', name: 'chart.png' }],
             },
         };
@@ -672,7 +665,8 @@ describe('ToolCallCard', () => {
         expect(container.querySelector('.arc-collapsed-line')).toHaveTextContent('read_file');
         expect(container.querySelector('.arc-collapsed-line')).toHaveTextContent('42ms');
         const bar = container.querySelector('.arc-token-bar');
-        expect(bar).toHaveStyle({ width: '25px', height: '4px' });
+        expect(bar).toHaveStyle({ width: '2px', height: '4px' });
+        expect(container.querySelector('.arc-token-bars')).toHaveAttribute('title', '48 hidden characters');
 
         hoverBlock(container);
         fireEvent.click(screen.getByRole('button', { name: 'Expand block' }));

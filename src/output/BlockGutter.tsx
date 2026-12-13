@@ -7,8 +7,8 @@ import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import type { BlockAnnotation, PartStyle, TextSizeLevel } from '../types.js';
 
-/** Dimensions of one horizontal token-bar row inside the left gutter. */
-export interface TokenBarRow {
+/** Dimensions of one horizontal hidden-size bar row inside the left gutter. */
+export interface HiddenBarRow {
     widthPx: number;
     heightPx: number;
     gapTopPx: number;
@@ -36,8 +36,8 @@ export interface BlockGutterProps extends PartStyle {
     annotation?: BlockAnnotation;
     /** Controlled collapsed override; defaults to `annotation?.collapsed ?? false`. */
     collapsed?: boolean;
-    /** Hidden token count rendered as wrapping bars in the 47px left gutter when > 0. */
-    hiddenTokens?: number;
+    /** Hidden character count rendered as wrapping bars in the 47px left gutter when > 0. */
+    hiddenChars?: number;
     /** Single-line preview shown when collapsed; clicking it expands the block. */
     collapsedPreview?: ReactNode;
     /** Single line shown above `children` when expanded; clicking it collapses the block. */
@@ -72,24 +72,16 @@ const SIZE_FONT_MAP: Record<TextSizeLevel, string | undefined> = {
     lg: '1.18em',
 };
 
-/** Rough token count estimate (~4 characters per token). */
-export function estimateTokens(text: string): number {
-    if (!text) {
-        return 0;
-    }
-    return Math.ceil(text.length / 4);
-}
-
-/** Computes wrapping horizontal context-bar rows for `tokens` hidden tokens.
- *  Scale is 1px per 10 tokens (min 2px when `tokens > 0`), wrapping at `maxBarPx` (default 49px).
+/** Computes wrapping horizontal context-bar rows for `chars` hidden characters.
+ *  Scale is 1px per 40 characters (min 2px when `chars > 0`), wrapping at `maxBarPx` (default 49px).
  *  Rows are 4px tall with a 1px vertical gap, or 3px tall when there are more than 4 rows. */
-export function computeTokenBars(tokens: number, maxBarPx = 49): TokenBarRow[] {
-    if (tokens <= 0 || maxBarPx <= 0) {
+export function computeHiddenBars(chars: number, maxBarPx = 49): HiddenBarRow[] {
+    if (chars <= 0 || maxBarPx <= 0) {
         return [];
     }
-    const totalPx = Math.max(2, Math.round(tokens / 10));
+    const totalPx = Math.max(2, Math.round(chars / 40));
     const count = Math.ceil(totalPx / maxBarPx);
-    const rows: TokenBarRow[] = [];
+    const rows: HiddenBarRow[] = [];
     for (let i = 0; i < count; i++) {
         rows.push({
             widthPx: Math.min(totalPx - i * maxBarPx, maxBarPx),
@@ -134,8 +126,8 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const activeHighlight = annotation.highlight;
     const highlightBg = resolveHighlightColor(activeHighlight);
 
-    const hiddenTokens = p.hiddenTokens ?? 0;
-    const bars = computeTokenBars(hiddenTokens, 41);
+    const hiddenChars = p.hiddenChars ?? 0;
+    const bars = computeHiddenBars(hiddenChars, 41);
     const showStyleMenu = p.showStyleMenu !== false;
 
     useEffect(() => {
@@ -214,8 +206,8 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                 {bars.length > 0 && (
                     <div
                         className="arc-token-bars"
-                        data-hidden-tokens={hiddenTokens}
-                        title={t('~{n} hidden tokens', { n: hiddenTokens })}
+                        data-hidden-chars={hiddenChars}
+                        title={t('{n} hidden characters', { n: hiddenChars })}
                         style={{ position: 'absolute', top: 2, left: 2, display: 'flex', flexDirection: 'column' }}
                     >
                         {bars.map((bar, idx) => (

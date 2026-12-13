@@ -3,12 +3,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useChatConfig } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
-import { BlockGutter, estimateTokens } from '../output/BlockGutter.js';
+import { BlockGutter } from '../output/BlockGutter.js';
 import { MarginNotes } from '../output/MarginNotes.js';
 import { MarkdownView } from '../output/MarkdownView.js';
 import { QuestionCard } from '../output/QuestionCard.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
-import { estimateToolTokens, ToolCallCard } from '../output/ToolCallCard.js';
+import { measureToolChars, ToolCallCard } from '../output/ToolCallCard.js';
 import { findWorkGroups, formatWorkDuration, type WorkGroup } from '../output/work-groups.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
@@ -450,10 +450,10 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
         const label = group.ms === undefined
             ? t('Worked')
             : t('Worked for {time}', { time: formatWorkDuration(group.ms) });
-        let hiddenTokens = 0;
+        let hiddenChars = 0;
         if (collapsed) {
             for (const i of indexes) {
-                hiddenTokens += getPartTokens(parts[i]);
+                hiddenChars += getPartChars(parts[i]);
             }
         }
         return (
@@ -464,7 +464,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                     collapsed={collapsed}
                     collapsedPreview={label}
                     header={label}
-                    hiddenTokens={hiddenTokens}
+                    hiddenChars={hiddenChars}
                     onToggleCollapse={next => handleSetAnnotation(blockKey, { collapsed: next })}
                 >
                     {null}
@@ -493,12 +493,12 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
         return turn.parts && index ? `s${index}:` : '';
     }
 
-    function getPartTokens(part: TurnPart): number {
+    function getPartChars(part: TurnPart): number {
         if (part.kind === 'reasoning' || part.kind === 'content') {
-            return estimateTokens(turn[part.kind]?.slice(part.start, part.end) ?? '');
+            return (turn[part.kind]?.slice(part.start, part.end) ?? '').length;
         }
         const tc = part.kind === 'toolCalls' ? turn.toolCalls?.[part.index] : undefined;
-        return tc ? estimateToolTokens(tc) : 0;
+        return tc ? measureToolChars(tc) : 0;
     }
 
     function renderPart(part: TurnPart, index: number) {
@@ -515,7 +515,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                     collapsed={collapsed}
                     collapsedPreview={t('Reasoning')}
                     header={thinking ? t('Thinking...') : t('Reasoning')}
-                    hiddenTokens={collapsed ? estimateTokens(reasoning) : 0}
+                    hiddenChars={collapsed ? reasoning.length : 0}
                     onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
                     onAddNote={() => handleAddNote(blockKey)}
                     marginNotes={notes.length > 0 && <MarginNotes notes={notes} onUpdateNote={handleUpdateNote}

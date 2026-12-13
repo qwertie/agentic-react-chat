@@ -5,7 +5,7 @@ import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import type { BlockAnnotation, PartStyle, ToolCallRecord } from '../types.js';
-import { BlockGutter, estimateTokens } from './BlockGutter.js';
+import { BlockGutter } from './BlockGutter.js';
 
 /** Props for `ToolCallCard`. */
 export interface ToolCallCardProps extends PartStyle {
@@ -27,16 +27,16 @@ export interface ToolCallCardProps extends PartStyle {
 }
 
 /** Displays a single tool call inside `BlockGutter` (unframed, marked by a tool icon), collapsed
- *  by default with a left-gutter horizontal context bar reflecting how many tokens are hidden
+ *  by default with a left-gutter horizontal context bar reflecting how many characters are hidden
  *  inside the call. */
 export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps) {
     const { icons } = useChatConfig();
     const [localCollapsed, setLocalCollapsed] = useState(p.defaultCollapsed ?? true);
     const isCollapsed = p.collapsed ?? p.annotation?.collapsed ?? localCollapsed;
 
-    const totalTokens = useMemo(
-        () => estimateToolTokens(p.record),
-        [p.record.arguments, p.record.result?.estimatedTokens, p.record.result?.text],
+    const totalChars = useMemo(
+        () => measureToolChars(p.record),
+        [p.record.arguments, p.record.result?.text],
     );
 
     const status = getToolStatus(p.record);
@@ -62,7 +62,7 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
         <BlockGutter
             {...makePartProps(p, cx('arc-tool-card', `arc-tool-card-${status.kind}`))}
             collapsed={isCollapsed}
-            hiddenTokens={isCollapsed ? totalTokens : 0}
+            hiddenChars={isCollapsed ? totalChars : 0}
             collapsedPreview={collapsedPreview}
             header={(
                 <span className="arc-tool-summary">
@@ -94,11 +94,9 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
     }
 });
 
-/** Estimates the tokens in a tool call's arguments and result, preferring the result's own
- *  `estimatedTokens`. */
-export function estimateToolTokens(record: ToolCallRecord): number {
-    return record.result?.estimatedTokens
-        ?? estimateTokens(JSON.stringify(record.arguments) + (record.result?.text ?? ''));
+/** Counts the characters in a tool call's JSON arguments and result text. */
+export function measureToolChars(record: ToolCallRecord): number {
+    return JSON.stringify(record.arguments).length + (record.result?.text?.length ?? 0);
 }
 
 function renderDefaultToolBody(record: ToolCallRecord): ReactNode {
