@@ -24,7 +24,7 @@
     --arc-tip-bg: rgba(16, 185, 129, 0.11);
     --arc-ok: #15803d;
     --arc-context-bar-bg: #e2e8f0;
-    --arc-repeat-bg: rgba(245, 158, 11, 0.18);
+    --arc-repeat-bg: rgba(245, 158, 11, 0.08);
     --arc-draft-bg: #fef9c3;
     --arc-draft-border: #eab308;
     --arc-overhang-shadow: -6px 0 24px rgba(15, 23, 42, 0.14);
@@ -880,7 +880,7 @@
 
 .arc-repeat {
     background: var(--arc-repeat-bg);
-    border-bottom: 1px dashed var(--arc-warning);
+    border-bottom: 1px dotted color-mix(in srgb, var(--arc-warning) 60%, transparent);
     border-radius: 3px;
     padding: 0 2px;
 }

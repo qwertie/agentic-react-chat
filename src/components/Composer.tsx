@@ -130,20 +130,6 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
                     </button>
                 )}
 
-                <select
-                    className="arc-select"
-                    value={controller.effort ?? ''}
-                    aria-label={t('Effort')}
-                    title={t('Reasoning effort')}
-                    onChange={e => controller.setEffort(parseEffortLevel(e.target.value))}
-                >
-                    <option value="">{t('Default')}</option>
-                    <option value="none">{t('Off')}</option>
-                    <option value="low">{t('Low')}</option>
-                    <option value="medium">{t('Medium')}</option>
-                    <option value="high">{t('High')}</option>
-                </select>
-
                 <div className="arc-toolbar-spacer" />
 
                 <ContextMeter usage={controller.contextUsage} />
@@ -158,6 +144,20 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
                 >
                     {icons.picture}
                 </button>
+
+                <select
+                    className="arc-select"
+                    value={controller.effort ?? ''}
+                    aria-label={t('Effort')}
+                    title={t('Reasoning effort')}
+                    onChange={e => controller.setEffort(parseEffortLevel(e.target.value))}
+                >
+                    <option value="">{t('Default')}</option>
+                    <option value="none">{t('Off')}</option>
+                    <option value="low">{t('Low')}</option>
+                    <option value="medium">{t('Medium')}</option>
+                    <option value="high">{t('High')}</option>
+                </select>
 
                 {controller.busy ? (
                     <button
