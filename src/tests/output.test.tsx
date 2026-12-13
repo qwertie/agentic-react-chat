@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatConfig } from '../config.js';
 import { BlockGutter, computeTokenBars, estimateTokens } from '../output/BlockGutter.js';
 import { MarginNotes } from '../output/MarginNotes.js';
+import { getMarkdownTableColumnWidths, MarkdownTable } from '../output/MarkdownTable.js';
 import { MarkdownView } from '../output/MarkdownView.js';
 import { QuestionCard } from '../output/QuestionCard.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
@@ -361,6 +362,54 @@ describe('MarkdownView', () => {
         expect(screen.getByAltText('bad-svg')).not.toHaveAttribute('src');
         expect(screen.getByAltText('ok-png')).toHaveAttribute('src', 'data:image/png;base64,AAAA');
     });
+});
+
+describe('MarkdownTable', () => {
+    it('sizes columns by their visible text, not just their headings', () => {
+        const [num, description, link, word] = getMarkdownTableColumnWidths(makeTable(
+            ['#', 'Description', 'Link', 'W'],
+            [
+                ['1', 'A fairly long description of the first item in this table', '[docs](https://example.com/a/b/c)', 'a'],
+                ['2', 'Short', '[x](https://example.com)', 'supercalifragilistic'],
+            ],
+        ));
+        expect(num).toBe(32);
+        expect(link).toBe(54);
+        expect(description).toBe(384);
+        expect(word).toBe(174);
+    });
+
+    it('ignores the longest tenth of cells and caps long text and long words', () => {
+        const widthWithOneLongCell = (long: string) => getMarkdownTableColumnWidths(
+            makeTable(['A'], Array.from({ length: 10 }, (_, i) => [i ? 'tiny' : long])))[0];
+        expect(widthWithOneLongCell('x '.repeat(30))).toBe(54);
+        expect(widthWithOneLongCell('x'.repeat(30))).toBe(204);
+        expect(getMarkdownTableColumnWidths(makeTable(['A'], [['word '.repeat(20)]]))).toEqual([384]);
+    });
+
+    it('Regression_2026_12_7 widens columns as a streaming table grows and renders Markdown headings', () => {
+        const heading = { raw: '**Name**', content: <strong>Name</strong> };
+        const table = (cell: string) => ({ ...makeTable(['Name'], [[cell]]), headers: [heading] });
+        const { container, rerender } = render(<MarkdownTable table={table('a')} />);
+        expect(container.querySelector('th strong')).toHaveTextContent('Name');
+        rerender(<MarkdownTable table={table('word '.repeat(20))} />);
+        expect(container.querySelector('th')).toHaveStyle({ width: '384px' });
+    });
+
+    it('sorts by a clicked heading until Reset sort', () => {
+        const { container } = render(<MarkdownTable table={makeTable(['Name', 'Size'], [['b', '10'], ['a', '9']])} />);
+        const names = () => [...container.querySelectorAll('tbody tr')].map(row => row.textContent);
+        expect(names()).toEqual(['b10', 'a9']);
+        fireEvent.click(screen.getByText('Size'));
+        expect(names()).toEqual(['a9', 'b10']);
+        fireEvent.click(screen.getByRole('button', { name: 'Reset sort' }));
+        expect(names()).toEqual(['b10', 'a9']);
+    });
+
+    function makeTable(headers: string[], rows: string[][]): ParsedMarkdownTable {
+        const cell = (raw: string) => ({ raw, content: raw });
+        return { headers: headers.map(cell), align: headers.map(() => null), rows: rows.map(row => row.map(cell)) };
+    }
 });
 
 describe('BlockGutter', () => {

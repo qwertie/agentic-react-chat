@@ -810,6 +810,43 @@
     font-weight: 600;
 }
 
+/* MarkdownTable, which also needs 'datatable-tree/datatable.css' */
+.arc-md-datatable {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    margin: 4px 0;
+    font-size: 13px;
+    --dtbl-row-bg: var(--arc-surface);
+    --dtbl-header-bg: var(--arc-surface-subtle);
+    --dtbl-text: var(--arc-text);
+    --dtbl-row-border: 1px solid var(--arc-border);
+    --dtbl-hover-unselected-bg: var(--arc-surface-subtle);
+    --dtbl-selected-bg: var(--arc-accent-soft);
+    --dtbl-hover-selected-bg: var(--arc-accent-soft);
+}
+
+.arc-md-datatable > .dtbl-outer {
+    align-self: stretch;
+    border: 1px solid var(--arc-border);
+    border-radius: var(--arc-radius-sm);
+}
+
+.arc-md-datatable th {
+    color: var(--arc-text-muted);
+    font-size: 12px;
+}
+
+.arc-md-datatable td {
+    overflow-wrap: anywhere;
+}
+
+.arc-md-datatable-reset {
+    padding: 2px 8px;
+    font-size: 11.5px;
+}
+
 .arc-callout {
     border-radius: var(--arc-radius-sm);
     padding: 8px 12px;
