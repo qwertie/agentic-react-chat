@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { marked } from 'marked';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -174,38 +175,111 @@ describe('MarkdownView', () => {
         expect(codespanSpy.mock.calls.filter(([arg]) => arg.text === 'gamma')).toHaveLength(1);
     });
 
-    it('throttles streaming renders to <= 4 Hz (250ms) and flushes immediately when streaming ends', () => {
+    it('fades in streamed text every 100ms and renders it as Markdown every 500ms or after a newline', () => {
         vi.useFakeTimers();
-        vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
-
-        const { rerender } = render(
-            <MarkdownView text="Chunk 0" streaming turnId="t1" turnIndex={0} />,
+        vi.setSystemTime(0);
+        const view = (text: string, streaming = true) => (
+            <MarkdownView text={text} streaming={streaming} turnId="t1" turnIndex={0} />
         );
-        expect(screen.getByText('Chunk 0')).toBeInTheDocument();
-
-        act(() => {
-            vi.advanceTimersByTime(50);
+        const { container, rerender } = render(view('Hello'));
+        const paragraphs = () => [...container.querySelectorAll('.arc-md-p')];
+        const fresh = () => [...container.querySelectorAll('.arc-md-fresh')].map(el => el.textContent);
+        const advance = (ms: number) => act(() => {
+            vi.advanceTimersByTime(ms);
         });
-        rerender(<MarkdownView text="Chunk 1" streaming turnId="t1" turnIndex={0} />);
-        expect(screen.getByText('Chunk 0')).toBeInTheDocument();
-        expect(screen.queryByText('Chunk 1')).not.toBeInTheDocument();
 
+        advance(50);
+        rerender(view('Hello **wor'));
+        expect(fresh()).toEqual([]);
+        advance(50);
+        expect(fresh()).toEqual([' **wor']);
+        advance(50);
+        rerender(view('Hello **world**'));
+        advance(50);
+        expect(fresh()).toEqual([' **wor', 'ld**']);
+        expect(paragraphs()[0]).toContainElement(container.querySelector('.arc-md-fresh'));
+
+        advance(300);
+        expect(fresh()).toEqual([]);
+        expect(paragraphs()[0].querySelector('strong')).toHaveTextContent('world');
+
+        rerender(view('Hello **world**\n\nNext'));
+        expect(paragraphs()).toHaveLength(2);
+        rerender(view('Hello **world**\n\nNext part.\n\n'));
+        rerender(view('Hello **world**\n\nNext part.\n\nThird'));
+        expect(fresh()).toEqual(['Third']);
+        expect(paragraphs()).toHaveLength(3);
+        expect(paragraphs()[2]).toHaveTextContent('Third');
+
+        rerender(view('Hello **world**\n\nNext part.\n\nThird *one*', false));
+        expect(fresh()).toEqual([]);
+        expect(paragraphs()[2].querySelector('em')).toHaveTextContent('one');
+    });
+
+    it('re-lexes only the last block and renders only the new rows of a streaming table', () => {
+        const lexer = vi.spyOn(marked, 'lexer');
+        const codespan = vi.fn((_: { text: string }, fallback: () => React.ReactNode) => fallback());
+        const renderers = { codespan };
+        const view = (text: string) => (
+            <MarkdownView text={text} streaming streamRenderIntervalMs={0} turnId="t1" turnIndex={0}
+                renderers={renderers} />
+        );
+        const table = 'Intro.\n\n| A |\n|---|\n| `one` |\n';
+        const { rerender } = render(view(table));
+        rerender(view(`${table}| \`two\` |\n`));
+        expect(lexer).toHaveBeenLastCalledWith('| A |\n|---|\n| `one` |\n| `two` |\n');
+        expect(codespan.mock.calls.map(([arg]) => arg.text)).toEqual(['one', 'two']);
+        lexer.mockRestore();
+    });
+
+    it('Regression_2026_12_10 parses appended text like a fresh parse', () => {
+        expectLikeFreshParse(Array(6).fill('a').join('\r\n\r\n'), Array(6).fill('a').join('\r\n\r\n') + 'b');
+        expectLikeFreshParse('hello\n***', 'hello\n***world***');
+        expectLikeFreshParse('> [ref]: /url\n\n[ref]', '> [ref]: /url\n\n[ref] more');
+
+        function expectLikeFreshParse(before: string, after: string) {
+            const view = (text: string, streaming: boolean) => (
+                <MarkdownView text={text} streaming={streaming} streamRenderIntervalMs={0} turnId="t1" turnIndex={0} />
+            );
+            const { container, rerender } = render(view(before, true));
+            rerender(view(after, false));
+            expect(container.innerHTML).toBe(render(view(after, false)).container.innerHTML);
+            cleanup();
+        }
+    });
+
+    it('Regression_2026_12_11 drops retracted spans and keeps spans out of open code fences', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+        const view = (text: string) => <MarkdownView text={text} streaming turnId="t1" turnIndex={0} />;
+        const { container, rerender } = render(view('Hello'));
+        const fresh = () => container.querySelector('.arc-md-fresh');
+        rerender(view('Hello world'));
         act(() => {
             vi.advanceTimersByTime(100);
         });
-        rerender(<MarkdownView text="Chunk 2" streaming turnId="t1" turnIndex={0} />);
-        expect(screen.getByText('Chunk 0')).toBeInTheDocument();
+        expect(fresh()).toHaveTextContent('world');
+        rerender(view('Hello'));
+        expect(fresh()).toBeNull();
 
+        rerender(view('```\n\n'));
+        rerender(view('```\n\nhello'));
         act(() => {
             vi.advanceTimersByTime(100);
         });
-        expect(screen.getByText('Chunk 2')).toBeInTheDocument();
+        expect(fresh()).toBeNull();
+    });
 
-        act(() => {
-            vi.advanceTimersByTime(30);
-        });
-        rerender(<MarkdownView text="Chunk 3 final" streaming={false} turnId="t1" turnIndex={0} />);
-        expect(screen.getByText('Chunk 3 final')).toBeInTheDocument();
+    it('Regression_2026_12_12 gives cached table rows the current callbacks', () => {
+        const view = (onClickSymbol: (symbol: string) => void) => (
+            <MarkdownView text={'| A |\n|---|\n| `symbol` |\n'} streaming turnId="t1" turnIndex={0}
+                onClickSymbol={onClickSymbol} />
+        );
+        const second = vi.fn();
+        const { rerender } = render(view(vi.fn()));
+        rerender(view(second));
+        fireEvent.click(screen.getByText('symbol'));
+        expect(second).toHaveBeenCalledWith('symbol');
     });
 
     it('passes ParsedMarkdownTable to custom renderers.table (including via ChatConfig)', () => {
@@ -369,7 +443,10 @@ describe('MarkdownTable', () => {
         const [num, description, link, word] = getMarkdownTableColumnWidths(makeTable(
             ['#', 'Description', 'Link', 'W'],
             [
-                ['1', 'A fairly long description of the first item in this table', '[docs](https://example.com/a/b/c)', 'a'],
+                [
+                    '1', 'A fairly long description of the first item in this table',
+                    '[docs](https://example.com/a/b/c)', 'a',
+                ],
                 ['2', 'Short', '[x](https://example.com)', 'supercalifragilistic'],
             ],
         ));

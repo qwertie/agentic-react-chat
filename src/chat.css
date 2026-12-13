@@ -954,6 +954,23 @@
     cursor: pointer;
 }
 
+/* Text streamed in since the last Markdown render */
+.arc-md-fresh {
+    animation: arc-fade-in 0.4s ease-out;
+}
+
+@keyframes arc-fade-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .arc-md-fresh {
+        animation: none;
+    }
+}
+
 .arc-repeat {
     background: var(--arc-repeat-bg);
     border-bottom: 1px dotted color-mix(in srgb, var(--arc-warning) 60%, transparent);

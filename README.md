@@ -26,7 +26,9 @@ workspaces (real folders + real Node.js execution).
 - **Two-part system prompt:** Library native tool/callout guidance + user prompt (blank by default),
   both customizable.
 - **Fast streaming Markdown AST (`marked`):** Sealed paragraphs render once inside `React.memo`;
-  only the trailing streaming block updates (throttled to <=4 Hz by default). Pluggable renderers for
+  only the trailing block is re-lexed and re-rendered as Markdown, every 500 ms by default and
+  right after each newline, while newer text fades in as plain text every 100 ms
+  (`streamRenderIntervalMs`, `streamSpanIntervalMs`). Pluggable renderers for
   parsed Markdown tables, headings, code, clickable file/symbol links, and built-in callouts
   (`> [!TIP]`, `> [!WARNING]`, `<details>`). For sortable, resizable tables, pass
   `markdownRenderers={{ table: t => <MarkdownTable table={t} /> }}` and also import
