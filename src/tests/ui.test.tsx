@@ -240,6 +240,78 @@ describe('AgentChat end-to-end UI', () => {
         await waitFor(() => expect(screen.queryByText('Checking more.')).toBeNull());
     });
 
+    it('replaces Auto-title with a Settings button that shows settings in place of the conversation', async () => {
+        const controller = new ChatController({
+            provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false,
+        });
+        await controller.send('One');
+        const { container } = render(<AgentChat controller={controller}
+            renderSettings={items => <>{items}<span>Custom setting</span></>} />);
+        expect(screen.queryByText('Auto-title')).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+        expect(screen.getByRole('region', { name: 'Settings' })).toHaveTextContent('Custom setting');
+        expect(container.querySelector('.arc-message-list')).toBeNull();
+        expect(container.querySelector('.arc-active')).toBeNull();
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Auto-title' }));
+        expect(controller.autoTitleEnabled).toBe(true);
+
+        fireEvent.click(container.querySelector('.arc-thread-item')!);
+        await waitFor(() => expect(container.querySelector('.arc-message-list')).toBeTruthy());
+        expect(container.querySelector('.arc-thread-item')).toHaveClass('arc-active');
+    });
+
+    it('groups threads by working folder in active and settled trees that share one selection', async () => {
+        const controller = new ChatController({
+            provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false,
+        });
+        controller.setWorkingFolder('/repo/alpha');
+        await controller.send('A');
+        const alphaId = controller.activeThreadId!;
+        await controller.setSettled(alphaId, true);
+        controller.startNewConversation();
+        controller.setWorkingFolder('/repo/beta');
+        await controller.send('B');
+        const { container } = render(<AgentChat controller={controller} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Group by working folder' }));
+
+        const folders = [...container.querySelectorAll('.arc-thread-folder')].map(el => el.textContent);
+        expect(folders).toEqual(['▾beta1', '▾alpha1']);
+        const alphaRow = () => container.querySelector(`[data-thread-id="${alphaId}"]`)!;
+        fireEvent.click(alphaRow());
+        await waitFor(() => expect(alphaRow()).toHaveClass('arc-active'));
+        expect(container.querySelectorAll('.arc-active')).toHaveLength(1);
+
+        const alphaFolder = screen.getByRole('button', { name: /alpha/ });
+        fireEvent.click(alphaFolder);
+        expect(alphaFolder).toHaveAttribute('aria-expanded', 'false');
+        expect(container.querySelector(`[data-thread-id="${alphaId}"]`)).toBeNull();
+    });
+
+    it('Regression_2026_12_8 keeps a rename box while other threads change', async () => {
+        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
+        await controller.send('A');
+        const otherId = controller.activeThreadId!;
+        controller.startNewConversation();
+        await controller.send('B');
+        const { container } = render(<AgentChat controller={controller} />);
+        fireEvent.contextMenu(container.querySelector(`[data-thread-id="${controller.activeThreadId}"]`)!);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+        const input = screen.getByRole('textbox', { name: 'Rename chat' });
+        await controller.renameThread(otherId, 'Renamed elsewhere');
+        await screen.findByText('Renamed elsewhere');
+        expect(screen.getByRole('textbox', { name: 'Rename chat' })).toBe(input);
+    });
+
+    it('Regression_2026_12_9 keeps settings open when they open during thread creation', async () => {
+        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
+        const pending = controller.newThread();
+        controller.openSettings();
+        await pending;
+        expect(controller.settingsOpen).toBe(true);
+    });
+
     it('supports pluggable renderPanelTabs', async () => {
         const controller = new ChatController({
             provider: makeMockProvider('ok'),

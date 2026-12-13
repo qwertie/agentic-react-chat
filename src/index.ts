@@ -38,6 +38,7 @@ export * from './plugins/remote-workspace.js';
 export * from './plugins/mcp-plugin.js';
 
 export * from './components/ThreadList.js';
+export * from './components/SettingsView.js';
 export * from './components/ContextMeter.js';
 export * from './components/Composer.js';
 export * from './components/MessageList.js';

@@ -48,6 +48,8 @@ export interface ChatControllerOptions {
     systemPrompt?: SystemPromptConfig;
     /** `'auto'` enables auto-title when `provider.getCapabilities().maxConcurrency > 1`. */
     autoTitle?: 'auto' | boolean;
+    /** Initial value of `groupByFolder`. */
+    groupByFolder?: boolean;
     windowSize?: number;
     maxToolRounds?: number;
     initialWorkingFolder?: string;
@@ -124,6 +126,8 @@ export class ChatController extends WatchableBase {
     private _searchHits: ThreadSearchHit[] = [];
     private _showArchived = false;
     private _autoTitleEnabled: boolean;
+    private _groupByFolder: boolean;
+    private _settingsOpen = false;
 
     private selectSeq = 0;
     private readonly turnWireMessages = new Map<string, ProviderMessage[]>();
@@ -149,6 +153,7 @@ export class ChatController extends WatchableBase {
         this._workingFolder = this.initialFolder;
         this._recentFolders = buildRecentFolders(options.initialWorkingFolder, options.recentFolders);
         this._autoTitleEnabled = resolveInitialAutoTitle(options.autoTitle, options.provider);
+        this._groupByFolder = options.groupByFolder ?? false;
         this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
         this.loadPersistedDrafts();
         const initialNew = this.drafts.get(NEW_CONVERSATION_KEY);
@@ -266,6 +271,17 @@ export class ChatController extends WatchableBase {
         return this._autoTitleEnabled;
     }
 
+    /** Whether `ThreadList` groups conversations under their working folders. */
+    get groupByFolder(): boolean {
+        return this._groupByFolder;
+    }
+
+    /** Whether the settings replace the conversation (which then counts as unselected) until a
+     *  conversation is chosen. */
+    get settingsOpen(): boolean {
+        return this._settingsOpen;
+    }
+
     get workspace(): WorkspaceAdapter | undefined {
         return this._workspace;
     }
@@ -300,6 +316,7 @@ export class ChatController extends WatchableBase {
 
     /** Switches to the unsent "new conversation" state, preserving any existing draft text/pictures. */
     startNewConversation(): void {
+        this._settingsOpen = false;
         this.resetActiveThreadState();
         this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
         this.persistDrafts(NEW_CONVERSATION_KEY);
@@ -324,6 +341,7 @@ export class ChatController extends WatchableBase {
     }
 
     private async makeThread(run?: AbortController): Promise<ThreadMeta> {
+        this._settingsOpen = false;
         const seq = ++this.selectSeq;
         const now = Date.now();
         const meta: ThreadMeta = {
@@ -363,6 +381,7 @@ export class ChatController extends WatchableBase {
 
     /** Selects an existing thread and loads its trailing turn window and annotations. */
     async selectThread(id: string): Promise<void> {
+        this._settingsOpen = false;
         const seq = ++this.selectSeq;
         const meta = await this.store.getThreadMeta(id);
         if (!meta || seq !== this.selectSeq) {
@@ -641,6 +660,18 @@ export class ChatController extends WatchableBase {
     /** Enables or disables automatic thread titling. */
     setAutoTitle(enabled: boolean): void {
         this._autoTitleEnabled = enabled;
+        this.notify();
+    }
+
+    /** Sets whether `ThreadList` groups conversations under their working folders. */
+    setGroupByFolder(enabled: boolean): void {
+        this._groupByFolder = enabled;
+        this.notify();
+    }
+
+    /** Shows the settings in place of the conversation until a conversation is chosen. */
+    openSettings(): void {
+        this._settingsOpen = true;
         this.notify();
     }
 

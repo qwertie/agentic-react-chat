@@ -334,6 +334,55 @@
     text-overflow: ellipsis;
 }
 
+/* The thread trees are datatable-tree TreeLists whose rows are styled here instead */
+.arc-thread-items > .arc-thread-tree {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    --dtbl-row-bg: transparent;
+    --dtbl-text: inherit;
+    --dtbl-selected-bg: transparent;
+    --dtbl-parent-selected-bg: transparent;
+    --dtbl-hover-selected-bg: transparent;
+    --dtbl-hover-unselected-bg: transparent;
+    --dtbl-item-padding: 0;
+}
+
+.arc-thread-tree .arc-thread-item,
+.arc-thread-folder {
+    flex: 1;
+    min-width: 0;
+}
+
+.arc-thread-indent {
+    flex: none;
+    width: 14px;
+}
+
+.arc-thread-folder {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border: 0;
+    border-radius: var(--arc-radius-sm);
+    background: transparent;
+    color: var(--arc-text-muted);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    user-select: none;
+}
+
+.arc-thread-folder:hover {
+    background: var(--arc-surface-subtle);
+}
+
+.arc-thread-folder > .arc-thread-title {
+    flex: 1;
+    min-width: 0;
+}
+
 .arc-thread-divider {
     margin: 6px 4px 4px;
     font-size: 10.5px;
@@ -346,11 +395,38 @@
 .arc-thread-list-foot {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 6px;
     padding: 6px 10px;
     border-top: 1px solid var(--arc-border);
     font-size: 12px;
     color: var(--arc-text-muted);
+}
+
+/* Settings, shown in place of the conversation */
+.arc-settings {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px var(--arc-right-gutter-width, 40px) 16px calc(8px + var(--arc-gutter-width));
+}
+
+.arc-chat-column.arc-sidebar-closed .arc-settings {
+    padding-top: 40px;
+}
+
+.arc-settings-title {
+    margin: 0 0 4px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.arc-setting {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
 }
 
 /* Context Menu */
