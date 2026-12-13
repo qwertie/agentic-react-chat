@@ -1452,28 +1452,6 @@ describe('follow-ups sent while the agent works', () => {
         expect(ctrl.followups).toEqual([]);
     });
 
-    it('lets Stop cancel an Interrupt that is still cutting the response short', async () => {
-        const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
-            yield { kind: 'tool_call', id: `c${call}`, name: 'wait', arguments: {} };
-            yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
-        });
-        const ctrl = new ChatController({
-            provider, store: makeMemoryStore(), autoTitle: false,
-            plugins: [makeToolPlugin('wait', async (_args, ctx) => {
-                await new Promise(resolve => ctx.signal.addEventListener('abort', resolve, { once: true }));
-                return { ok: false, text: 'aborted' };
-            })],
-        });
-        const run = ctrl.send('go');
-        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.toolCalls?.[0]?.running).toBe(true));
-        await ctrl.send('steer');
-        ctrl.interruptWithFollowup(ctrl.followups[0].id);
-        ctrl.stop();
-        await run;
-        expect(calls).toHaveLength(1);
-        expect(ctrl.followups.map(f => f.text)).toEqual(['steer']);
-    });
-
     it('keeps the partial response in history when an interrupted provider throws', async () => {
         const { provider, calls } = makeScriptedProvider(async function* ({ signal }, call) {
             if (call === 1) {

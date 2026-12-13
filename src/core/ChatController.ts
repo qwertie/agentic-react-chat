@@ -180,7 +180,6 @@ export class ChatController extends WatchableBase {
     private readonly pendingQuestions = new Map<string, PendingQuestionEntry>();
     private readonly queuedAsyncAnswers = new Map<string, string[]>();
     private readonly followupQueues = new Map<string, readonly FollowupEntry[]>();
-    private readonly stoppedRuns = new WeakSet<AbortController>();
     private readonly drafts = new Map<string, { text: string; pictures: ImageAttachment[] }>();
     private preferNewOnInit = false;
 
@@ -537,7 +536,7 @@ export class ChatController extends WatchableBase {
 
     /** Aborts generation in the selected conversation, leaving queued follow-ups unsent. */
     stop(): void {
-        this.stopRun(this.runs.get(this.currentDraftKey()));
+        this.runs.get(this.currentDraftKey())?.abort();
     }
 
     /** Sets how `send` delivers messages while the agent works. */
@@ -992,13 +991,6 @@ export class ChatController extends WatchableBase {
         this.saveCurrentDraftToMap();
     }
 
-    private stopRun(run: AbortController | undefined): void {
-        if (run) {
-            this.stoppedRuns.add(run);
-            run.abort();
-        }
-    }
-
     private queueFollowup(
         text: string,
         pictures: ImageAttachment[] | undefined,
@@ -1121,7 +1113,7 @@ export class ChatController extends WatchableBase {
     /** Cancels pending operations and disposes all registered plugins. */
     async dispose(): Promise<void> {
         for (const run of this.runs.values()) {
-            this.stopRun(run);
+            run.abort();
         }
         for (const [id, entry] of [...this.pendingQuestions.entries()]) {
             this.clearQuestionEntry(id, entry);
@@ -1422,9 +1414,7 @@ export class ChatController extends WatchableBase {
             this.notify();
         }
         if (abortController.signal.aborted) {
-            const interrupted = abortController.signal.reason === FOLLOWUP_INTERRUPT
-                && !this.stoppedRuns.has(abortController);
-            return interrupted ? 'interrupted' : 'stopped';
+            return abortController.signal.reason === FOLLOWUP_INTERRUPT ? 'interrupted' : 'stopped';
         }
         return assistantTurn.error ? 'failed' : 'done';
     }
