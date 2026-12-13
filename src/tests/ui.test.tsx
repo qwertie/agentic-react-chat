@@ -255,10 +255,70 @@ describe('AgentChat end-to-end UI', () => {
         expect(container.querySelector('.arc-active')).toBeNull();
         fireEvent.click(screen.getByRole('checkbox', { name: 'Auto-title' }));
         expect(controller.autoTitleEnabled).toBe(true);
+        const followupBehavior = screen.getByRole('combobox', { name: 'Followup behavior' });
+        expect([...followupBehavior.querySelectorAll('option')].map(option => option.textContent)).toEqual([
+            'Queue message (send when agent stops)',
+            'Send soon (let thinking finish)',
+            'Send immediately (interrupt tool calls)',
+        ]);
+        expect(followupBehavior).toHaveValue('queue');
+        fireEvent.change(followupBehavior, { target: { value: 'soon' } });
+        expect(controller.followupMode).toBe('soon');
 
         fireEvent.click(container.querySelector('.arc-thread-item')!);
         await waitFor(() => expect(container.querySelector('.arc-message-list')).toBeTruthy());
         expect(container.querySelector('.arc-thread-item')).toHaveClass('arc-active');
+    });
+
+    it('pins messages sent while busy above the composer, each with Edit, Send soon and Interrupt', async () => {
+        let calls = 0;
+        const provider: InferenceProvider = {
+            id: 'busy',
+            async *streamChat({ signal }) {
+                calls += 1;
+                if (calls === 1) {
+                    yield { kind: 'content', text: 'Working' };
+                    await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
+                    return;
+                }
+                yield { kind: 'content', text: 'Redirected' };
+                yield { kind: 'done', finish: 'stop', metrics: {} };
+            },
+        };
+        const controller = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
+        const { container } = render(<AgentChat controller={controller} />);
+        const textarea = screen.getByRole('textbox', { name: /message/i });
+        for (const text of ['first', 'second', 'third']) {
+            fireEvent.change(textarea, { target: { value: text } });
+            fireEvent.keyDown(textarea, { key: 'Enter' });
+            await waitFor(() => expect(controller.busy).toBe(true));
+        }
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+
+        const queued = [...container.querySelectorAll<HTMLElement>('.arc-followup')];
+        expect(queued.map(item => item.querySelector('.arc-user-bubble')?.textContent)).toEqual(['second', 'third']);
+        expect(queued[0].closest('.arc-composer-dock')).toContainElement(textarea);
+
+        const soon = within(queued[0]).getByRole('button', { name: 'Send soon' });
+        const check = soon.querySelector('.arc-followup-check')!;
+        expect(check).toHaveTextContent('');
+        fireEvent.click(soon);
+        expect(soon).toHaveAttribute('aria-pressed', 'true');
+        expect(soon.querySelector('.arc-followup-check')).toHaveTextContent('✓');
+        fireEvent.click(soon);
+        expect(soon).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(within(queued[1]).getByRole('button', { name: 'Edit' }));
+        expect(textarea).toHaveValue('third');
+        expect(container.querySelectorAll('.arc-followup')).toHaveLength(1);
+
+        fireEvent.click(within(queued[0]).getByRole('button', { name: 'Interrupt' }));
+        await waitFor(() => {
+            expect(screen.getByText('Redirected', { selector: '.arc-md-p' })).toBeInTheDocument();
+        });
+        expect(container.querySelector('.arc-followup')).toBeNull();
+        expect(screen.getByText('second', { selector: '.arc-turn-user .arc-user-bubble' })).toBeInTheDocument();
     });
 
     it('groups threads by working folder in active and settled trees that share one selection', async () => {

@@ -16,6 +16,7 @@ import type {
     BlockAnnotation,
     ChatTurn,
     HtmlFileLink,
+    ImageAttachment,
     MarginNote,
     MarkdownRenderers,
     OutputPlugin,
@@ -277,25 +278,7 @@ function UserTurnView(p: UserTurnViewProps) {
     const { turn } = p;
     return (
         <div className="arc-turn arc-turn-user" data-turn-id={turn.id}>
-            {turn.pictures && turn.pictures.length > 0 && (
-                <div className="arc-pictures-row">
-                    {turn.pictures.map((pic, idx) => (
-                        <div
-                            key={pic.name ? `${pic.name}-${idx}` : idx}
-                            className="arc-picture-thumb"
-                        >
-                            <img
-                                src={pic.url}
-                                alt={pic.name ?? t('Attached picture {n}', { n: idx + 1 })}
-                            />
-                        </div>
-                    ))}
-                </div>
-            )}
-
-            {turn.content && (
-                <div className="arc-user-bubble">{turn.content}</div>
-            )}
+            <UserMessageContent text={turn.content} pictures={turn.pictures} />
 
             <div className="arc-user-actions">
                 <span>{formatTurnTimestamp(turn.createdAt)}</span>
@@ -311,6 +294,33 @@ function UserTurnView(p: UserTurnViewProps) {
                 </button>
             </div>
         </div>
+    );
+}
+
+/** A user message's pictures and text bubble, as shown in the transcript. */
+export function UserMessageContent(p: { text: string; pictures?: readonly ImageAttachment[] }) {
+    return (
+        <>
+            {p.pictures && p.pictures.length > 0 && (
+                <div className="arc-pictures-row">
+                    {p.pictures.map((pic, idx) => (
+                        <div
+                            key={pic.name ? `${pic.name}-${idx}` : idx}
+                            className="arc-picture-thumb"
+                        >
+                            <img
+                                src={pic.url}
+                                alt={pic.name ?? t('Attached picture {n}', { n: idx + 1 })}
+                            />
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {p.text && (
+                <div className="arc-user-bubble">{p.text}</div>
+            )}
+        </>
     );
 }
 
