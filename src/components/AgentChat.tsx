@@ -100,11 +100,13 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
                 enableRepeatDetector={p.enableRepeatDetector}
                 onClickPath={handleClickPath}
                 onClickSymbol={handleClickSymbol}
-            />
-            <Composer
-                controller={controller}
-                placeholder={p.placeholder}
-                onOpenWorkspaceFiles={handleOpenWorkspaceFiles}
+                footer={(
+                    <Composer
+                        controller={controller}
+                        placeholder={p.placeholder}
+                        onOpenWorkspaceFiles={handleOpenWorkspaceFiles}
+                    />
+                )}
             />
         </div>
     );

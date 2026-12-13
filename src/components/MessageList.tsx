@@ -34,6 +34,9 @@ export interface MessageListProps {
     enableRepeatDetector?: boolean;
     onClickPath?(path: string, line?: number): void;
     onClickSymbol?(symbol: string): void;
+    /** Content pinned to the bottom of the scroll area (e.g. the `Composer`), sharing the
+     *  transcript's margins so a scrollbar never overlaps it. */
+    footer?: ReactNode;
     className?: string;
     style?: React.CSSProperties;
 }
@@ -218,6 +221,8 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
                     );
                 })
             )}
+
+            {p.footer}
         </div>
     );
 

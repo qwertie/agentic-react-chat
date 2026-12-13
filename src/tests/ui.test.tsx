@@ -47,6 +47,7 @@ describe('AgentChat end-to-end UI', () => {
 
         const { container } = render(<AgentChat controller={controller} />);
         const textarea = screen.getByRole('textbox', { name: /message/i });
+        expect(textarea.closest('.arc-message-list')).toBeTruthy();
         fireEvent.change(textarea, { target: { value: 'Hi agent' } });
         fireEvent.keyDown(textarea, { key: 'Enter' });
 
