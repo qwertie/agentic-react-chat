@@ -9,7 +9,7 @@ import type {
     BlockAnnotation, CalloutKind, MarginNote, MarkdownRenderers, ParsedMarkdownTable, PartStyle,
     PostProcessSpan, TextPostProcessor,
 } from '../types.js';
-import { BlockGutter } from './BlockGutter.js';
+import { BlockGutter, measureTextSize } from './BlockGutter.js';
 import { MarginNotes } from './MarginNotes.js';
 
 /** Props for `MarkdownView`. */
@@ -281,7 +281,7 @@ function MarkdownBlock(p: MarkdownBlockProps) {
     }
 
     const isCollapsed = Boolean(p.annotation?.collapsed);
-    const hiddenChars = isCollapsed ? p.raw.length : 0;
+    const hiddenSize = isCollapsed ? measureTextSize(p.raw) : undefined;
     const collapsedPreview = extractBlockPreview(p.block);
     const marginNotesNode = p.notes && p.notes.length > 0 ? (
         <MarginNotes
@@ -296,7 +296,7 @@ function MarkdownBlock(p: MarkdownBlockProps) {
         <BlockGutter
             className="arc-md-block"
             annotation={p.annotation}
-            hiddenChars={hiddenChars}
+            hiddenSize={hiddenSize}
             collapsedPreview={collapsedPreview}
             originalText={p.raw.trimEnd()}
             onChangeAnnotation={p.onSetAnnotation

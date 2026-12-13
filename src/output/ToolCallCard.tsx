@@ -5,7 +5,7 @@ import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import type { BlockAnnotation, PartStyle, ToolCallRecord } from '../types.js';
-import { BlockGutter } from './BlockGutter.js';
+import { BlockGutter, type HiddenSize } from './BlockGutter.js';
 
 /** Props for `ToolCallCard`. */
 export interface ToolCallCardProps extends PartStyle {
@@ -34,9 +34,9 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
     const [localCollapsed, setLocalCollapsed] = useState(p.defaultCollapsed ?? true);
     const isCollapsed = p.collapsed ?? p.annotation?.collapsed ?? localCollapsed;
 
-    const totalChars = useMemo(
-        () => measureToolChars(p.record),
-        [p.record.arguments, p.record.result?.text],
+    const totalSize = useMemo(
+        () => measureToolSize(p.record),
+        [p.record.arguments, p.record.result?.estimatedTokens, p.record.result?.text],
     );
 
     const status = getToolStatus(p.record);
@@ -62,7 +62,7 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
         <BlockGutter
             {...makePartProps(p, cx('arc-tool-card', `arc-tool-card-${status.kind}`))}
             collapsed={isCollapsed}
-            hiddenChars={isCollapsed ? totalChars : 0}
+            hiddenSize={isCollapsed ? totalSize : undefined}
             collapsedPreview={collapsedPreview}
             header={(
                 <span className="arc-tool-summary">
@@ -94,9 +94,17 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
     }
 });
 
-/** Counts the characters in a tool call's JSON arguments and result text. */
-export function measureToolChars(record: ToolCallRecord): number {
-    return JSON.stringify(record.arguments).length + (record.result?.text?.length ?? 0);
+/** One token is about four characters. */
+const CHARS_PER_TOKEN = 4;
+
+/** Measures a tool call's hidden content: the characters of its JSON arguments and result text,
+ *  with bars sized from four characters per token when its result reports a token count. */
+export function measureToolSize(record: ToolCallRecord): HiddenSize {
+    const chars = JSON.stringify(record.arguments).length + (record.result?.text?.length ?? 0);
+    const tokens = record.result?.estimatedTokens;
+    return tokens === undefined
+        ? { chars, barChars: chars }
+        : { chars, barChars: tokens * CHARS_PER_TOKEN, tokens };
 }
 
 function renderDefaultToolBody(record: ToolCallRecord): ReactNode {

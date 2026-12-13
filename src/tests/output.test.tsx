@@ -5,13 +5,13 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatConfig } from '../config.js';
-import { BlockGutter, computeHiddenBars } from '../output/BlockGutter.js';
+import { BlockGutter, computeHiddenBars, sumHiddenSizes } from '../output/BlockGutter.js';
 import { MarginNotes } from '../output/MarginNotes.js';
 import { getMarkdownTableColumnWidths, MarkdownTable } from '../output/MarkdownTable.js';
 import { MarkdownView } from '../output/MarkdownView.js';
 import { QuestionCard } from '../output/QuestionCard.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
-import { ToolCallCard } from '../output/ToolCallCard.js';
+import { measureToolSize, ToolCallCard } from '../output/ToolCallCard.js';
 import { findWorkGroups, formatWorkDuration } from '../output/work-groups.js';
 import type {
     ChatTurn, MarginNote, ParsedMarkdownTable, QuestionRecord, ToolCallRecord, TurnPart,
@@ -483,11 +483,43 @@ describe('MarkdownTable', () => {
 });
 
 describe('BlockGutter', () => {
-    it('collapses to a single truncated preview line and reveals hidden bars when hiddenChars > 0', () => {
+    it('sizes hidden bars from barChars and titles them with characters', () => {
+        const { container } = render(
+            <BlockGutter
+                collapsed
+                hiddenSize={{ chars: 1000, barChars: 2400 }}
+                collapsedPreview="Preview"
+                onToggleCollapse={vi.fn()}
+            >
+                <p>Preview</p>
+            </BlockGutter>,
+        );
+
+        const bars = container.querySelectorAll('.arc-token-bar');
+        expect(bars).toHaveLength(2);
+        expect(container.querySelector('.arc-token-bars')).toHaveAttribute('title', '1000 hidden characters');
+    });
+
+    it('titles hidden bars with the reported tokens when every hidden part has a count', () => {
+        const { container } = render(
+            <BlockGutter
+                collapsed
+                hiddenSize={{ chars: 48, barChars: 1000, tokens: 250 }}
+                collapsedPreview="Preview"
+                onToggleCollapse={vi.fn()}
+            >
+                <p>Preview</p>
+            </BlockGutter>,
+        );
+
+        expect(container.querySelector('.arc-token-bars')).toHaveAttribute('title', '250 hidden tokens');
+    });
+
+    it('collapses to a single truncated preview line and reveals hidden bars when barChars > 0', () => {
         const { container, rerender } = render(
             <BlockGutter
                 collapsed={false}
-                hiddenChars={0}
+                hiddenSize={{ chars: 0, barChars: 0 }}
                 collapsedPreview="Important summary text that truncates on one line"
                 onToggleCollapse={vi.fn()}
             >
@@ -506,7 +538,7 @@ describe('BlockGutter', () => {
         rerender(
             <BlockGutter
                 collapsed
-                hiddenChars={2400}
+                hiddenSize={{ chars: 2400, barChars: 2400 }}
                 collapsedPreview="Important summary text that truncates on one line"
                 onToggleCollapse={onToggle}
             >
@@ -656,6 +688,7 @@ describe('ToolCallCard', () => {
                 ok: true,
                 text: 'export const version = 1;',
                 ms: 42,
+                estimatedTokens: 250,
                 pictures: [{ url: 'data:image/png;base64,AAAA', name: 'chart.png' }],
             },
         };
@@ -665,8 +698,8 @@ describe('ToolCallCard', () => {
         expect(container.querySelector('.arc-collapsed-line')).toHaveTextContent('read_file');
         expect(container.querySelector('.arc-collapsed-line')).toHaveTextContent('42ms');
         const bar = container.querySelector('.arc-token-bar');
-        expect(bar).toHaveStyle({ width: '2px', height: '4px' });
-        expect(container.querySelector('.arc-token-bars')).toHaveAttribute('title', '48 hidden characters');
+        expect(bar).toHaveStyle({ width: '25px', height: '4px' });
+        expect(container.querySelector('.arc-token-bars')).toHaveAttribute('title', '250 hidden tokens');
 
         hoverBlock(container);
         fireEvent.click(screen.getByRole('button', { name: 'Expand block' }));
@@ -719,6 +752,41 @@ describe('ToolCallCard', () => {
         );
 
         expect(screen.getByTestId('custom-tool-body')).toHaveTextContent('Custom: custom_tool');
+    });
+});
+
+describe('measureToolSize & sumHiddenSizes', () => {
+    it('counts the characters and sizes bars from four characters per reported token', () => {
+        const record: ToolCallRecord = {
+            id: 'tc1',
+            name: 'read_file',
+            arguments: { path: 'a' },
+            result: { ok: true, text: 'abc', estimatedTokens: 250 },
+        };
+
+        expect(measureToolSize(record)).toEqual({ chars: 15, barChars: 1000, tokens: 250 });
+    });
+
+    it('sizes bars from the characters of the JSON arguments and result text otherwise', () => {
+        const record: ToolCallRecord = {
+            id: 'tc1',
+            name: 'read_file',
+            arguments: { path: 'a' },
+            result: { ok: true, text: 'abc' },
+        };
+
+        expect(measureToolSize(record)).toEqual({ chars: 15, barChars: 15 });
+        expect(measureToolSize({ ...record, result: undefined })).toEqual({ chars: 12, barChars: 12 });
+    });
+
+    it('adds characters and bar characters, and tokens only when every part has them', () => {
+        expect(sumHiddenSizes([{ chars: 4, barChars: 4 }, { chars: 8, barChars: 1000 }]))
+            .toEqual({ chars: 12, barChars: 1004 });
+        expect(sumHiddenSizes([{ chars: 15, barChars: 1000, tokens: 250 }, { chars: 15, barChars: 1000, tokens: 250 }]))
+            .toEqual({ chars: 30, barChars: 2000, tokens: 500 });
+        expect(sumHiddenSizes([{ chars: 15, barChars: 1000, tokens: 250 }, { chars: 8, barChars: 8 }]))
+            .toEqual({ chars: 23, barChars: 1008 });
+        expect(sumHiddenSizes([])).toEqual({ chars: 0, barChars: 0 });
     });
 });
 

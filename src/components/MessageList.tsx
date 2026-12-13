@@ -3,12 +3,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useChatConfig } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
-import { BlockGutter } from '../output/BlockGutter.js';
+import { BlockGutter, type HiddenSize, measureTextSize, sumHiddenSizes } from '../output/BlockGutter.js';
 import { MarginNotes } from '../output/MarginNotes.js';
 import { MarkdownView } from '../output/MarkdownView.js';
 import { QuestionCard } from '../output/QuestionCard.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
-import { measureToolChars, ToolCallCard } from '../output/ToolCallCard.js';
+import { measureToolSize, ToolCallCard } from '../output/ToolCallCard.js';
 import { findWorkGroups, formatWorkDuration, type WorkGroup } from '../output/work-groups.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
@@ -450,12 +450,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
         const label = group.ms === undefined
             ? t('Worked')
             : t('Worked for {time}', { time: formatWorkDuration(group.ms) });
-        let hiddenChars = 0;
-        if (collapsed) {
-            for (const i of indexes) {
-                hiddenChars += getPartChars(parts[i]);
-            }
-        }
+        const hiddenSize = collapsed ? sumHiddenSizes(indexes.map(i => getPartSize(parts[i]))) : undefined;
         return (
             <div className="arc-work-group">
                 <BlockGutter
@@ -464,7 +459,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                     collapsed={collapsed}
                     collapsedPreview={label}
                     header={label}
-                    hiddenChars={hiddenChars}
+                    hiddenSize={hiddenSize}
                     onToggleCollapse={next => handleSetAnnotation(blockKey, { collapsed: next })}
                 >
                     {null}
@@ -493,12 +488,12 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
         return turn.parts && index ? `s${index}:` : '';
     }
 
-    function getPartChars(part: TurnPart): number {
+    function getPartSize(part: TurnPart): HiddenSize {
         if (part.kind === 'reasoning' || part.kind === 'content') {
-            return (turn[part.kind]?.slice(part.start, part.end) ?? '').length;
+            return measureTextSize(turn[part.kind]?.slice(part.start, part.end) ?? '');
         }
         const tc = part.kind === 'toolCalls' ? turn.toolCalls?.[part.index] : undefined;
-        return tc ? measureToolChars(tc) : 0;
+        return tc ? measureToolSize(tc) : { chars: 0, barChars: 0 };
     }
 
     function renderPart(part: TurnPart, index: number) {
@@ -515,7 +510,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                     collapsed={collapsed}
                     collapsedPreview={t('Reasoning')}
                     header={thinking ? t('Thinking...') : t('Reasoning')}
-                    hiddenChars={collapsed ? reasoning.length : 0}
+                    hiddenSize={collapsed ? measureTextSize(reasoning) : undefined}
                     onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
                     onAddNote={() => handleAddNote(blockKey)}
                     marginNotes={notes.length > 0 && <MarginNotes notes={notes} onUpdateNote={handleUpdateNote}

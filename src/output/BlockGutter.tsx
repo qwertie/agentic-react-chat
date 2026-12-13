@@ -14,6 +14,16 @@ export interface HiddenBarRow {
     gapTopPx: number;
 }
 
+/** Size of the content a collapsed block hides. */
+export interface HiddenSize {
+    /** Characters of the hidden content, always counted exactly. */
+    chars: number;
+    /** Characters the bars are sized from: `chars`, or four per token when a tool gave a count. */
+    barChars: number;
+    /** Tokens of the hidden content, when every hidden part reported a count. */
+    tokens?: number;
+}
+
 /** Named soft highlight swatches shown in the block style popover. */
 export interface HighlightSwatch {
     key: string;
@@ -36,8 +46,8 @@ export interface BlockGutterProps extends PartStyle {
     annotation?: BlockAnnotation;
     /** Controlled collapsed override; defaults to `annotation?.collapsed ?? false`. */
     collapsed?: boolean;
-    /** Hidden character count rendered as wrapping bars in the 47px left gutter when > 0. */
-    hiddenChars?: number;
+    /** Hidden content, drawn as wrapping bars in the 47px left gutter when `barChars` > 0. */
+    hiddenSize?: HiddenSize;
     /** Single-line preview shown when collapsed; clicking it expands the block. */
     collapsedPreview?: ReactNode;
     /** Single line shown above `children` when expanded; clicking it collapses the block. */
@@ -72,14 +82,15 @@ const SIZE_FONT_MAP: Record<TextSizeLevel, string | undefined> = {
     lg: '1.18em',
 };
 
-/** Computes wrapping horizontal context-bar rows for `chars` hidden characters.
- *  Scale is 1px per 40 characters (min 2px when `chars > 0`), wrapping at `maxBarPx` (default 49px).
- *  Rows are 4px tall with a 1px vertical gap, or 3px tall when there are more than 4 rows. */
-export function computeHiddenBars(chars: number, maxBarPx = 49): HiddenBarRow[] {
-    if (chars <= 0 || maxBarPx <= 0) {
+/** Computes wrapping horizontal context-bar rows for `barChars` characters of hidden content.
+ *  Scale is 1px per 40 characters (min 2px when `barChars > 0`), wrapping at `maxBarPx`
+ *  (default 49px). Rows are 4px tall with a 1px vertical gap, or 3px tall when there are more
+ *  than 4 rows. */
+export function computeHiddenBars(barChars: number, maxBarPx = 49): HiddenBarRow[] {
+    if (barChars <= 0 || maxBarPx <= 0) {
         return [];
     }
-    const totalPx = Math.max(2, Math.round(chars / 40));
+    const totalPx = Math.max(2, Math.round(barChars / 40));
     const count = Math.ceil(totalPx / maxBarPx);
     const rows: HiddenBarRow[] = [];
     for (let i = 0; i < count; i++) {
@@ -90,6 +101,21 @@ export function computeHiddenBars(chars: number, maxBarPx = 49): HiddenBarRow[] 
         });
     }
     return rows;
+}
+
+/** Measures text as hidden content, sizing its bars from its characters. */
+export function measureTextSize(text: string): HiddenSize {
+    return { chars: text.length, barChars: text.length };
+}
+
+/** Adds up the sizes of several hidden parts, keeping tokens only when every part has them. */
+export function sumHiddenSizes(sizes: readonly HiddenSize[]): HiddenSize {
+    const total = sizes.reduce(
+        (sum, size) => ({ chars: sum.chars + size.chars, barChars: sum.barChars + size.barChars }),
+        { chars: 0, barChars: 0 },
+    );
+    const hasTokens = sizes.length > 0 && sizes.every(size => size.tokens !== undefined);
+    return hasTokens ? { ...total, tokens: sizes.reduce((sum, size) => sum + (size.tokens ?? 0), 0) } : total;
 }
 
 /** Resolves a named highlight swatch key or raw CSS color string to a CSS background value. */
@@ -126,8 +152,8 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const activeHighlight = annotation.highlight;
     const highlightBg = resolveHighlightColor(activeHighlight);
 
-    const hiddenChars = p.hiddenChars ?? 0;
-    const bars = computeHiddenBars(hiddenChars, 41);
+    const hiddenSize = p.hiddenSize ?? { chars: 0, barChars: 0 };
+    const bars = computeHiddenBars(hiddenSize.barChars, 41);
     const showStyleMenu = p.showStyleMenu !== false;
 
     useEffect(() => {
@@ -206,8 +232,8 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                 {bars.length > 0 && (
                     <div
                         className="arc-token-bars"
-                        data-hidden-chars={hiddenChars}
-                        title={t('{n} hidden characters', { n: hiddenChars })}
+                        data-hidden-chars={hiddenSize.chars}
+                        title={describeHiddenSize(hiddenSize)}
                         style={{ position: 'absolute', top: 2, left: 2, display: 'flex', flexDirection: 'column' }}
                     >
                         {bars.map((bar, idx) => (
@@ -435,6 +461,13 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
         void navigator.clipboard?.writeText(p.originalText ?? '');
     }
 });
+
+/** Titles hidden bars with the reported token count when there is one, else the characters. */
+function describeHiddenSize(size: HiddenSize): string {
+    return size.tokens === undefined
+        ? t('{n} hidden characters', { n: size.chars })
+        : t('{n} hidden tokens', { n: size.tokens });
+}
 
 /** Floats margin notes at the right of a block body, so its text wraps around them only where
  *  they are, with a draggable left border that sets their width. */
