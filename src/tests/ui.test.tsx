@@ -155,7 +155,7 @@ describe('AgentChat end-to-end UI', () => {
         const second = screen.getByText('Second paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
         fireEvent.click(within(second).getByRole('button', { name: 'Add note' }));
         const note = await screen.findByRole('textbox', { name: 'Margin note' });
-        expect(second).toContainElement(note);
+        expect(second.querySelector('.arc-block-body > .arc-note-float')).toContainElement(note);
         expect(first).not.toContainElement(note);
         const divider = screen.getByRole('separator', { name: 'Resize margin note' });
         fireEvent.keyDown(divider, { key: 'ArrowLeft' });

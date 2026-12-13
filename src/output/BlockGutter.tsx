@@ -46,9 +46,9 @@ export interface BlockGutterProps extends PartStyle {
     onToggleCollapse?: (collapsed: boolean) => void;
     /** Called when the user edits block annotation settings (collapse, size, highlight). */
     onChangeAnnotation?: (patch: Partial<BlockAnnotation>) => void;
-    /** Called when the user adds a note from the right gutter or the style menu. */
+    /** Called when the user clicks the add-note button in the right margin. */
     onAddNote?: () => void;
-    /** Optional right-margin notes rendered alongside the block. */
+    /** Optional notes floated at the right of the block body, which its text wraps around. */
     marginNotes?: ReactNode;
     /** Block content shown when expanded. */
     children: ReactNode;
@@ -107,8 +107,8 @@ export function resolveHighlightColor(highlight?: string): string | undefined {
 }
 
 /** Wraps a transcript block with the 47px left gutter (wrapping hidden-token bars + translucent
- *  18px hover buttons for collapse and style/highlight/note actions) and optional right-margin
- *  notes. */
+ *  18px hover buttons for collapse and style/highlight/note actions), an add-note button in the
+ *  right margin, and optional notes floated beside the block's text. */
 export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const config = useChatConfig();
     const [localAnnotation, setLocalAnnotation] = useState<BlockAnnotation>({});
@@ -336,6 +336,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
             </div>
 
             <div className="arc-block-body" style={bodyStyle}>
+                {p.marginNotes && <NoteFloat>{p.marginNotes}</NoteFloat>}
                 {isCollapsed ? (
                     <div
                         className="arc-collapsed-line"
@@ -354,8 +355,13 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                 ) : p.children}
             </div>
 
-            {(p.onAddNote || p.marginNotes) && (
-                <NoteGutter onAddNote={p.onAddNote} notes={p.marginNotes} />
+            {p.onAddNote && (
+                <div className="arc-note-gutter">
+                    <button type="button" className="arc-icon-btn arc-add-margin-note"
+                        title={t('Add note')} aria-label={t('Add note')} onClick={p.onAddNote}>
+                        {config.icons.note}
+                    </button>
+                </div>
             )}
         </div>
     );
@@ -393,60 +399,49 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     }
 });
 
-function NoteGutter(p: { onAddNote?: () => void; notes?: ReactNode }) {
-    const { icons } = useChatConfig();
-    const gutter = useRef<HTMLDivElement>(null);
+/** Floats margin notes at the right of a block body, so its text wraps around them only where
+ *  they are, with a draggable left border that sets their width. */
+function NoteFloat(p: { children: ReactNode }) {
+    const box = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState<number>();
     const [measured, setMeasured] = useState<{ width: number; max: number }>();
-    const hasNotes = Boolean(p.notes);
 
     useEffect(() => {
-        const el = gutter.current;
-        const block = el?.parentElement;
-        if (!hasNotes || !el || !block || typeof ResizeObserver === 'undefined') {
+        const el = box.current;
+        const body = el?.parentElement;
+        if (!el || !body || typeof ResizeObserver === 'undefined') {
             return;
         }
         const observer = new ResizeObserver(() => {
-            setMeasured({ width: el.offsetWidth, max: Math.round(block.clientWidth * 0.6) });
+            setMeasured({ width: el.offsetWidth, max: Math.round(body.clientWidth * 0.6) });
         });
         observer.observe(el);
-        observer.observe(block);
+        observer.observe(body);
         return () => observer.disconnect();
-    }, [hasNotes]);
+    }, []);
 
     const current = measured?.width || width || 200;
     const min = Math.min(100, measured?.max ?? 100);
 
     return (
-        <div ref={gutter} className={cx('arc-note-gutter', hasNotes && 'arc-note-gutter-open')}
-            style={p.notes && width ? { width } : undefined}>
-            {p.onAddNote && (
-                <button type="button" className="arc-icon-btn arc-add-margin-note"
-                    title={t('Add note')} aria-label={t('Add note')} onClick={p.onAddNote}>
-                    {icons.note}
-                </button>
-            )}
-            {p.notes && (
-                <>
-                    <Draggable className="arc-note-divider" role="separator" tabIndex={0}
-                        aria-orientation="vertical" aria-label={t('Resize margin note')}
-                        aria-valuemin={min} aria-valuemax={measured?.max} aria-valuenow={current}
-                        aria-valuetext={t('{n} pixels', { n: current })}
-                        xValue={{ get: getWidth, set: resize }} xPerPixel={-1}
-                        onKeyDown={event => {
-                            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                                event.preventDefault();
-                                resize(getWidth() + (event.key === 'ArrowLeft' ? 16 : -16));
-                            }
-                        }} />
-                    {p.notes}
-                </>
-            )}
+        <div ref={box} className="arc-note-float" style={width ? { width } : undefined}>
+            <Draggable className="arc-note-divider" role="separator" tabIndex={0}
+                aria-orientation="vertical" aria-label={t('Resize margin note')}
+                aria-valuemin={min} aria-valuemax={measured?.max} aria-valuenow={current}
+                aria-valuetext={t('{n} pixels', { n: current })}
+                xValue={{ get: getWidth, set: resize }} xPerPixel={-1}
+                onKeyDown={event => {
+                    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                        event.preventDefault();
+                        resize(getWidth() + (event.key === 'ArrowLeft' ? 16 : -16));
+                    }
+                }} />
+            {p.children}
         </div>
     );
 
     function getWidth() {
-        return gutter.current?.offsetWidth || current;
+        return box.current?.offsetWidth || current;
     }
 
     function resize(value: number) {

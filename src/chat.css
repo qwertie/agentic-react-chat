@@ -652,21 +652,14 @@
 }
 
 .arc-note-gutter {
-    position: relative;
     flex: none;
     width: var(--arc-right-gutter-width, 40px);
     min-height: 26px;
     padding: 0 4px;
-    text-align: right;
 }
 
 .arc-message-list .arc-note-gutter {
     margin-right: calc(-1 * var(--arc-right-gutter-width, 40px));
-}
-
-.arc-note-gutter-open {
-    width: var(--arc-note-margin-width, 200px);
-    max-width: 60%;
 }
 
 .arc-add-margin-note {
@@ -686,10 +679,22 @@
     }
 }
 
+/* Text of the block wraps around its notes only where they are */
+.arc-note-float {
+    position: relative;
+    float: right;
+    clear: right;
+    width: var(--arc-note-margin-width, 200px);
+    max-width: 60%;
+    margin: 0 0 4px 10px;
+}
+
+/* Overlaps the left border of the notes */
 .arc-note-divider {
     position: absolute;
-    inset: 0 auto 0 0;
-    width: 6px;
+    inset: 0 auto 0 -2px;
+    z-index: 1;
+    width: 7px;
     cursor: ew-resize;
     touch-action: none;
 }
@@ -700,6 +705,7 @@
 }
 
 .arc-block-body {
+    display: flow-root;
     flex: 1;
     min-width: 0;
     border-radius: var(--arc-radius-sm);
@@ -750,12 +756,14 @@
 .arc-margin-note textarea {
     min-width: 0;
     width: 100%;
-    min-height: 40px;
+    min-height: 1.5em;
+    padding: 0;
     border: none;
     background: transparent;
     color: var(--arc-text);
     font: inherit;
-    resize: vertical;
+    field-sizing: content;
+    resize: none;
     outline: none;
 }
 
