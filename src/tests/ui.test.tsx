@@ -72,7 +72,7 @@ describe('AgentChat end-to-end UI', () => {
         expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('Hi agent');
     });
 
-    it('shows Archive first in thread right-click menu and moves settled threads to bottom', async () => {
+    it('shows Settle first in thread right-click menu and moves settled threads to bottom', async () => {
         const store = makeMemoryStore();
         const controller = new ChatController({
             provider: makeMockProvider('ok'),
@@ -92,9 +92,9 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.contextMenu(items[0]);
 
         const menuButtons = Array.from(document.querySelectorAll('.arc-context-menu-item')).map(b => b.textContent);
-        expect(menuButtons[0]).toMatch(/Archive/i);
+        expect(menuButtons[0]).toMatch(/Settle/i);
         expect(menuButtons[1]).toMatch(/Rename/i);
-        expect(menuButtons[2]).toMatch(/Settle/i);
+        expect(menuButtons[2]).toMatch(/Archive/i);
         expect(menuButtons[3]).toMatch(/Delete/i);
 
         fireEvent.click(screen.getByText(/^Settle$/i));
