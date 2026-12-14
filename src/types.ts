@@ -111,7 +111,8 @@ export interface ChatTurn {
     htmlLinks?: HtmlFileLink[];
     /** Inline HTML blocks emitted during this turn. */
     inlineHtml?: InlineHtmlBlock[];
-    /** Model and effort level captured when this turn was submitted. */
+    /** `AgentHarness.id`, model and effort level captured when this turn was submitted. */
+    harness?: string;
     model?: string;
     effort?: EffortLevel;
     /** Working folder captured when this turn was submitted. */
@@ -174,7 +175,8 @@ export interface ThreadMeta {
     usedFolders?: string[];
     /** Active working folder remembered for this thread. */
     workingFolder?: string;
-    /** Model and effort of the latest prompt, restored when the thread is selected. */
+    /** Harness, model and effort of the latest prompt, restored when the thread is selected. */
+    harness?: string;
     model?: string;
     effort?: EffortLevel;
     /** Number of turns currently stored in the thread. */
@@ -293,7 +295,10 @@ export interface InferenceProvider {
 /** Runs agent turns for `ChatController`: an inference API wrapped by `makeApiHarness`, or an
  *  agent harness such as Claude Code or Codex that runs its own loop. */
 export interface AgentHarness {
+    /** Unique among the harnesses of a `ChatController`. */
     readonly id: string;
+    /** Display name (default: `id`). */
+    readonly name?: string;
     /** Static or dynamic getter for model capabilities (vision, maxContext, concurrency). */
     getCapabilities?(): ProviderCapabilities;
     listModels?(signal?: AbortSignal): Promise<readonly ModelInfo[]>;

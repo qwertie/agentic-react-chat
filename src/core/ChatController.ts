@@ -47,9 +47,10 @@ const AUTO_TITLE_SYSTEM_PROMPT =
 
 /** Configuration options for `ChatController`. */
 export interface ChatControllerOptions {
-    /** Runs the agent turns; required unless `provider` is given. */
-    harness?: AgentHarness;
-    /** Shorthand for `harness: makeApiHarness(provider, { maxToolRounds })`. */
+    /** Run the agent turns; the user can switch between their models, even mid-conversation. The
+     *  first is the default. Required unless `provider` is given. */
+    harnesses?: readonly AgentHarness[];
+    /** Shorthand for `harnesses: [makeApiHarness(provider, { maxToolRounds })]`. */
     provider?: InferenceProvider;
     store?: ThreadStore;
     plugins?: readonly ToolPlugin[];
@@ -78,6 +79,11 @@ export interface ChatControllerOptions {
     isFollowupPoint?(ctx: FollowupPointContext): boolean;
 }
 
+/** A model offered by one of the controller's harnesses. */
+export interface HarnessModel extends ModelInfo {
+    harnessId: string;
+}
+
 /** How a message sent while the agent works is delivered: when the agent stops (`'queue'`),
  *  at the next safe point (`'soon'`), or at once, interrupting tool calls (`'now'`). */
 export type FollowupMode = 'queue' | 'soon' | 'now';
@@ -103,6 +109,8 @@ export interface FollowupPointContext {
 
 /** Optional per-prompt overrides accepted by `ChatController.send`. */
 export interface SendOverrides {
+    /** `AgentHarness.id` of the harness to run the prompt with. */
+    harness?: string;
     model?: string;
     effort?: EffortLevel;
     workingFolder?: string;
@@ -130,6 +138,7 @@ interface FollowupEntry extends QueuedFollowup {
 type AgentTurnOutcome = 'done' | 'failed' | 'stopped' | 'interrupted';
 
 interface CapturedRunSettings {
+    harness?: string;
     model?: string;
     effort?: EffortLevel;
     workingFolder?: string;
@@ -149,7 +158,7 @@ export class ChatController extends WatchableBase {
     private readonly followupDelayMs: number;
     private readonly isFollowupPoint: (ctx: FollowupPointContext) => boolean;
 
-    private readonly _harness: AgentHarness;
+    private readonly _harnesses: readonly AgentHarness[];
     private readonly _plugins: readonly ToolPlugin[];
     private readonly _systemPrompt: SystemPromptConfig | undefined;
     private readonly _workspace: WorkspaceAdapter | undefined;
@@ -163,7 +172,8 @@ export class ChatController extends WatchableBase {
     private readonly runs = new Map<string, AbortController>();
     private readonly annotationWrites = new Map<string, Promise<void>>();
     private readonly liveTurns = new Map<string, ChatTurn>();
-    private _models: readonly ModelInfo[] = [];
+    private _models: readonly HarnessModel[] = [];
+    private _harnessId: string;
     private _model: string | undefined;
     private _effort: EffortLevel | undefined;
     private readonly initialFolder: string | undefined;
@@ -192,7 +202,8 @@ export class ChatController extends WatchableBase {
 
     constructor(options: ChatControllerOptions) {
         super();
-        this._harness = resolveHarness(options);
+        this._harnesses = resolveHarnesses(options);
+        this._harnessId = this._harnesses[0].id;
         this._plugins = options.plugins ? [...options.plugins] : [];
         this._systemPrompt = options.systemPrompt;
         this._workspace = findFirstWorkspace(this._plugins);
@@ -208,7 +219,7 @@ export class ChatController extends WatchableBase {
         this.suggestedFolders = options.recentFolders ?? [];
         this._workingFolder = this.initialFolder;
         this._recentFolders = buildRecentFolders(options.initialWorkingFolder, options.recentFolders);
-        this._autoTitleEnabled = resolveInitialAutoTitle(options.autoTitle, this._harness);
+        this._autoTitleEnabled = resolveInitialAutoTitle(options.autoTitle, this._harnesses[0]);
         this._groupByFolder = options.groupByFolder ?? false;
         this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
         this.loadPersistedDrafts();
@@ -252,24 +263,34 @@ export class ChatController extends WatchableBase {
         return this.runs.has(id);
     }
 
-    /** Models the harness offers (empty until `init` lists them, or if it lists none). */
-    get models(): readonly ModelInfo[] {
+    /** Models the harnesses offer (empty until `init` lists them, or if they list none). */
+    get models(): readonly HarnessModel[] {
         return this._models;
+    }
+
+    get harnesses(): readonly AgentHarness[] {
+        return this._harnesses;
+    }
+
+    /** The harness that runs the next prompt. */
+    get harness(): AgentHarness {
+        return this.findHarness(this._harnessId);
     }
 
     /** The chosen model, or else the harness's default model (if it lists any). */
     get model(): string | undefined {
-        return this._model ?? (this._models.find(model => model.isDefault) ?? this._models[0])?.id;
+        const listed = this._models.filter(model => model.harnessId === this._harnessId);
+        return this._model ?? (listed.find(model => model.isDefault) ?? listed[0])?.id;
     }
 
     /** The `ModelInfo` of `model`. */
-    get modelInfo(): ModelInfo | undefined {
-        return this._models.find(model => model.id === this.model);
+    get modelInfo(): HarnessModel | undefined {
+        return this._models.find(model => model.harnessId === this._harnessId && model.id === this.model);
     }
 
     /** Capabilities of the harness, overridden by those of the chosen model. */
     get capabilities(): ProviderCapabilities {
-        return { ...this._harness.getCapabilities?.(), ...this.modelInfo?.capabilities };
+        return { ...this.harness.getCapabilities?.(), ...this.modelInfo?.capabilities };
     }
 
     get effort(): EffortLevel | undefined {
@@ -372,10 +393,6 @@ export class ChatController extends WatchableBase {
         return this._workspace;
     }
 
-    get harness(): AgentHarness {
-        return this._harness;
-    }
-
     get plugins(): readonly ToolPlugin[] {
         return this._plugins;
     }
@@ -386,9 +403,12 @@ export class ChatController extends WatchableBase {
 
     /** Loads persisted threads and activates the unsent new-conversation draft (if active) or latest thread. */
     async init(): Promise<void> {
-        const models = this._harness.listModels?.().catch(() => []);
+        const models = Promise.all(this._harnesses.map(async harness => {
+            const listed = await harness.listModels?.().catch(() => []) ?? [];
+            return listed.map(model => ({ ...model, harnessId: harness.id }));
+        }));
         await this.refreshThreads();
-        this._models = (await models) ?? [];
+        this._models = (await models).flat();
         if (this.preferNewOnInit && this.hasNewConversationDraft) {
             this.startNewConversation();
             return;
@@ -486,7 +506,8 @@ export class ChatController extends WatchableBase {
         this._totalTurns = win.totalTurns;
         this._annotations = annotations;
         this._workingFolder = meta.workingFolder;
-        if (meta.model && this._models.some(model => model.id === meta.model)) {
+        if (meta.harness && this._harnesses.some(harness => harness.id === meta.harness)) {
+            this._harnessId = meta.harness;
             this._model = meta.model;
             this._effort = meta.effort;
         }
@@ -745,8 +766,11 @@ export class ChatController extends WatchableBase {
         }
         const allTurns = await this.store.loadAllTurns(id);
         this.cancelQuestionsForTurns(new Set(allTurns.map(turn => turn.id)));
-        void this.sessions.get(id)?.close?.();
-        this.sessions.delete(id);
+        for (const harness of this._harnesses) {
+            const key = makeSessionKey(id, harness.id);
+            void this.sessions.get(key)?.close?.();
+            this.sessions.delete(key);
+        }
         this.panels.delete(id);
         this.followupQueues.delete(id);
         this.drafts.delete(id);
@@ -767,8 +791,11 @@ export class ChatController extends WatchableBase {
         this.notify();
     }
 
-    /** Sets the model for future prompts, resetting the effort level if it doesn't accept it. */
-    setModel(model: string | undefined): void {
+    /** Sets the harness and model for future prompts (`undefined` for the harness's default model),
+     *  resetting the effort level if the model doesn't accept it. */
+    setModel(model: string | undefined, harnessId = this._harnessId): void {
+        this.findHarness(harnessId);
+        this._harnessId = harnessId;
         this._model = model;
         if (this._effort && this.modelInfo?.efforts && !this.modelInfo.efforts.includes(this._effort)) {
             this._effort = undefined;
@@ -1041,6 +1068,7 @@ export class ChatController extends WatchableBase {
 
     private captureRunSettings(overrides?: SendOverrides): CapturedRunSettings {
         return {
+            harness: overrides?.harness ?? this._harnessId,
             model: overrides?.model ?? this.model,
             effort: overrides?.effort ?? this._effort,
             workingFolder: overrides?.workingFolder ?? this._workingFolder,
@@ -1238,6 +1266,7 @@ export class ChatController extends WatchableBase {
             role: 'user',
             content: input.text,
             pictures: input.pictures,
+            harness: captured.harness,
             model: captured.model,
             effort: captured.effort,
             workingFolder: captured.workingFolder,
@@ -1274,6 +1303,7 @@ export class ChatController extends WatchableBase {
             role: 'assistant',
             parts: [],
             content: '',
+            harness: captured.harness,
             model: captured.model,
             effort: captured.effort,
             workingFolder: captured.workingFolder,
@@ -1291,7 +1321,7 @@ export class ChatController extends WatchableBase {
         let stepStartedAt = performance.now();
         let isNewStep = false;
         try {
-            const events = this.getSession(threadId).run({
+            const events = this.getSession(threadId, captured.harness).run({
                 history: priorTurns,
                 model: captured.model,
                 effort: captured.effort,
@@ -1376,17 +1406,27 @@ export class ChatController extends WatchableBase {
         }
     }
 
-    private getSession(threadId: string): AgentSession {
-        let session = this.sessions.get(threadId);
+    /** Gets the session of `threadId` in the harness `harnessId`, opening it on first use. */
+    private getSession(threadId: string, harnessId = this._harnessId): AgentSession {
+        const key = makeSessionKey(threadId, harnessId);
+        let session = this.sessions.get(key);
         if (!session) {
-            session = this._harness.openSession({
+            session = this.findHarness(harnessId).openSession({
                 threadId,
                 systemPrompt: buildSystemPrompt(this._systemPrompt, this._plugins, this._workspace),
                 tools: this._plugins.flatMap(plugin => plugin.tools),
             });
-            this.sessions.set(threadId, session);
+            this.sessions.set(key, session);
         }
         return session;
+    }
+
+    private findHarness(id: string): AgentHarness {
+        const harness = this._harnesses.find(item => item.id === id);
+        if (!harness) {
+            throw new Error(`No harness has the id '${id}'.`);
+        }
+        return harness;
     }
 
     private isFollowupDue(threadId: string, event: AgentEvent, stepStartedAt: number): boolean {
@@ -1579,7 +1619,8 @@ export class ChatController extends WatchableBase {
                 return;
             }
 
-            const rawTitle = await this._harness.generateText?.({
+            const harness = [this.harness, ...this._harnesses].find(item => item.generateText);
+            const rawTitle = await harness?.generateText?.({
                 system: AUTO_TITLE_SYSTEM_PROMPT,
                 prompt: userPrompt,
                 maxTokens: 32,
@@ -1604,7 +1645,7 @@ export class ChatController extends WatchableBase {
     private async updateThreadMetaAfterTurns(
         threadId: string,
         turns: readonly ChatTurn[],
-        { model, effort, workingFolder }: CapturedRunSettings,
+        { harness, model, effort, workingFolder }: CapturedRunSettings,
     ): Promise<void> {
         const meta = await this.store.getThreadMeta(threadId);
         if (!meta) {
@@ -1612,6 +1653,7 @@ export class ChatController extends WatchableBase {
         }
         await this.store.saveThreadMeta({
             ...meta,
+            harness,
             model,
             effort,
             updatedAt: Date.now(),
@@ -1764,14 +1806,21 @@ function formatAsyncQuestionDelivery(record: QuestionRecord): string {
     return `[User answered question "${record.question}"]: ${response}`;
 }
 
-function resolveHarness(options: ChatControllerOptions): AgentHarness {
-    if (options.harness) {
-        return options.harness;
+function resolveHarnesses(options: ChatControllerOptions): readonly AgentHarness[] {
+    const harnesses = options.provider
+        ? [makeApiHarness(options.provider, { maxToolRounds: options.maxToolRounds }), ...options.harnesses ?? []]
+        : options.harnesses ?? [];
+    if (harnesses.length === 0) {
+        throw new Error('ChatController requires harnesses or a provider.');
     }
-    if (!options.provider) {
-        throw new Error('ChatController requires a harness or a provider.');
+    if (new Set(harnesses.map(harness => harness.id)).size < harnesses.length) {
+        throw new Error('ChatController harnesses need distinct ids.');
     }
-    return makeApiHarness(options.provider, { maxToolRounds: options.maxToolRounds });
+    return harnesses;
+}
+
+function makeSessionKey(threadId: string, harnessId: string): string {
+    return `${harnessId}\n${threadId}`;
 }
 
 function resolveInitialAutoTitle(

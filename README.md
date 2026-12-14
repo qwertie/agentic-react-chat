@@ -13,9 +13,10 @@ workspaces (real folders + real Node.js execution).
 - **Pluggable inference providers** with **OpenAI** (`makeOpenAIProvider`) and **Anthropic**
   (`makeAnthropicProvider`) built in, preserving strict append-only multi-turn conversation history
   for local KV-cache prefix reuse.
-- **Pluggable agent harnesses:** `ChatController` runs turns through an `AgentHarness`;
+- **Pluggable agent harnesses:** `ChatController` runs turns through `AgentHarness`es;
   `makeApiHarness(provider)` (used when you pass `provider`) runs the tool loop for an inference
-  API, and other harnesses can run their own loop and tools.
+  API, and other harnesses can run their own loop and tools. Pass several `harnesses` to let the
+  user switch between them (and their models) mid-conversation.
 - **Pluggable tool & workspace modes:**
   - **Web mode (`agentic-react-chat/web-sandbox`):** `makeBrowserWorkspacePlugin` gives IndexedDB
     file storage (upload/download outside LLM context + storage quota estimate), multi-file

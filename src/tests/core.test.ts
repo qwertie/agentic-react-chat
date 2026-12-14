@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ChatController } from '../core/ChatController.js';
+import { makeApiHarness } from '../harnesses/api-harness.js';
 import { buildSystemPrompt, DEFAULT_CALLOUT_GUIDANCE } from '../core/system-prompt.js';
 import { makeAnthropicProvider } from '../providers/anthropic.js';
 import { makeOpenAIProvider } from '../providers/openai.js';
@@ -975,7 +976,7 @@ describe('ChatController', () => {
             generateText: async () => '"Listing files"',
         };
         const ctrl = new ChatController({
-            harness,
+            harnesses: [harness],
             store: makeMemoryStore(),
             autoTitle: true,
             plugins: [makeToolPlugin('probe', async () => ({ ok: true, text: 'probed' }))],
@@ -1541,6 +1542,49 @@ describe('model selection', () => {
         await ctrl.send('three');
         await ctrl.selectThread(first);
         expect([ctrl.model, ctrl.effort]).toEqual(['big', undefined]);
+    });
+});
+
+describe('switching harnesses', () => {
+    it('continues a conversation in another harness without the first one\'s reasoning', async () => {
+        const first = makeScriptedProvider(async function* () {
+            yield { kind: 'reasoning', text: 'Private thought' };
+            yield* reply('From first');
+        });
+        const second = makeScriptedProvider(() => reply('From second'));
+        const ctrl = new ChatController({
+            harnesses: [
+                makeApiHarness({ ...first.provider, id: 'first' }),
+                makeApiHarness({ ...second.provider, id: 'second' }),
+            ],
+            store: makeMemoryStore(),
+            autoTitle: false,
+        });
+        await ctrl.init();
+        await ctrl.send('one');
+        const threadId = ctrl.activeThreadId!;
+        ctrl.setModel(undefined, 'second');
+        await ctrl.send('two');
+
+        expect(second.calls[0].messages.slice(1)).toEqual([
+            { role: 'user', content: 'one', pictures: undefined },
+            { role: 'assistant', content: 'From first', reasoning: undefined },
+            { role: 'user', content: 'two', pictures: undefined },
+        ]);
+        expect(ctrl.turns.map(turn => turn.harness)).toEqual(['first', 'first', 'second', 'second']);
+
+        ctrl.setModel(undefined, 'first');
+        await ctrl.send('three');
+        expect(first.calls[1].messages.slice(1, 3)).toMatchObject([
+            { role: 'user', content: 'one' },
+            { role: 'assistant', content: 'From first', reasoning: 'Private thought' },
+        ]);
+
+        ctrl.setModel(undefined, 'second');
+        await ctrl.newThread();
+        await ctrl.selectThread(threadId);
+        expect(ctrl.harness.id).toBe('first');
+        expect(() => ctrl.setModel(undefined, 'missing')).toThrow();
     });
 });
 

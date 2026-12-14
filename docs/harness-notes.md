@@ -50,3 +50,26 @@ entries last within each step.
 - Backward compatibility: the only consumer is Strataq (`app/src/ui/tabs/chat/ChatTab.tsx`),
   which uses `new ChatController({ provider, plugins, ... })` and `makeOpenAIProvider`; both
   still work. It could pass `models` to get the picker.
+
+## Step 3: switching harnesses mid-conversation
+
+- `ChatControllerOptions.harness` became `harnesses` (first = default); `provider` is still
+  shorthand and is prepended as an API harness. `AgentHarness` gained an optional display `name`.
+- A choice is (harness id, model id). `controller.models` lists every harness's models tagged with
+  `harnessId`; `setModel(model, harnessId?)` switches. A harness that lists no models still
+  appears in the picker once (its default model). The picker groups models by harness when there
+  are several.
+- Each thread has **one session per harness** (key = harness + thread), opened lazily, so a
+  thread that goes A → B → A resumes A's own session (for the API harness: its wire cache).
+- Seeding the new harness needs nothing special: every run already gets the whole history. The
+  API harness leaves out reasoning from turns another harness wrote (it would be meaningless or
+  rejected), and the UI strikes through such reasoning's label with the tooltip "This isn't
+  visible to the agent" (relative to the harness currently chosen).
+- Turns and threads now record `harness` too; the handoff divider compares (harness, model) and
+  names the harness when it changed ("Thinker → Mock", "Claude Code · Opus → Codex · GPT").
+- **Open question:** the Anthropic API never shows a model its reasoning from earlier turns (the
+  provider drops it, and the API strips old thinking anyway). Strictly, that reasoning is also
+  invisible to the agent. Marking it would need a capability flag such as
+  `ProviderCapabilities.seesPastReasoning`; not done.
+- **Open question:** two API harnesses get their id from `provider.id` ('openai' / 'anthropic'),
+  so two OpenAI-compatible providers need distinct `id`s; the controller throws on duplicates.

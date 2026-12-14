@@ -548,6 +548,10 @@
     font-size: 0.85em;
 }
 
+.arc-unseen {
+    text-decoration: line-through dotted;
+}
+
 .arc-handoff::after {
     content: '';
     flex: 1;

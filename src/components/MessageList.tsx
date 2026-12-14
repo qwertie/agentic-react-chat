@@ -192,14 +192,17 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
             ) : (
                 turns.map((turn, idx) => {
                     if (turn.role === 'user') {
-                        const previousModel = findPreviousUserTurn(turns, idx)?.model;
+                        const previous = findPreviousUserTurn(turns, idx);
+                        const isHandoff = previous?.harness && turn.harness
+                            && (previous.harness !== turn.harness || previous.model !== turn.model);
+                        const showHarness = previous?.harness !== turn.harness;
                         return (
                             <React.Fragment key={turn.id}>
-                                {previousModel && turn.model && previousModel !== turn.model && (
+                                {isHandoff && (
                                     <div className="arc-handoff" role="separator">
                                         {t('Model handoff: {from} → {to}', {
-                                            from: getModelName(previousModel),
-                                            to: getModelName(turn.model),
+                                            from: describeModel(previous, showHarness),
+                                            to: describeModel(turn, showHarness),
                                         })}
                                     </div>
                                 )}
@@ -239,8 +242,14 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
         </div>
     );
 
-    function getModelName(id: string): string {
-        return controller.models.find(model => model.id === id)?.name ?? id;
+    /** Names the model of `turn`, prefixed by its harness's name if `withHarness`. */
+    function describeModel(turn: ChatTurn, withHarness: boolean): string {
+        const harness = controller.harnesses.find(item => item.id === turn.harness);
+        const model = controller.models.find(item => item.harnessId === turn.harness && item.id === turn.model);
+        const modelName = model?.name ?? turn.model;
+        return withHarness || !modelName
+            ? [harness?.name ?? turn.harness, modelName].filter(Boolean).join(' · ')
+            : modelName;
     }
 
     function handleScroll() {
@@ -536,12 +545,16 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
             const thinking = isActivelyThinking && index === parts.length - 1;
             const collapsed = annotation?.collapsed ?? !thinking;
             const notes = findNotesForBlock(controller.annotations.notes, turn.id, blockKey);
+            // Harnesses don't send reasoning to models of another harness
+            const label = turn.harness !== undefined && turn.harness !== controller.harness.id
+                ? <span className="arc-unseen" title={t("This isn't visible to the agent")}>{t('Reasoning')}</span>
+                : t('Reasoning');
             return (
                 <BlockGutter
                     annotation={annotation}
                     collapsed={collapsed}
-                    collapsedPreview={t('Reasoning')}
-                    header={thinking ? t('Thinking...') : t('Reasoning')}
+                    collapsedPreview={label}
+                    header={thinking ? t('Thinking...') : label}
                     hiddenSize={collapsed ? measureTextSize(reasoning) : undefined}
                     onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
                     onAddNote={() => handleAddNote(blockKey)}

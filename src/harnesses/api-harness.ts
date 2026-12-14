@@ -173,7 +173,7 @@ function makeApiSession(
                 kept.set(turn.id, cached);
                 messages.push(...cached);
             } else {
-                messages.push(...convertTurn(turn));
+                messages.push(...convertTurn(turn, provider.id));
             }
         }
         turnWireMessages = kept;
@@ -181,11 +181,13 @@ function makeApiSession(
     }
 }
 
-function convertTurn(turn: ChatTurn): ProviderMessage[] {
+/** Converts `turn` to wire messages, without reasoning that another harness than `harnessId` did. */
+function convertTurn(turn: ChatTurn, harnessId: string): ProviderMessage[] {
     if (turn.role === 'user') {
         return [{ role: 'user', content: turn.content, pictures: turn.pictures }];
     }
-    const reply: ProviderMessage = { role: 'assistant', content: turn.content, reasoning: turn.reasoning };
+    const reasoning = turn.harness === undefined || turn.harness === harnessId ? turn.reasoning : undefined;
+    const reply: ProviderMessage = { role: 'assistant', content: turn.content, reasoning };
     if (!turn.toolCalls?.length) {
         return [reply];
     }
@@ -202,7 +204,7 @@ function convertTurn(turn: ChatTurn): ProviderMessage[] {
             pictures: call.result?.pictures,
         })),
     ];
-    if (turn.content || turn.reasoning) {
+    if (turn.content || reasoning) {
         messages.push(reply);
     }
     return messages;
