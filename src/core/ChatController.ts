@@ -16,7 +16,9 @@ import type {
     InferenceProvider,
     InlineHtmlBlock,
     MarginNote,
+    ModelInfo,
     PanelTab,
+    ProviderCapabilities,
     QuestionRecord,
     SystemPromptConfig,
     ThreadAnnotations,
@@ -101,6 +103,7 @@ export interface FollowupPointContext {
 
 /** Optional per-prompt overrides accepted by `ChatController.send`. */
 export interface SendOverrides {
+    model?: string;
     effort?: EffortLevel;
     workingFolder?: string;
     temperature?: number;
@@ -127,6 +130,7 @@ interface FollowupEntry extends QueuedFollowup {
 type AgentTurnOutcome = 'done' | 'failed' | 'stopped' | 'interrupted';
 
 interface CapturedRunSettings {
+    model?: string;
     effort?: EffortLevel;
     workingFolder?: string;
     temperature?: number;
@@ -159,6 +163,8 @@ export class ChatController extends WatchableBase {
     private readonly runs = new Map<string, AbortController>();
     private readonly annotationWrites = new Map<string, Promise<void>>();
     private readonly liveTurns = new Map<string, ChatTurn>();
+    private _models: readonly ModelInfo[] = [];
+    private _model: string | undefined;
     private _effort: EffortLevel | undefined;
     private readonly initialFolder: string | undefined;
     private readonly suggestedFolders: readonly string[];
@@ -244,6 +250,26 @@ export class ChatController extends WatchableBase {
     /** Whether a specific conversation has a pending or streaming request. */
     isThreadBusy(id: string): boolean {
         return this.runs.has(id);
+    }
+
+    /** Models the harness offers (empty until `init` lists them, or if it lists none). */
+    get models(): readonly ModelInfo[] {
+        return this._models;
+    }
+
+    /** The chosen model, or else the harness's default model (if it lists any). */
+    get model(): string | undefined {
+        return this._model ?? (this._models.find(model => model.isDefault) ?? this._models[0])?.id;
+    }
+
+    /** The `ModelInfo` of `model`. */
+    get modelInfo(): ModelInfo | undefined {
+        return this._models.find(model => model.id === this.model);
+    }
+
+    /** Capabilities of the harness, overridden by those of the chosen model. */
+    get capabilities(): ProviderCapabilities {
+        return { ...this._harness.getCapabilities?.(), ...this.modelInfo?.capabilities };
     }
 
     get effort(): EffortLevel | undefined {
@@ -360,7 +386,9 @@ export class ChatController extends WatchableBase {
 
     /** Loads persisted threads and activates the unsent new-conversation draft (if active) or latest thread. */
     async init(): Promise<void> {
+        const models = this._harness.listModels?.().catch(() => []);
         await this.refreshThreads();
+        this._models = (await models) ?? [];
         if (this.preferNewOnInit && this.hasNewConversationDraft) {
             this.startNewConversation();
             return;
@@ -458,6 +486,10 @@ export class ChatController extends WatchableBase {
         this._totalTurns = win.totalTurns;
         this._annotations = annotations;
         this._workingFolder = meta.workingFolder;
+        if (meta.model && this._models.some(model => model.id === meta.model)) {
+            this._model = meta.model;
+            this._effort = meta.effort;
+        }
         this._contextUsage = deriveContextUsage(win.turns, this.getMaxContext());
         const live = this.liveTurns.get(id);
         if (live) {
@@ -735,6 +767,16 @@ export class ChatController extends WatchableBase {
         this.notify();
     }
 
+    /** Sets the model for future prompts, resetting the effort level if it doesn't accept it. */
+    setModel(model: string | undefined): void {
+        this._model = model;
+        if (this._effort && this.modelInfo?.efforts && !this.modelInfo.efforts.includes(this._effort)) {
+            this._effort = undefined;
+        }
+        this._contextUsage = { ...this._contextUsage, maxTokens: this.getMaxContext() };
+        this.notify();
+    }
+
     /** Sets the default effort level for future prompts. */
     setEffort(effort: EffortLevel | undefined): void {
         this._effort = effort;
@@ -999,6 +1041,7 @@ export class ChatController extends WatchableBase {
 
     private captureRunSettings(overrides?: SendOverrides): CapturedRunSettings {
         return {
+            model: overrides?.model ?? this.model,
             effort: overrides?.effort ?? this._effort,
             workingFolder: overrides?.workingFolder ?? this._workingFolder,
             temperature: overrides?.temperature ?? this.defaultTemperature,
@@ -1195,13 +1238,14 @@ export class ChatController extends WatchableBase {
             role: 'user',
             content: input.text,
             pictures: input.pictures,
+            model: captured.model,
             effort: captured.effort,
             workingFolder: captured.workingFolder,
             createdAt: Date.now(),
         }));
         const allTurns = [...existingTurns, ...userTurns];
         await this.store.saveTurns(threadId, userTurns);
-        await this.updateThreadMetaAfterTurns(threadId, allTurns, captured.workingFolder);
+        await this.updateThreadMetaAfterTurns(threadId, allTurns, captured);
 
         if (this._activeThreadId === threadId) {
             for (const turn of userTurns) {
@@ -1230,6 +1274,7 @@ export class ChatController extends WatchableBase {
             role: 'assistant',
             parts: [],
             content: '',
+            model: captured.model,
             effort: captured.effort,
             workingFolder: captured.workingFolder,
             createdAt: Date.now(),
@@ -1248,6 +1293,7 @@ export class ChatController extends WatchableBase {
         try {
             const events = this.getSession(threadId).run({
                 history: priorTurns,
+                model: captured.model,
                 effort: captured.effort,
                 temperature: captured.temperature,
                 maxTokens: captured.maxTokens,
@@ -1284,7 +1330,7 @@ export class ChatController extends WatchableBase {
             assistantTurn.completedAt = Date.now();
             await this.store.saveTurns(threadId, [assistantTurn]);
             const updatedTurns = [...priorTurns, assistantTurn];
-            await this.updateThreadMetaAfterTurns(threadId, updatedTurns, captured.workingFolder);
+            await this.updateThreadMetaAfterTurns(threadId, updatedTurns, captured);
             this.syncTurnInWindow(threadId, assistantTurn);
             await this.refreshThreads();
 
@@ -1558,7 +1604,7 @@ export class ChatController extends WatchableBase {
     private async updateThreadMetaAfterTurns(
         threadId: string,
         turns: readonly ChatTurn[],
-        workingFolder: string | undefined,
+        { model, effort, workingFolder }: CapturedRunSettings,
     ): Promise<void> {
         const meta = await this.store.getThreadMeta(threadId);
         if (!meta) {
@@ -1566,6 +1612,8 @@ export class ChatController extends WatchableBase {
         }
         await this.store.saveThreadMeta({
             ...meta,
+            model,
+            effort,
             updatedAt: Date.now(),
             turnCount: turns.length,
             preview: derivePreviewFromTurns(turns),
@@ -1635,7 +1683,7 @@ export class ChatController extends WatchableBase {
     }
 
     private getMaxContext(): number | undefined {
-        return this._harness.getCapabilities?.().maxContext;
+        return this.capabilities.maxContext;
     }
 
     private clearQuestionEntry(questionId: string, entry: PendingQuestionEntry): void {

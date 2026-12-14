@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 
 /** Effort level sent with a prompt; `undefined` lets the model use its default. */
-export type EffortLevel = 'none' | 'low' | 'medium' | 'high';
+export type EffortLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** Image attached to a user turn or returned by a tool. */
 export interface ImageAttachment {
@@ -111,7 +111,8 @@ export interface ChatTurn {
     htmlLinks?: HtmlFileLink[];
     /** Inline HTML blocks emitted during this turn. */
     inlineHtml?: InlineHtmlBlock[];
-    /** Effort level captured when this turn was submitted. */
+    /** Model and effort level captured when this turn was submitted. */
+    model?: string;
     effort?: EffortLevel;
     /** Working folder captured when this turn was submitted. */
     workingFolder?: string;
@@ -173,6 +174,9 @@ export interface ThreadMeta {
     usedFolders?: string[];
     /** Active working folder remembered for this thread. */
     workingFolder?: string;
+    /** Model and effort of the latest prompt, restored when the thread is selected. */
+    model?: string;
+    effort?: EffortLevel;
     /** Number of turns currently stored in the thread. */
     turnCount: number;
     /** Cached snippet of recent text for fast preview. */
@@ -226,6 +230,19 @@ export interface ProviderCapabilities {
     modelName?: string;
 }
 
+/** A model offered by an `InferenceProvider` or `AgentHarness`. */
+export interface ModelInfo {
+    id: string;
+    /** Display name (default: `id`). */
+    name?: string;
+    /** The model used when none is chosen. */
+    isDefault?: boolean;
+    /** Effort levels the model accepts, lowest first (default: unknown, so all are offered). */
+    efforts?: readonly EffortLevel[];
+    /** Overrides the provider's capabilities for this model. */
+    capabilities?: ProviderCapabilities;
+}
+
 /** Wire-level message passed to an `InferenceProvider` (strictly append-only). */
 export interface ProviderMessage {
     role: 'system' | 'user' | 'assistant' | 'tool';
@@ -247,6 +264,8 @@ export interface ProviderToolSpec {
 export interface InferenceRequest {
     messages: ProviderMessage[];
     tools?: ProviderToolSpec[];
+    /** A `ModelInfo.id` from `listModels` (default: the provider's own model). */
+    model?: string;
     effort?: EffortLevel;
     temperature?: number;
     maxTokens?: number;
@@ -267,6 +286,7 @@ export interface InferenceProvider {
     readonly id: string;
     /** Static or dynamic getter for model capabilities (vision, maxContext, concurrency). */
     getCapabilities?(): ProviderCapabilities;
+    listModels?(signal?: AbortSignal): Promise<readonly ModelInfo[]>;
     streamChat(request: InferenceRequest): AsyncIterable<InferenceEvent>;
 }
 
@@ -276,6 +296,7 @@ export interface AgentHarness {
     readonly id: string;
     /** Static or dynamic getter for model capabilities (vision, maxContext, concurrency). */
     getCapabilities?(): ProviderCapabilities;
+    listModels?(signal?: AbortSignal): Promise<readonly ModelInfo[]>;
     /** Starts the harness's state for one conversation; called before its first run. */
     openSession(options: AgentSessionOptions): AgentSession;
     /** Completes a prompt without tools or history, e.g. to title a conversation. */
@@ -298,7 +319,7 @@ export interface AgentSession {
 }
 
 /** Parameters for one agent turn. */
-export interface AgentRunRequest extends Pick<InferenceRequest, 'effort' | 'temperature' | 'maxTokens'> {
+export interface AgentRunRequest extends Pick<InferenceRequest, 'model' | 'effort' | 'temperature' | 'maxTokens'> {
     /** The whole conversation, ending with the new user turns. */
     history: readonly ChatTurn[];
     /** Context for tool calls; its `signal` stops the run and its `turnId` names the assistant

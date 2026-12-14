@@ -18,6 +18,18 @@ export interface ComposerProps {
     style?: React.CSSProperties;
 }
 
+const EFFORT_LABELS: Record<EffortLevel, string> = {
+    none: 'Off',
+    minimal: 'Minimal',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'Extra high',
+    max: 'Max',
+};
+/** Effort levels offered for models that don't list theirs. */
+const DEFAULT_EFFORTS: readonly EffortLevel[] = ['none', 'low', 'medium', 'high'];
+
 const REMOVE_BTN_STYLE: React.CSSProperties = {
     position: 'absolute',
     top: 4,
@@ -45,11 +57,12 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [dragOver, setDragOver] = useState(false);
 
-    const caps = controller.harness.getCapabilities?.();
-    const visionDisabled = caps?.supportsVision === false;
+    const caps = controller.capabilities;
+    const visionDisabled = caps.supportsVision === false;
     const visionTooltip = visionDisabled
-        ? (caps?.visionDisabledReason ?? t('Pictures are not available for this model'))
+        ? (caps.visionDisabledReason ?? t('Pictures are not available for this model'))
         : t('Attach picture');
+    const efforts = controller.modelInfo?.efforts ?? DEFAULT_EFFORTS;
 
     const canSend = controller.composerDraft.trim().length > 0 || controller.composerPictures.length > 0;
     const workspace = controller.workspace;
@@ -144,19 +157,32 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
                     {icons.picture}
                 </button>
 
-                <select
-                    className="arc-select"
-                    value={controller.effort ?? ''}
-                    aria-label={t('Effort')}
-                    title={t('Reasoning effort')}
-                    onChange={e => controller.setEffort(parseEffortLevel(e.target.value))}
-                >
-                    <option value="">{t('Default')}</option>
-                    <option value="none">{t('Off')}</option>
-                    <option value="low">{t('Low')}</option>
-                    <option value="medium">{t('Medium')}</option>
-                    <option value="high">{t('High')}</option>
-                </select>
+                {controller.models.length > 1 && (
+                    <select
+                        className="arc-select"
+                        value={controller.model}
+                        aria-label={t('Model')}
+                        title={t('Model')}
+                        onChange={e => controller.setModel(e.target.value)}
+                    >
+                        {controller.models.map(model => (
+                            <option key={model.id} value={model.id}>{model.name ?? model.id}</option>
+                        ))}
+                    </select>
+                )}
+
+                {efforts.length > 0 && (
+                    <select
+                        className="arc-select"
+                        value={controller.effort ?? ''}
+                        aria-label={t('Effort')}
+                        title={t('Reasoning effort')}
+                        onChange={e => controller.setEffort(efforts.find(effort => effort === e.target.value))}
+                    >
+                        <option value="">{t('Default')}</option>
+                        {efforts.map(effort => <option key={effort} value={effort}>{t(EFFORT_LABELS[effort])}</option>)}
+                    </select>
+                )}
 
                 {controller.busy && (
                     <button
@@ -276,18 +302,6 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
         }
     }
 });
-
-function parseEffortLevel(value: string): EffortLevel | undefined {
-    switch (value) {
-        case 'none':
-        case 'low':
-        case 'medium':
-        case 'high':
-            return value;
-        default:
-            return undefined;
-    }
-}
 
 function extractImageFilesFromClipboard(data: DataTransfer | null): File[] {
     if (!data) {

@@ -14,6 +14,7 @@ export * from './layout/SplitPane.js';
 export * from './layout/OverhangSplitPane.js';
 
 export * from './providers/sse.js';
+export { listProviderModels, type ProviderModels } from './providers/models.js';
 export * from './providers/openai.js';
 export * from './providers/anthropic.js';
 export * from './harnesses/api-harness.js';

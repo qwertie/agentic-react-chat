@@ -269,6 +269,30 @@ describe('AgentChat end-to-end UI', () => {
         expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for awhile$/);
     });
 
+    it('offers a model picker and marks model handoffs in the conversation', async () => {
+        const provider: InferenceProvider = {
+            ...makeMockProvider(),
+            listModels: async () => [
+                { id: 'opus', name: 'Opus', isDefault: true },
+                { id: 'haiku', name: 'Haiku', efforts: ['low'] },
+            ],
+        };
+        const controller = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
+        await controller.init();
+        await controller.send('one');
+        const { container } = render(<AgentChat controller={controller} />);
+        expect(container.querySelector('.arc-handoff')).toBeNull();
+
+        fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: 'haiku' } });
+        expect(controller.model).toBe('haiku');
+        const effortOptions = screen.getByRole('combobox', { name: 'Effort' }).querySelectorAll('option');
+        expect([...effortOptions].map(option => option.textContent)).toEqual(['Default', 'Low']);
+
+        await controller.send('two');
+        const handoff = 'Model handoff: Opus → Haiku';
+        await waitFor(() => expect(container.querySelector('.arc-handoff')).toHaveTextContent(handoff));
+    });
+
     it('replaces Generate titles with a Settings button that shows settings in place of the conversation', async () => {
         const controller = new ChatController({
             provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false,

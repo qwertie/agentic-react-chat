@@ -495,6 +495,37 @@ describe.each([
     });
 });
 
+describe('model lists', () => {
+    it('offers the configured models with the default model marked and listed', async () => {
+        const provider = makeOpenAIProvider({
+            baseUrl: 'http://x', model: 'b', models: ['a', { id: 'b', efforts: ['low'] }],
+        });
+        expect(await provider.listModels!()).toEqual([{ id: 'a' }, { id: 'b', efforts: ['low'], isDefault: true }]);
+        const single = makeOpenAIProvider({ baseUrl: 'http://x', model: 'only' });
+        expect(await single.listModels!()).toEqual([{ id: 'only', isDefault: true }]);
+    });
+
+    it('fetches the server\'s models and sends the requested model', async () => {
+        const urls: string[] = [];
+        const fetch = makeJsonFetch({ data: [{ id: 'claude-x', display_name: 'Claude X' }] }, url => urls.push(url));
+        const provider = makeAnthropicProvider({
+            baseUrl: 'http://x', apiKey: 'k', model: 'claude-y', models: 'fetch', fetch,
+        });
+        expect(await provider.listModels!()).toEqual([
+            { id: 'claude-y', isDefault: true }, { id: 'claude-x', name: 'Claude X' },
+        ]);
+        expect(urls).toEqual(['http://x/v1/models?limit=1000']);
+
+        let body: Record<string, unknown> = {};
+        const streamFetch = makeMockFetch([], (_url, init) => {
+            body = JSON.parse(String(init?.body));
+        });
+        const streaming = makeAnthropicProvider({ baseUrl: 'http://x', model: 'claude-y', fetch: streamFetch });
+        await collectEvents(streaming.streamChat({ messages: [{ role: 'user', content: 'Hi' }], model: 'claude-x' }));
+        expect(body.model).toBe('claude-x');
+    });
+});
+
 describe('buildSystemPrompt', () => {
     it('assembles default callout guidance, plugin fragments, native overrides, and user prompt', () => {
         const fakeWorkspace = { mode: 'browser' } as WorkspaceAdapter;
@@ -1357,6 +1388,14 @@ function makeMockFetch(
     return fn as typeof globalThis.fetch;
 }
 
+function makeJsonFetch(body: unknown, onCall?: (url: string) => void): typeof globalThis.fetch {
+    const fn = vi.fn(async (input: RequestInfo | URL) => {
+        onCall?.(String(input));
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    return fn as typeof globalThis.fetch;
+}
+
 function makeDelayedMockFetch(
     frames: readonly string[],
     delayMs: number,
@@ -1470,6 +1509,38 @@ describe('conversation isolation', () => {
         expect(ctrl.turns.at(-1)?.content).toBe('waiting');
         ctrl.stop();
         await a;
+    });
+});
+
+describe('model selection', () => {
+    it('sends the chosen model, records it, and restores it with its thread', async () => {
+        const { provider, calls } = makeScriptedProvider(() => reply('OK'));
+        provider.listModels = async () => [
+            { id: 'small', isDefault: true, efforts: ['low', 'high'], capabilities: { maxContext: 1000 } },
+            { id: 'big', name: 'Big', efforts: ['low'], capabilities: { maxContext: 9000 } },
+        ];
+        const ctrl = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
+        await ctrl.init();
+        expect(ctrl.model).toBe('small');
+        expect(ctrl.capabilities.maxContext).toBe(1000);
+
+        ctrl.setEffort('high');
+        await ctrl.send('one');
+        const first = ctrl.activeThreadId!;
+        ctrl.setModel('big');
+        expect(ctrl.effort).toBeUndefined();
+        expect(ctrl.contextUsage.maxTokens).toBe(9000);
+        await ctrl.send('two');
+
+        expect(calls.map(call => [call.model, call.effort])).toEqual([['small', 'high'], ['big', undefined]]);
+        expect(ctrl.turns.map(turn => turn.model)).toEqual(['small', 'small', 'big', 'big']);
+
+        await ctrl.newThread();
+        ctrl.setModel('small');
+        ctrl.setEffort('low');
+        await ctrl.send('three');
+        await ctrl.selectThread(first);
+        expect([ctrl.model, ctrl.effort]).toEqual(['big', undefined]);
     });
 });
 

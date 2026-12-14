@@ -30,6 +30,7 @@ export function makeApiHarness(provider: InferenceProvider, options: ApiHarnessO
     return {
         id: provider.id,
         getCapabilities: () => provider.getCapabilities?.() ?? {},
+        listModels: provider.listModels?.bind(provider),
         openSession: session => makeApiSession(provider, session, maxToolRounds),
         async generateText(request) {
             let text = '';
@@ -87,6 +88,7 @@ function makeApiSession(
                     const stream = provider.streamChat({
                         messages: [...messages],
                         tools: toolSpecs.length > 0 ? toolSpecs : undefined,
+                        model: request.model,
                         effort: request.effort,
                         temperature: request.temperature,
                         maxTokens: request.maxTokens,

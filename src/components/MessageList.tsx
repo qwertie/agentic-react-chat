@@ -192,14 +192,24 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
             ) : (
                 turns.map((turn, idx) => {
                     if (turn.role === 'user') {
+                        const previousModel = findPreviousUserTurn(turns, idx)?.model;
                         return (
-                            <UserTurnView
-                                key={turn.id}
-                                turn={turn}
-                                busy={controller.busy}
-                                rewindIcon={config.icons.rewind}
-                                onRewind={turnId => void controller.rewindTo(turnId)}
-                            />
+                            <React.Fragment key={turn.id}>
+                                {previousModel && turn.model && previousModel !== turn.model && (
+                                    <div className="arc-handoff" role="separator">
+                                        {t('Model handoff: {from} → {to}', {
+                                            from: getModelName(previousModel),
+                                            to: getModelName(turn.model),
+                                        })}
+                                    </div>
+                                )}
+                                <UserTurnView
+                                    turn={turn}
+                                    busy={controller.busy}
+                                    rewindIcon={config.icons.rewind}
+                                    onRewind={turnId => void controller.rewindTo(turnId)}
+                                />
+                            </React.Fragment>
                         );
                     }
                     const isLast = idx === turns.length - 1;
@@ -228,6 +238,10 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
             {p.footer}
         </div>
     );
+
+    function getModelName(id: string): string {
+        return controller.models.find(model => model.id === id)?.name ?? id;
+    }
 
     function handleScroll() {
         const el = listRef.current;
@@ -720,6 +734,10 @@ function findNotesForBlock(
         }
     }
     return out;
+}
+
+function findPreviousUserTurn(turns: readonly ChatTurn[], index: number): ChatTurn | undefined {
+    return turns.slice(0, index).findLast(turn => turn.role === 'user');
 }
 
 function formatTurnTimestamp(ms: number): string {

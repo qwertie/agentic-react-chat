@@ -28,3 +28,25 @@ entries last within each step.
 - **Stop/Interrupt keeps requested calls.** If a response is stopped after it finished
   requesting a tool call (our providers report a call only once its arguments are complete), the
   call stays in the transcript and history with a `Not run: …` result.
+
+## Step 2: model selection
+
+- `ModelInfo` = `{ id, name?, isDefault?, efforts?, capabilities? }`. Effort levels are listed per
+  model (absent = unknown, so the generic list is offered; empty = no effort picker). `EffortLevel`
+  grew `minimal`, `xhigh` and `max`. No generic option descriptors (fast mode, 1M context, service
+  tier) yet; they can be added to `ModelInfo` later without breaking anything.
+- Providers take `models: [...] | 'fetch'`. Fetching `/models` is **opt-in**, so nothing makes
+  surprise network calls; by default the list is just `model`. A failed fetch leaves the list
+  empty (picker hidden, provider default used).
+- The controller lists models once in `init()`. `controller.model` is the choice or else the
+  default; it is captured at send time like effort, stored on every turn (`ChatTurn.model`) and
+  on the thread (`ThreadMeta.model`/`effort`), and restored when the thread is selected (only if
+  the model is still offered). New conversations keep the current choice.
+- `setModel` clears the effort if the new model doesn't accept it (T3 does the same).
+- The handoff divider compares each user turn's model with the previous user turn's, so it
+  appears exactly when a message is sent with a different model. Turns without a recorded model
+  (older threads) never show one.
+- Title generation still uses the harness's default model.
+- Backward compatibility: the only consumer is Strataq (`app/src/ui/tabs/chat/ChatTab.tsx`),
+  which uses `new ChatController({ provider, plugins, ... })` and `makeOpenAIProvider`; both
+  still work. It could pass `models` to get the picker.

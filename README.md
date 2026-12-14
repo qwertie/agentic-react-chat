@@ -63,6 +63,8 @@ import { makeBrowserWorkspacePlugin } from 'agentic-react-chat/web-sandbox';
 const provider = makeOpenAIProvider({
     baseUrl: 'http://127.0.0.1:8080/v1',
     model: 'my-model',
+    // Optional: models offered in the Composer's model picker, or 'fetch' to ask the server
+    models: ['my-model', { id: 'my-big-model', name: 'Big', efforts: ['low', 'high'] }],
 });
 
 export function App() {
