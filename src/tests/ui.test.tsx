@@ -269,20 +269,20 @@ describe('AgentChat end-to-end UI', () => {
         expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for awhile$/);
     });
 
-    it('replaces Auto-title with a Settings button that shows settings in place of the conversation', async () => {
+    it('replaces Generate titles with a Settings button that shows settings in place of the conversation', async () => {
         const controller = new ChatController({
             provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false,
         });
         await controller.send('One');
         const { container } = render(<AgentChat controller={controller}
             renderSettings={items => <>{items}<span>Custom setting</span></>} />);
-        expect(screen.queryByText('Auto-title')).toBeNull();
+        expect(screen.queryByText('Generate titles')).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
         expect(screen.getByRole('region', { name: 'Settings' })).toHaveTextContent('Custom setting');
         expect(container.querySelector('.arc-message-list')).toBeNull();
         expect(container.querySelector('.arc-active')).toBeNull();
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Auto-title' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Generate titles' }));
         expect(controller.autoTitleEnabled).toBe(true);
         const followupBehavior = screen.getByRole('combobox', { name: 'Followup behavior' });
         expect([...followupBehavior.querySelectorAll('option')].map(option => option.textContent)).toEqual([

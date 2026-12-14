@@ -570,6 +570,7 @@ describe('ChatController', () => {
         const ctrl = new ChatController({
             provider,
             store: makeMemoryStore(),
+            autoTitle: false,
             plugins: [mathPlugin],
             systemPrompt: { native: 'System base' },
         });
@@ -612,6 +613,7 @@ describe('ChatController', () => {
         const singleCtrl = new ChatController({
             provider: makeSimpleProvider({ maxConcurrency: 1 }, () => 'Reply'),
             store: makeMemoryStore(),
+            autoTitle: 'auto',
         });
         expect(singleCtrl.autoTitleEnabled).toBe(false);
 
@@ -722,6 +724,7 @@ describe('ChatController', () => {
         const ctrl = new ChatController({
             provider,
             store: makeMemoryStore(),
+            autoTitle: false,
             plugins: [plugin],
             initialWorkingFolder: '/repo/a',
         });
@@ -888,6 +891,7 @@ describe('ChatController', () => {
         const ctrl = new ChatController({
             provider,
             store: makeMemoryStore(),
+            autoTitle: false,
             plugins: [plugin],
         });
 
@@ -975,6 +979,7 @@ describe('ChatController', () => {
         const ctrl = new ChatController({
             provider,
             store: makeMemoryStore(),
+            autoTitle: false,
             plugins: [plugin],
         });
 
