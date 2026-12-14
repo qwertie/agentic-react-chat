@@ -612,6 +612,14 @@ describe('ChatController', () => {
         expect(ctrl.contextUsage).toEqual({ usedTokens: 107, maxTokens: 8192 });
     });
 
+    it('generates titles by default, even when the provider is not concurrent', () => {
+        const ctrl = new ChatController({
+            provider: makeSimpleProvider({ maxConcurrency: 1 }, () => 'Reply'),
+            store: makeMemoryStore(),
+        });
+        expect(ctrl.autoTitleEnabled).toBe(true);
+    });
+
     it('obeys maxConcurrency for auto-title and never overwrites a manual rename', async () => {
         const singleCtrl = new ChatController({
             provider: makeSimpleProvider({ maxConcurrency: 1 }, () => 'Reply'),

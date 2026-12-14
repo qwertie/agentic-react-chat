@@ -51,7 +51,7 @@ export interface ChatControllerOptions {
     store?: ThreadStore;
     plugins?: readonly ToolPlugin[];
     systemPrompt?: SystemPromptConfig;
-    /** `'auto'` (the default) enables auto-title only when
+    /** Initial value of `autoTitleEnabled` (default `true`); `'auto'` enables it only when
      *  `harness.getCapabilities().maxConcurrency > 1`. */
     autoTitle?: 'auto' | boolean;
     /** Initial value of `groupByFolder`. */
@@ -1735,7 +1735,7 @@ function resolveHarness(options: ChatControllerOptions): AgentHarness {
 }
 
 function resolveInitialAutoTitle(
-    mode: 'auto' | boolean | undefined,
+    mode: 'auto' | boolean = true,
     harness: AgentHarness,
 ): boolean {
     if (typeof mode === 'boolean') {
