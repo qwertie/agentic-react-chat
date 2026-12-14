@@ -36,7 +36,6 @@ import type {
 import { buildSystemPrompt } from './system-prompt.js';
 
 const DEFAULT_WINDOW_SIZE = 20;
-const MAX_RECENT_FOLDERS = 20;
 const NEW_CONVERSATION_KEY = '__new__';
 const DEFAULT_DRAFT_STORAGE_KEY = 'arc.drafts';
 const DEFAULT_FOLLOWUP_DELAY_MS = 10_000;
@@ -66,7 +65,6 @@ export interface ChatControllerOptions {
     /** Passed to `makeApiHarness` along with `provider`. */
     maxToolRounds?: number;
     initialWorkingFolder?: string;
-    recentFolders?: readonly string[];
     temperature?: number;
     maxTokens?: number;
     /** `localStorage` key for persisting unsent drafts across tab/page reloads (`false` disables). */
@@ -181,9 +179,7 @@ export class ChatController extends WatchableBase {
     private _model: string | undefined;
     private _effort: EffortLevel | undefined;
     private readonly initialFolder: string | undefined;
-    private readonly suggestedFolders: readonly string[];
     private _workingFolder: string | undefined;
-    private _recentFolders: string[] = [];
     private _composerDraft = '';
     private _composerPictures: ImageAttachment[] = [];
     private _annotations: ThreadAnnotations = makeEmptyAnnotations();
@@ -220,9 +216,7 @@ export class ChatController extends WatchableBase {
         this.isFollowupPoint = options.isFollowupPoint ?? isDefaultFollowupPoint;
         this._followupMode = options.followupMode ?? 'queue';
         this.initialFolder = options.initialWorkingFolder;
-        this.suggestedFolders = options.recentFolders ?? [];
         this._workingFolder = this.initialFolder;
-        this._recentFolders = buildRecentFolders(options.initialWorkingFolder, options.recentFolders);
         this._autoTitleEnabled = resolveInitialAutoTitle(options.autoTitle, this._harnesses[0]);
         this._groupByFolder = options.groupByFolder ?? false;
         this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
@@ -303,10 +297,6 @@ export class ChatController extends WatchableBase {
 
     get workingFolder(): string | undefined {
         return this._workingFolder;
-    }
-
-    get recentFolders(): readonly string[] {
-        return this._recentFolders;
     }
 
     get composerDraft(): string {
@@ -841,7 +831,7 @@ export class ChatController extends WatchableBase {
     /** Lists distinct folders from the current and historical turns of all surviving threads. */
     async listWorkingFolders(): Promise<string[]> {
         const threads = await this.store.listThreads({ includeArchived: true });
-        const folders = new Set([this._workingFolder, this.initialFolder, ...this.suggestedFolders]);
+        const folders = new Set([this._workingFolder, this.initialFolder]);
         for (const thread of threads) {
             folders.add(thread.workingFolder);
             for (const folder of thread.usedFolders ?? []) {
@@ -856,12 +846,9 @@ export class ChatController extends WatchableBase {
         return [...folders].filter((folder): folder is string => Boolean(folder));
     }
 
-    /** Sets the working folder for future prompts and records it in `recentFolders`. */
+    /** Sets the working folder for future prompts. */
     setWorkingFolder(folder: string | undefined): void {
         this._workingFolder = folder;
-        if (folder) {
-            this._recentFolders = buildRecentFolders(folder, this._recentFolders);
-        }
         if (this._activeThreadId) {
             const activeId = this._activeThreadId;
             void this.store.getThreadMeta(activeId).then(meta => {
@@ -1936,24 +1923,6 @@ function findFirstWorkspace(plugins: readonly ToolPlugin[]): WorkspaceAdapter | 
         }
     }
     return undefined;
-}
-
-function buildRecentFolders(
-    initial: string | undefined,
-    existing: readonly string[] | undefined,
-): string[] {
-    const result: string[] = [];
-    if (initial && initial.trim().length > 0) {
-        result.push(initial);
-    }
-    if (existing) {
-        for (const folder of existing) {
-            if (folder && !result.includes(folder)) {
-                result.push(folder);
-            }
-        }
-    }
-    return result.slice(0, MAX_RECENT_FOLDERS);
 }
 
 function deriveContextUsage(turns: readonly ChatTurn[], maxContext: number | undefined): ContextUsage {

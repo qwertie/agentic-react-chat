@@ -786,7 +786,7 @@ describe('ChatController', () => {
         expect(seenEffort).toBe('high');
         expect(ctrl.turns[0].effort).toBe('high');
         expect(ctrl.turns[0].workingFolder).toBe('/repo/a');
-        expect(ctrl.recentFolders).toEqual(['/repo/b', '/repo/a']);
+        expect(ctrl.workingFolder).toBe('/repo/b');
     });
 
     it('rewinds a conversation, restores draft and pictures, and copies margin notes to composer', async () => {
