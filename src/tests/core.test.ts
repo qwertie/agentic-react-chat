@@ -1576,6 +1576,35 @@ describe('follow-ups sent while the agent works', () => {
         ]);
     });
 
+    it('tells the agent which requested tools a Stop kept from running', async () => {
+        const { provider, calls } = makeScriptedProvider(async function* ({ signal }, call) {
+            if (call === 1) {
+                yield { kind: 'content', text: 'Checking' };
+                yield { kind: 'tool_call', id: 'c1', name: 'probe', arguments: {} };
+                await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
+                throw new Error('aborted');
+            }
+            yield* reply('OK');
+        });
+        const ctrl = new ChatController({
+            provider, store: makeMemoryStore(), autoTitle: false,
+            plugins: [makeToolPlugin('probe', async () => ({ ok: true, text: 'probed' }))],
+        });
+        const run = ctrl.send('go');
+        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.toolCalls).toHaveLength(1));
+        ctrl.stop();
+        await run;
+        const notRun = 'Not run: the user stopped the agent.';
+        expect(ctrl.turns[1].toolCalls).toMatchObject([{ id: 'c1', running: false, result: { text: notRun } }]);
+
+        await ctrl.send('next');
+        expect(calls[1].messages.slice(-3)).toMatchObject([
+            { role: 'assistant', content: 'Checking', toolCalls: [{ id: 'c1' }] },
+            { role: 'tool', toolCallId: 'c1', content: notRun },
+            { role: 'user', content: 'next' },
+        ]);
+    });
+
     it('interrupts running tool calls when the follow-up behavior is "now"', async () => {
         const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
             if (call === 1) {
@@ -1602,7 +1631,7 @@ describe('follow-ups sent while the agent works', () => {
         expect(calls[1].messages.slice(-4)).toMatchObject([
             { role: 'assistant', toolCalls: [{ id: 'c1' }, { id: 'c2' }] },
             { role: 'tool', toolCallId: 'c1', content: 'aborted' },
-            { role: 'tool', toolCallId: 'c2', content: 'Cancelled by user.' },
+            { role: 'tool', toolCallId: 'c2', content: 'Not run: the user interrupted to send a new message.' },
             { role: 'user', content: 'do this instead' },
         ]);
         expect(summarizeTurns(ctrl.turns)).toEqual(['go', 'A:', 'do this instead', 'A:Redirected']);

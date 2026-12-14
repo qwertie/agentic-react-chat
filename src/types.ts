@@ -294,9 +294,6 @@ export interface AgentSessionOptions {
 export interface AgentSession {
     /** Runs one agent turn, from the user's message until the agent stops. */
     run(request: AgentRunRequest): AsyncIterable<AgentEvent>;
-    /** Delivers a message to the run in progress, which then responds to it; false if the run
-     *  can't, so the caller must deliver it later. */
-    steer?(text: string): boolean;
     close?(): void | Promise<void>;
 }
 

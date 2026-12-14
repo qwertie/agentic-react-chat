@@ -37,8 +37,9 @@ const NEW_CONVERSATION_KEY = '__new__';
 const DEFAULT_DRAFT_STORAGE_KEY = 'arc.drafts';
 const DEFAULT_FOLLOWUP_DELAY_MS = 10_000;
 const NO_FOLLOWUPS: readonly FollowupEntry[] = [];
-/** Abort reason that ends a response early to deliver Send soon / Interrupt follow-ups. */
-const FOLLOWUP_INTERRUPT = new Error('Interrupted to deliver a follow-up message');
+/** Abort reasons, which harnesses pass on to the agent (e.g. for tools that didn't run). */
+const FOLLOWUP_INTERRUPT = new Error('the user interrupted to send a new message');
+const USER_STOP = new Error('the user stopped the agent');
 const AUTO_TITLE_SYSTEM_PROMPT =
     'Generate a concise 3-6 word title for this conversation. Output only the title without quotes.';
 
@@ -179,7 +180,6 @@ export class ChatController extends WatchableBase {
     private selectSeq = 0;
     private readonly sessions = new Map<string, AgentSession>();
     private readonly pendingQuestions = new Map<string, PendingQuestionEntry>();
-    private readonly queuedAsyncAnswers = new Map<string, string[]>();
     private readonly followupQueues = new Map<string, readonly FollowupEntry[]>();
     private readonly drafts = new Map<string, { text: string; pictures: ImageAttachment[] }>();
     private preferNewOnInit = false;
@@ -536,7 +536,7 @@ export class ChatController extends WatchableBase {
 
     /** Aborts generation in the selected conversation, leaving queued follow-ups unsent. */
     stop(): void {
-        this.runs.get(this.currentDraftKey())?.abort();
+        this.runs.get(this.currentDraftKey())?.abort(USER_STOP);
     }
 
     /** Sets how `send` delivers messages while the agent works. */
@@ -716,7 +716,6 @@ export class ChatController extends WatchableBase {
         void this.sessions.get(id)?.close?.();
         this.sessions.delete(id);
         this.panels.delete(id);
-        this.queuedAsyncAnswers.delete(id);
         this.followupQueues.delete(id);
         this.drafts.delete(id);
         this.persistDrafts();
@@ -1135,7 +1134,7 @@ export class ChatController extends WatchableBase {
     /** Cancels pending operations and disposes all registered plugins. */
     async dispose(): Promise<void> {
         for (const run of this.runs.values()) {
-            run.abort();
+            run.abort(USER_STOP);
         }
         for (const [id, entry] of [...this.pendingQuestions.entries()]) {
             this.clearQuestionEntry(id, entry);
@@ -1180,11 +1179,6 @@ export class ChatController extends WatchableBase {
             this.runs.delete(threadId);
             this.liveTurns.delete(threadId);
             this.notify();
-        }
-        const queued = this.queuedAsyncAnswers.get(threadId);
-        this.queuedAsyncAnswers.delete(threadId);
-        if (!run.signal.aborted && queued?.length) {
-            await this.sendOnThread(threadId, [{ text: queued.join('\n\n') }], captured);
         }
     }
 
@@ -1485,21 +1479,19 @@ export class ChatController extends WatchableBase {
         await this.deliverAsyncQuestionOutcome(entry.threadId, delivery);
     }
 
+    /** Sends the outcome of a non-blocking question as a user message, as Send soon does when
+     *  the agent is busy. */
     private async deliverAsyncQuestionOutcome(threadId: string, deliveryText: string): Promise<void> {
         const meta = await this.store.getThreadMeta(threadId);
         if (!meta) {
             return;
         }
+        const captured = { ...this.captureRunSettings(), workingFolder: meta.workingFolder };
         if (this.isThreadBusy(threadId)) {
-            if (!this.sessions.get(threadId)?.steer?.(deliveryText)) {
-                const queue = this.queuedAsyncAnswers.get(threadId) ?? [];
-                queue.push(deliveryText);
-                this.queuedAsyncAnswers.set(threadId, queue);
-            }
+            const followup: FollowupEntry = { id: makeId('followup'), text: deliveryText, soon: true, captured };
+            this.setFollowups(threadId, [...this.getFollowups(threadId), followup]);
             return;
         }
-
-        const captured = { ...this.captureRunSettings(), workingFolder: meta.workingFolder };
         await this.sendOnThread(threadId, [{ text: deliveryText }], captured);
     }
 

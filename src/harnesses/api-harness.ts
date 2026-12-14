@@ -60,23 +60,14 @@ function makeApiSession(
     const toolMap = new Map(options.tools.map(tool => [tool.name, tool]));
     /** The exact messages each assistant turn sent and received, replayed to keep the prefix. */
     let turnWireMessages = new Map<string, ProviderMessage[]>();
-    /** Messages for the run in progress; undefined while idle. */
-    let steering: string[] | undefined;
 
-    return {
-        run,
-        steer(text) {
-            steering?.push(text);
-            return steering !== undefined;
-        },
-    };
+    return { run };
 
     async function* run(request: AgentRunRequest): AsyncGenerator<AgentEvent> {
         const { context } = request;
         const { signal } = context;
         const messages = buildMessages(request.history);
         const recorded: ProviderMessage[] = [];
-        const pending: string[] = steering = [];
         let reachedToolRoundLimit = false;
 
         try {
@@ -87,16 +78,11 @@ function makeApiSession(
                         break;
                     }
                 }
-                deliverSteering();
-                if (round === maxToolRounds - 1) {
-                    steering = undefined;
-                }
 
                 let content = '';
                 let reasoning = '';
                 const toolCalls: WireToolCall[] = [];
                 let finish = 'stop';
-                let failure: { error: unknown } | undefined;
                 try {
                     const stream = provider.streamChat({
                         messages: [...messages],
@@ -127,42 +113,31 @@ function makeApiSession(
                         }
                     }
                 } catch (error) {
-                    // Providers may throw on abort; the partial response is recorded below either way
+                    // Providers may throw on abort, which stops the run like a cancelled response.
                     if (!signal.aborted) {
-                        failure = { error };
+                        // Retry redoes this failed response, so drop the calls it never ran.
+                        if (content || reasoning) {
+                            push(makeAssistantWireMessage(content, reasoning, []));
+                        }
+                        for (const call of toolCalls) {
+                            yield { kind: 'tool_discard', id: call.id };
+                        }
+                        throw error;
                     }
                 }
 
-                if (failure || signal.aborted || finish === 'cancel') {
-                    // Omit unexecuted tool calls so wire history never has dangling tool_call IDs.
-                    if (content || reasoning) {
-                        push(makeAssistantWireMessage(content, reasoning, []));
-                    }
-                    for (const call of toolCalls) {
-                        yield { kind: 'tool_discard', id: call.id };
-                    }
-                    if (failure) {
-                        throw failure.error;
-                    }
-                    break;
+                const cancelled = finish === 'cancel';
+                if (content || reasoning || toolCalls.length > 0) {
+                    push(makeAssistantWireMessage(content, reasoning, toolCalls));
                 }
-
-                push(makeAssistantWireMessage(content, reasoning, toolCalls));
-                if (toolCalls.length === 0) {
-                    if (pending.length > 0 && round + 1 < maxToolRounds) {
-                        continue;
-                    }
-                    break;
-                }
-
                 for (const call of toolCalls) {
-                    const result: ToolCallResult = signal.aborted
-                        ? { ok: false, text: 'Cancelled by user.' }
+                    const result = cancelled || signal.aborted
+                        ? { ok: false, text: `Not run: ${describeStop(signal)}.` }
                         : await executeToolCall(toolMap.get(call.name), call, context);
                     yield { kind: 'tool_end', id: call.id, result };
                     push({ role: 'tool', toolCallId: call.id, content: result.text, pictures: result.pictures });
                 }
-                if (signal.aborted) {
+                if (cancelled || signal.aborted || toolCalls.length === 0) {
                     break;
                 }
                 reachedToolRoundLimit = round === maxToolRounds - 1;
@@ -172,9 +147,6 @@ function makeApiSession(
                 yield { kind: 'notice', text: t('Reached maximum tool rounds ({max}).', { max: maxToolRounds }) };
             }
         } finally {
-            steering = undefined;
-            // Messages accepted before the run stopped or failed stay in history for the next run.
-            deliverSteering();
             if (recorded.length > 0) {
                 turnWireMessages.set(context.turnId, recorded);
             }
@@ -183,12 +155,6 @@ function makeApiSession(
         function push(message: ProviderMessage): void {
             messages.push(message);
             recorded.push(message);
-        }
-
-        function deliverSteering(): void {
-            if (pending.length > 0) {
-                push({ role: 'user', content: pending.splice(0).join('\n\n') });
-            }
         }
     }
 
@@ -261,6 +227,11 @@ async function executeToolCall(
             ms,
         };
     }
+}
+
+/** Explains to the agent why `signal` stopped its run, from the abort reason when it is an `Error`. */
+function describeStop(signal: AbortSignal): string {
+    return signal.reason instanceof Error ? signal.reason.message : 'the run was stopped before this tool started';
 }
 
 function makeAssistantWireMessage(content: string, reasoning: string, toolCalls: WireToolCall[]): ProviderMessage {
