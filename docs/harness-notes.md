@@ -139,3 +139,20 @@ entries last within each step.
   the main turn).
 - **Codex:** not done. Its subagents are separate Codex threads (`collabAgentToolCall`,
   `subAgentActivity`) whose notifications would need routing to the parent turn.
+
+## Fixes from the second review (Codex GPT-6.1 Sol, high)
+
+- The host routes a session's tool calls to the browser of its **current** run (they were bound
+  to the run that opened the session), refuses a second run of a conversation that is running,
+  numbers browser calls uniquely across connections, and closes a connection that sends a
+  malformed or unknown message instead of throwing.
+- The browser sends replies (tool results, answers, aborts) only over the connection that
+  carried the run, so an old "Allow" can't answer a newer permission request after a
+  reconnect; a run whose signal is already aborted doesn't start.
+- Claude Code and Codex replan from the whole history whenever they start a new process or
+  thread (the working folder changed, or Codex restarted), and a Claude Code query that failed
+  is closed and replaced. A missing `codex` executable is reported ("Codex failed to start")
+  instead of crashing the process.
+- `send` with only a `harness` override uses that harness's default model (not the chosen
+  model of another harness), and the answer to a non-blocking question runs with its own
+  thread's harness, model and effort, not those of the selected conversation.

@@ -269,6 +269,7 @@ export class ChatController extends WatchableBase {
         return this._models;
     }
 
+    /** The harnesses the user can choose from (`ChatControllerOptions.harnesses`). */
     get harnesses(): readonly AgentHarness[] {
         return this._harnesses;
     }
@@ -280,8 +281,7 @@ export class ChatController extends WatchableBase {
 
     /** The chosen model, or else the harness's default model (if it lists any). */
     get model(): string | undefined {
-        const listed = this._models.filter(model => model.harnessId === this._harnessId);
-        return this._model ?? (listed.find(model => model.isDefault) ?? listed[0])?.id;
+        return this._model ?? this.findDefaultModel(this._harnessId);
     }
 
     /** The `ModelInfo` of `model`. */
@@ -1084,10 +1084,12 @@ export class ChatController extends WatchableBase {
     }
 
     private captureRunSettings(overrides?: SendOverrides): CapturedRunSettings {
+        const harness = overrides?.harness ?? this._harnessId;
+        const isChosenHarness = harness === this._harnessId;
         return {
-            harness: overrides?.harness ?? this._harnessId,
-            model: overrides?.model ?? this.model,
-            effort: overrides?.effort ?? this._effort,
+            harness,
+            model: overrides?.model ?? (isChosenHarness ? this.model : this.findDefaultModel(harness)),
+            effort: overrides?.effort ?? (isChosenHarness ? this._effort : undefined),
             workingFolder: overrides?.workingFolder ?? this._workingFolder,
             temperature: overrides?.temperature ?? this.defaultTemperature,
             maxTokens: overrides?.maxTokens ?? this.defaultMaxTokens,
@@ -1418,6 +1420,11 @@ export class ChatController extends WatchableBase {
         return session;
     }
 
+    private findDefaultModel(harnessId: string): string | undefined {
+        const listed = this._models.filter(model => model.harnessId === harnessId);
+        return (listed.find(model => model.isDefault) ?? listed[0])?.id;
+    }
+
     private findHarness(id: string): AgentHarness {
         const harness = this._harnesses.find(item => item.id === id);
         if (!harness) {
@@ -1569,7 +1576,9 @@ export class ChatController extends WatchableBase {
         if (!meta) {
             return;
         }
-        const captured = { ...this.captureRunSettings(), workingFolder: meta.workingFolder };
+        // Answer with the thread's own settings, not those of the selected conversation
+        const threadSettings = meta.harness ? { harness: meta.harness, model: meta.model, effort: meta.effort } : {};
+        const captured = { ...this.captureRunSettings(), ...threadSettings, workingFolder: meta.workingFolder };
         if (this.isThreadBusy(threadId)) {
             const followup: FollowupEntry = { id: makeId('followup'), text: deliveryText, soon: true, captured };
             this.setFollowups(threadId, [...this.getFollowups(threadId), followup]);

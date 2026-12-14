@@ -306,6 +306,7 @@ export interface InferenceProvider {
     readonly id: string;
     /** Static or dynamic getter for model capabilities (vision, maxContext, concurrency). */
     getCapabilities?(): ProviderCapabilities;
+    /** Lists the models `InferenceRequest.model` may name. */
     listModels?(signal?: AbortSignal): Promise<readonly ModelInfo[]>;
     streamChat(request: InferenceRequest): AsyncIterable<InferenceEvent>;
 }
@@ -319,6 +320,7 @@ export interface AgentHarness {
     readonly name?: string;
     /** Static or dynamic getter for model capabilities (vision, maxContext, concurrency). */
     getCapabilities?(): ProviderCapabilities;
+    /** Lists the models `AgentRunRequest.model` may name. */
     listModels?(signal?: AbortSignal): Promise<readonly ModelInfo[]>;
     /** Starts the harness's state for one conversation; called before its first run. */
     openSession(options: AgentSessionOptions): AgentSession;

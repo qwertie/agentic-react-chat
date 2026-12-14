@@ -42,7 +42,8 @@ export interface CodexHarnessOptions {
 export interface CodexTransport {
     send(line: string): void;
     onLine(listener: (line: string) => void): void;
-    onClose(listener: () => void): void;
+    /** Calls `listener` when Codex exits, or with the error if it fails to start. */
+    onClose(listener: (error?: unknown) => void): void;
     close(): void;
 }
 
@@ -146,8 +147,9 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
             const { context } = request;
             const codex = await getClient();
             const cwd = context.workingFolder ?? options.cwd ?? process.cwd();
-            const input = planHarnessInput(seen, request.history);
-            if (input.fresh || thread?.client !== codex || thread.cwd !== cwd) {
+            // A new Codex thread has seen nothing
+            const input = planHarnessInput(thread?.client === codex && thread.cwd === cwd ? seen : [], request.history);
+            if (input.fresh || !thread) {
                 const started = await codex.request<{ thread: { id: string } }>('thread/start', {
                     cwd,
                     model: request.model,
@@ -302,9 +304,9 @@ async function connectCodex(transport: CodexTransport, onClose: () => void): Pro
             receive(JSON.parse(line));
         }
     });
-    transport.onClose(() => {
+    transport.onClose(cause => {
         onClose();
-        const error = new Error('Codex exited.');
+        const error = new Error(cause instanceof Error ? `Codex failed to start: ${cause.message}` : 'Codex exited.');
         for (const request of pending.values()) {
             request.reject(error);
         }
@@ -368,10 +370,15 @@ function spawnCodex(options: CodexHarnessOptions): CodexTransport {
         stdio: ['pipe', 'pipe', 'inherit'],
     });
     const lines = createInterface({ input: child.stdout });
+    child.stdin.on('error', () => {});
     return {
         send: line => child.stdin.write(`${line}\n`),
         onLine: listener => lines.on('line', listener),
-        onClose: listener => child.on('exit', listener),
+        onClose(listener) {
+            child.on('exit', listener);
+            // E.g. Codex isn't installed
+            child.on('error', listener);
+        },
         close: () => child.kill(),
     };
 }

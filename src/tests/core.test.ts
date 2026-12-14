@@ -1678,6 +1678,57 @@ describe('subagents', () => {
     });
 });
 
+describe('settings of runs the user didn\'t start from the picker', () => {
+    function makeTwoHarnessController(
+        plugins: ToolPlugin[] = [],
+        firstScript: Parameters<typeof makeScriptedProvider>[0] = () => reply('From first'),
+    ) {
+        const first = makeScriptedProvider(firstScript);
+        first.provider.listModels = async () => [{ id: 'first-model', isDefault: true }];
+        const second = makeScriptedProvider(() => reply('From second'));
+        second.provider.listModels = async () => [{ id: 'second-model', isDefault: true }];
+        const ctrl = new ChatController({
+            harnesses: [
+                makeApiHarness({ ...first.provider, id: 'first' }),
+                makeApiHarness({ ...second.provider, id: 'second' }),
+            ],
+            store: makeMemoryStore(), autoTitle: false, plugins,
+        });
+        return { ctrl, first, second };
+    }
+
+    it('Bug_2026_12_harnessOnlyOverride uses that harness\'s default model', async () => {
+        const { ctrl, second } = makeTwoHarnessController();
+        await ctrl.init();
+        ctrl.setEffort('high');
+        await ctrl.send('hi', undefined, { harness: 'second' });
+        expect([second.calls[0].model, second.calls[0].effort]).toEqual(['second-model', undefined]);
+    });
+
+    it('Bug_2026_12_backgroundAnswerHarness answers a question with its own thread\'s harness', async () => {
+        let questionId = '';
+        const ask = makeToolPlugin('ask', async (_args, ctx) => {
+            questionId = (await ctx.askUser({ question: 'Where?', async: true })).id;
+            return { ok: true, text: 'asked' };
+        });
+        const { ctrl, first, second } = makeTwoHarnessController([ask], async function* (_request, call) {
+            if (call === 1) {
+                yield { kind: 'tool_call', id: 'c1', name: 'ask', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+            } else {
+                yield* reply('From first');
+            }
+        });
+        await ctrl.init();
+        await ctrl.send('start');
+        await ctrl.newThread();
+        ctrl.setModel(undefined, 'second');
+        await ctrl.answerQuestion(questionId, 'Staging');
+        expect(first.calls.at(-1)?.messages.at(-1)?.content).toContain('Staging');
+        expect(second.calls).toEqual([]);
+    });
+});
+
 describe('follow-ups sent while the agent works', () => {
     it('queues them and sends the whole queue together when the agent stops', async () => {
         const gate = makeGate();

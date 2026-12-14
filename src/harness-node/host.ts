@@ -17,11 +17,22 @@ export interface HarnessHost {
 
 type CallReply = Extract<HarnessClientMessage, { callId: number }>;
 
+interface ActiveRun {
+    runId: number;
+    /** Sends a request about the run to its browser and waits for the reply (`undefined` if the
+     *  browser disconnects). */
+    callBrowser(make: (callId: number) => HarnessServerMessage): Promise<CallReply | undefined>;
+}
+
 /** Makes a host for `harnesses` (e.g. `makeClaudeCodeHarness()`, `makeCodexHarness()`). Its
  *  sessions outlive connections, so a reloaded page continues them. Accept WebSocket connections
  *  with any server (e.g. the `ws` package) and pass each to `serve`. */
 export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost {
     const sessions = new Map<string, AgentSession>();
+    /** Each session's run in progress. */
+    const activeRuns = new Map<string, ActiveRun>();
+    // Unique across connections, so a reply from an earlier connection can't answer a newer call
+    let nextCallId = 1;
     return {
         serve,
         async close() {
@@ -33,10 +44,13 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
     function serve(socket: HarnessSocket): void {
         const runs = new Map<number, AbortController>();
         const calls = new Map<number, (reply: CallReply | undefined) => void>();
-        let nextCallId = 1;
 
         socket.addEventListener('message', event => {
-            void receive(parseSocketMessage<HarnessClientMessage>(event.data));
+            try {
+                receive(parseSocketMessage<HarnessClientMessage>(event.data)).catch(() => socket.close());
+            } catch {
+                socket.close();
+            }
         });
         socket.addEventListener('close', () => {
             for (const run of runs.values()) {
@@ -70,36 +84,28 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
             } else if (message.type === 'toolResult' || message.type === 'answer') {
                 calls.get(message.callId)?.(message);
                 calls.delete(message.callId);
-            } else {
+            } else if (message.type === 'closeSession') {
                 const key = makeSessionKey(message.harnessId, message.threadId);
                 await sessions.get(key)?.close?.();
                 sessions.delete(key);
+            } else {
+                throw new Error('Unknown message');
             }
         }
 
         async function run(message: Extract<HarnessClientMessage, { type: 'run' }>): Promise<void> {
             const { runId, threadId, request } = message;
+            const key = makeSessionKey(message.harnessId, threadId);
+            if (activeRuns.has(key)) {
+                send({ type: 'end', runId, error: 'This conversation is already running on the harness host.' });
+                return;
+            }
             const abort = new AbortController();
+            const activeRun: ActiveRun = { runId, callBrowser };
             runs.set(runId, abort);
+            activeRuns.set(key, activeRun);
             try {
-                const key = makeSessionKey(message.harnessId, threadId);
-                let session = sessions.get(key);
-                if (!session) {
-                    session = findHarness(message.harnessId).openSession({
-                        threadId,
-                        systemPrompt: message.systemPrompt,
-                        tools: message.tools.map(spec => ({
-                            ...spec,
-                            execute: async args => {
-                                const reply = await callBrowser(callId => ({
-                                    type: 'toolCall', runId, callId, name: spec.name, arguments: args,
-                                }));
-                                return reply?.type === 'toolResult' ? reply.result : failedCall();
-                            },
-                        })),
-                    });
-                    sessions.set(key, session);
-                }
+                const session = getSession(key, message);
                 const context: ToolExecutionContext = {
                     threadId,
                     turnId: request.turnId,
@@ -121,21 +127,47 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
                 send({ type: 'end', runId, error: describeError(error) });
             } finally {
                 runs.delete(runId);
+                if (activeRuns.get(key) === activeRun) {
+                    activeRuns.delete(key);
+                }
             }
-        }
 
-        /** Sends a request to the browser and waits for its reply (`undefined` if it disconnects). */
-        function callBrowser(make: (callId: number) => HarnessServerMessage): Promise<CallReply | undefined> {
-            const callId = nextCallId++;
-            return new Promise(resolve => {
-                calls.set(callId, resolve);
-                send(make(callId));
-            });
+            function callBrowser(make: (callId: number) => HarnessServerMessage): Promise<CallReply | undefined> {
+                const callId = nextCallId++;
+                return new Promise(resolve => {
+                    calls.set(callId, resolve);
+                    send(make(callId));
+                });
+            }
         }
 
         function send(message: HarnessServerMessage): void {
             socket.send(JSON.stringify(message));
         }
+    }
+
+    /** Gets the session `key`, opening it with proxy tools that run in the browser of the
+     *  session's current run. */
+    function getSession(key: string, message: Extract<HarnessClientMessage, { type: 'run' }>): AgentSession {
+        let session = sessions.get(key);
+        if (!session) {
+            session = findHarness(message.harnessId).openSession({
+                threadId: message.threadId,
+                systemPrompt: message.systemPrompt,
+                tools: message.tools.map(spec => ({
+                    ...spec,
+                    execute: async args => {
+                        const run = activeRuns.get(key);
+                        const reply = await run?.callBrowser(callId => ({
+                            type: 'toolCall', runId: run.runId, callId, name: spec.name, arguments: args,
+                        }));
+                        return reply?.type === 'toolResult' ? reply.result : failedCall();
+                    },
+                })),
+            });
+            sessions.set(key, session);
+        }
+        return session;
     }
 
     function findHarness(id: string): AgentHarness {

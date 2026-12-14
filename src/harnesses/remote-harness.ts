@@ -57,8 +57,13 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
         request_: AgentRunRequest,
     ): AsyncGenerator<AgentEvent> {
         const { context, history, model, effort, temperature, maxTokens } = request_;
+        const { signal } = context;
+        if (signal.aborted) {
+            return;
+        }
         const runId = nextId++;
         const events = makeAsyncQueue<AgentEvent>();
+        const connection = getSocket();
         runs.set(runId, message => {
             if (message.type === 'event') {
                 events.push(message.event);
@@ -71,18 +76,17 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
             } else if (message.type === 'toolCall') {
                 const tool = session.tools.find(item => item.name === message.name);
                 void executeToolCall(tool, message, context)
-                    .then(result => send({ type: 'toolResult', callId: message.callId, result }));
+                    .then(result => reply({ type: 'toolResult', callId: message.callId, result }));
             } else if (message.type === 'ask') {
                 void context.askUser(message.input)
-                    .then(record => send({ type: 'answer', callId: message.callId, record }));
+                    .then(record => reply({ type: 'answer', callId: message.callId, record }));
             }
         });
-        const { signal } = context;
-        const removeAbortListener = makeAbortListener(signal, () => void send({
+        const removeAbortListener = makeAbortListener(signal, () => reply({
             type: 'abort', runId, reason: describeStop(signal), followup: signal.reason instanceof FollowupInterrupt,
         }));
         try {
-            await send({
+            await reply({
                 type: 'run',
                 runId,
                 harnessId,
@@ -98,6 +102,14 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
         } finally {
             runs.delete(runId);
             removeAbortListener();
+        }
+
+        /** Sends `message` over the run's connection, unless it has closed: the host can't use it on
+         *  another connection, where call ids differ. */
+        async function reply(message: HarnessClientMessage): Promise<void> {
+            if (socket === connection) {
+                (await connection).send(JSON.stringify(message));
+            }
         }
     }
 

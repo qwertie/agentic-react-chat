@@ -116,9 +116,10 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             context = request.context;
             const { signal } = request.context;
             const cwd = request.context.workingFolder ?? options.cwd ?? process.cwd();
-            const input = planHarnessInput(seen, request.history);
+            // A new Claude Code process has seen nothing
+            const input = planHarnessInput(live?.cwd === cwd ? seen : [], request.history);
             const effort = toClaudeEffort(request.effort);
-            if (input.fresh || !live || live.cwd !== cwd) {
+            if (input.fresh || !live) {
                 live?.query.close();
                 live = await start(cwd, request.model, effort);
             } else {
@@ -133,10 +134,15 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             seen = [...request.history.map(turn => turn.id), request.context.turnId];
             live.input.push(makeUserMessage(input.text, input.pictures));
 
-            const query = live.query;
-            const removeAbortListener = makeAbortListener(signal, () => void query.interrupt());
+            const current = live;
+            const removeAbortListener = makeAbortListener(signal, () => void current.query.interrupt());
             try {
-                yield* readTurn(live.messages, signal, tasks);
+                yield* readTurn(current.messages, signal, tasks);
+            } catch (error) {
+                // The next run starts a new Claude Code process
+                current.query.close();
+                live = live === current ? undefined : live;
+                throw error;
             } finally {
                 removeAbortListener();
             }

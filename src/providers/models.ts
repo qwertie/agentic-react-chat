@@ -26,6 +26,7 @@ export async function fetchJson<T>(fetchFn: typeof globalThis.fetch, url: string
     return await res.json() as T;
 }
 
+/** Joins `baseUrl` and `path` with exactly one slash between them. */
 export function joinUrl(baseUrl: string, path: string): string {
     const cleanBase = baseUrl.replace(/\/+$/, '');
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
