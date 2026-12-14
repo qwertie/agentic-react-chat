@@ -1,5 +1,11 @@
 import type { AgentEvent, AgentHarness, AgentRunRequest, AgentSessionOptions, ProviderCapabilities } from '../types.js';
-import { describeStop, executeToolCall, FollowupInterrupt, makeAbortListener } from './api-harness.js';
+import {
+    describeStop,
+    executeToolCall,
+    FollowupInterrupt,
+    makeAbortListener,
+    makeChildContext,
+} from './api-harness.js';
 import { makeAsyncQueue } from './async-queue.js';
 import {
     parseSocketMessage,
@@ -64,6 +70,7 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
         const runId = nextId++;
         const events = makeAsyncQueue<AgentEvent>();
         const connection = getSocket();
+        const calls = new Map<number, AbortController>();
         runs.set(runId, message => {
             if (message.type === 'event') {
                 events.push(message.event);
@@ -73,13 +80,10 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
                 } else {
                     events.fail(new Error(message.error));
                 }
-            } else if (message.type === 'toolCall') {
-                const tool = session.tools.find(item => item.name === message.name);
-                void executeToolCall(tool, message, context)
-                    .then(result => reply({ type: 'toolResult', callId: message.callId, result }));
-            } else if (message.type === 'ask') {
-                void context.askUser(message.input)
-                    .then(record => reply({ type: 'answer', callId: message.callId, record }));
+            } else if (message.type === 'cancelCall') {
+                calls.get(message.callId)?.abort(new Error(message.reason));
+            } else {
+                void answerCall(message);
             }
         });
         const removeAbortListener = makeAbortListener(signal, () => reply({
@@ -102,6 +106,27 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
         } finally {
             runs.delete(runId);
             removeAbortListener();
+        }
+
+        /** Runs a tool or asks a question for the host, with a signal the host can abort. */
+        async function answerCall(message: Extract<RunMessage, { type: 'toolCall' | 'ask' }>): Promise<void> {
+            const call = new AbortController();
+            calls.set(message.callId, call);
+            const removeAbortListener = makeAbortListener(signal, () => call.abort(signal.reason));
+            try {
+                if (message.type === 'toolCall') {
+                    const tool = session.tools.find(item => item.name === message.name);
+                    const callContext = makeChildContext(context, call.signal, message.turnId);
+                    const result = await executeToolCall(tool, message, callContext);
+                    await reply({ type: 'toolResult', callId: message.callId, result });
+                } else {
+                    const record = await context.askUser(message.input, call.signal);
+                    await reply({ type: 'answer', callId: message.callId, record });
+                }
+            } finally {
+                removeAbortListener();
+                calls.delete(message.callId);
+            }
         }
 
         /** Sends `message` over the run's connection, unless it has closed: the host can't use it on

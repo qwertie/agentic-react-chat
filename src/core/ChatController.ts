@@ -27,6 +27,7 @@ import type {
     ThreadStore,
     ToolExecutionContext,
     SubagentRecord,
+    SubagentStatus,
     ToolPlugin,
     TurnMetrics,
     TurnPart,
@@ -171,6 +172,8 @@ export class ChatController extends WatchableBase {
     private _hasEarlierTurns = false;
     private _totalTurns = 0;
     private readonly runs = new Map<string, AbortController>();
+    /** Runs the user stopped, which may have been aborted earlier by an Interrupt. */
+    private readonly stoppedRuns = new WeakSet<AbortController>();
     private readonly annotationWrites = new Map<string, Promise<void>>();
     private readonly liveTurns = new Map<string, ChatTurn>();
     private _models: readonly HarnessModel[] = [];
@@ -588,9 +591,18 @@ export class ChatController extends WatchableBase {
         }
     }
 
-    /** Aborts generation in the selected conversation, leaving queued follow-ups unsent. */
+    /** Aborts generation in the selected conversation and its subagents, leaving queued follow-ups
+     *  unsent. */
     stop(): void {
-        this.runs.get(this.currentDraftKey())?.abort(USER_STOP);
+        const run = this.runs.get(this.currentDraftKey());
+        if (run) {
+            this.stoppedRuns.add(run);
+            run.abort(USER_STOP);
+            // A run that an Interrupt already aborted spared its subagents
+            for (const agentId of this.findRunningSubagents()) {
+                this.stopAgent(agentId);
+            }
+        }
     }
 
     /** Sets how `send` delivers messages while the agent works. */
@@ -807,8 +819,7 @@ export class ChatController extends WatchableBase {
 
     /** Number of subagents running in the selected conversation, which `stop` also stops. */
     get runningSubagents(): number {
-        const live = this._activeThreadId === undefined ? undefined : this.liveTurns.get(this._activeThreadId);
-        return live?.toolCalls?.filter(call => call.agent?.status === 'running').length ?? 0;
+        return this.findRunningSubagents().length;
     }
 
     /** Stops one running subagent (`SubagentRecord.id`) in the selected conversation. */
@@ -1391,6 +1402,7 @@ export class ChatController extends WatchableBase {
         } finally {
             assistantTurn.completedAt = Date.now();
             stopSubagents(assistantTurn);
+            finishRunningTools(assistantTurn);
             await this.store.saveTurns(threadId, [assistantTurn]);
             const updatedTurns = [...priorTurns, assistantTurn];
             await this.updateThreadMetaAfterTurns(threadId, updatedTurns, captured);
@@ -1400,7 +1412,8 @@ export class ChatController extends WatchableBase {
             this.notify();
         }
         if (abortController.signal.aborted) {
-            return abortController.signal.reason === FOLLOWUP_INTERRUPT ? 'interrupted' : 'stopped';
+            const isInterrupt = abortController.signal.reason === FOLLOWUP_INTERRUPT;
+            return isInterrupt && !this.stoppedRuns.has(abortController) ? 'interrupted' : 'stopped';
         }
         return assistantTurn.error ? 'failed' : 'done';
     }
@@ -1418,6 +1431,11 @@ export class ChatController extends WatchableBase {
             this.sessions.set(key, session);
         }
         return session;
+    }
+
+    private findRunningSubagents(): string[] {
+        const live = this._activeThreadId === undefined ? undefined : this.liveTurns.get(this._activeThreadId);
+        return (live?.toolCalls ?? []).flatMap(call => (call.agent?.status === 'running' ? [call.agent.id] : []));
     }
 
     private findDefaultModel(harnessId: string): string | undefined {
@@ -1470,7 +1488,8 @@ export class ChatController extends WatchableBase {
                 this.notify();
                 return block;
             },
-            askUser: input => this.registerQuestion(threadId, assistantTurn, input, signal),
+            askUser: (input, questionSignal) => this.registerQuestion(threadId, assistantTurn, input,
+                questionSignal ?? signal),
         };
     }
 
@@ -1814,9 +1833,7 @@ function applySubagentEvent(turn: ChatTurn, agentId: string, event: AgentEvent):
             ? { ...call, agent: { id: agentId, name, model, status: 'running', turn: agentTurn } }
             : call));
     } else if (event.kind === 'agent_end') {
-        updateSubagents(turn, agent => agent.id === agentId, agent => ({
-            ...agent, status: event.status, turn: { ...agent.turn, completedAt: Date.now() },
-        }));
+        updateSubagents(turn, agent => agent.id === agentId, agent => finishSubagent(agent, event.status));
     } else if (event.kind !== 'step_end') {
         updateSubagents(turn, agent => agent.id === agentId, agent => {
             const agentTurn = { ...agent.turn };
@@ -1828,7 +1845,20 @@ function applySubagentEvent(turn: ChatTurn, agentId: string, event: AgentEvent):
 
 /** Marks the subagents of `turn` that are still running as stopped. */
 function stopSubagents(turn: ChatTurn): void {
-    updateSubagents(turn, agent => agent.status === 'running', agent => ({ ...agent, status: 'stopped' }));
+    updateSubagents(turn, agent => agent.status === 'running', agent => finishSubagent(agent, 'stopped'));
+}
+
+function finishSubagent(agent: SubagentRecord, status: SubagentStatus): SubagentRecord {
+    const turn = { ...agent.turn, completedAt: Date.now() };
+    finishRunningTools(turn);
+    return { ...agent, status, turn };
+}
+
+/** Ends the tool calls of a finished `turn` that never reported a result. */
+function finishRunningTools(turn: ChatTurn): void {
+    turn.toolCalls = turn.toolCalls?.map(call => (call.running
+        ? { ...call, running: false, result: call.result ?? { ok: false, text: t('Ended without a result.') } }
+        : call));
 }
 
 function updateSubagents(

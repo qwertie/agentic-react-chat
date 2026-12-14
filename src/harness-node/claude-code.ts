@@ -29,6 +29,8 @@ import { askPermission, toRecord } from './harness-utils.js';
 
 const TOOL_SERVER = 'arc';
 const CLAUDE_EFFORTS: readonly ClaudeEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** Claude Code's tools that start subagents (it also reports long-running commands as tasks). */
+const AGENT_TOOLS = ['Agent', 'Task'];
 
 /** Options for `makeClaudeCodeHarness`. */
 export interface ClaudeCodeHarnessOptions {
@@ -118,34 +120,41 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             const cwd = request.context.workingFolder ?? options.cwd ?? process.cwd();
             // A new Claude Code process has seen nothing
             const input = planHarnessInput(live?.cwd === cwd ? seen : [], request.history);
-            const effort = toClaudeEffort(request.effort);
-            if (input.fresh || !live) {
+            seen = [...request.history.map(turn => turn.id), request.context.turnId];
+            try {
+                const current = await prepareQuery(input.fresh, cwd, request);
+                current.input.push(makeUserMessage(input.text, input.pictures));
+                const removeAbortListener = makeAbortListener(signal, () => void current.query.interrupt());
+                try {
+                    yield* readTurn(current.messages, signal, tasks);
+                } finally {
+                    removeAbortListener();
+                }
+            } catch (error) {
+                // The next run starts a new Claude Code process
                 live?.query.close();
-                live = await start(cwd, request.model, effort);
+                live = undefined;
+                throw error;
+            }
+        }
+
+        /** Gets a query with `request`'s model and effort, starting one if `fresh` or none runs. */
+        async function prepareQuery(fresh: boolean, cwd: string, request: AgentRunRequest): Promise<LiveQuery> {
+            const { model } = request;
+            const effort = toClaudeEffort(request.effort);
+            if (fresh || !live) {
+                live?.query.close();
+                tasks.clear();
+                live = await start(cwd, model, effort);
             } else {
-                if (request.model !== live.model) {
-                    await live.query.setModel(request.model);
+                if (model !== live.model) {
+                    await live.query.setModel(model);
                 }
                 if (effort !== live.effort) {
                     await live.query.applyFlagSettings({ effortLevel: effort ?? null });
                 }
             }
-            Object.assign(live, { model: request.model, effort });
-            seen = [...request.history.map(turn => turn.id), request.context.turnId];
-            live.input.push(makeUserMessage(input.text, input.pictures));
-
-            const current = live;
-            const removeAbortListener = makeAbortListener(signal, () => void current.query.interrupt());
-            try {
-                yield* readTurn(current.messages, signal, tasks);
-            } catch (error) {
-                // The next run starts a new Claude Code process
-                current.query.close();
-                live = live === current ? undefined : live;
-                throw error;
-            } finally {
-                removeAbortListener();
-            }
+            return Object.assign(live, { model, effort });
         }
 
         async function start(
@@ -236,8 +245,9 @@ interface LiveQuery {
 }
 
 /** Translates Claude Code's messages up to the end of the turn into `AgentEvent`s. A subagent's
- *  messages carry the id of the tool call that started it, which becomes its `agentId`; `tasks`
- *  maps running subagents to their Claude Code task ids. */
+ *  messages carry the id of the Agent tool call that started it, which becomes its `agentId`;
+ *  `tasks` maps running subagents to their Claude Code task ids. The turn lasts until background
+ *  subagents finish, since Claude Code then continues on its own. */
 async function* readTurn(
     messages: AsyncIterator<SDKMessage>,
     signal: AbortSignal,
@@ -245,6 +255,8 @@ async function* readTurn(
 ): AsyncGenerator<AgentEvent> {
     const thinkingBlocks = new Set<string>();
     const unfinishedTools = new Set<string>();
+    const agentCalls = new Set<string>();
+    const backgroundAgents = new Set<string>();
     let usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null;
         cache_creation_input_tokens?: number | null; } | undefined;
     while (true) {
@@ -275,6 +287,9 @@ async function* readTurn(
                     if (!agentId) {
                         unfinishedTools.add(block.id);
                     }
+                    if (AGENT_TOOLS.includes(block.name)) {
+                        agentCalls.add(block.id);
+                    }
                     const name = stripToolPrefix(block.name);
                     yield { kind: 'tool_start', id: block.id, name, arguments: toRecord(block.input), ...agent };
                 }
@@ -284,10 +299,11 @@ async function* readTurn(
             for (const block of message.message.content) {
                 if (block.type === 'tool_result') {
                     hadResults = true;
-                    if (!agentId) {
-                        unfinishedTools.delete(block.tool_use_id);
-                        yield* endSubagent(block.tool_use_id, 'done');
+                    // A background subagent's call returns at once, while it keeps working
+                    if (!agentId && !backgroundAgents.has(block.tool_use_id)) {
+                        yield* endSubagent(block.tool_use_id, block.is_error ? 'failed' : 'done');
                     }
+                    unfinishedTools.delete(block.tool_use_id);
                     const text = typeof block.content === 'string' ? block.content : describeContent(block.content);
                     yield { kind: 'tool_end', id: block.tool_use_id, result: { ok: !block.is_error, text }, ...agent };
                 }
@@ -295,18 +311,27 @@ async function* readTurn(
             if (!agentId && hadResults && unfinishedTools.size === 0) {
                 yield { kind: 'step_end' };
             }
-        } else if (message.type === 'system' && message.subtype === 'task_started' && message.tool_use_id) {
+        } else if (message.type === 'system' && message.subtype === 'task_started'
+            && message.tool_use_id && agentCalls.has(message.tool_use_id)) {
             const { tool_use_id: id } = message;
             tasks.set(id, message.task_id);
+            if (message.is_backgrounded) {
+                backgroundAgents.add(id);
+            }
             const name = message.subagent_type ?? message.description;
             yield { kind: 'agent_start', agentId: id, parentToolCallId: id, name };
         } else if (message.type === 'system' && message.subtype === 'task_notification' && message.tool_use_id) {
+            backgroundAgents.delete(message.tool_use_id);
             yield* endSubagent(message.tool_use_id, message.status === 'completed' ? 'done' : message.status);
         } else if (message.type === 'result') {
             if (usage) {
                 const promptTokens = usage.input_tokens + (usage.cache_read_input_tokens ?? 0)
                     + (usage.cache_creation_input_tokens ?? 0);
                 yield { kind: 'metrics', metrics: { promptTokens, outputTokens: usage.output_tokens } };
+            }
+            if (backgroundAgents.size > 0 && !signal.aborted && message.subtype === 'success') {
+                yield { kind: 'step_end' };
+                continue;
             }
             for (const id of tasks.keys()) {
                 yield* endSubagent(id, 'stopped');

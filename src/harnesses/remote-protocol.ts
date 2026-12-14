@@ -55,8 +55,18 @@ export type HarnessServerMessage =
     | { type: 'failed'; requestId: number; error: string }
     | { type: 'event'; runId: number; event: AgentEvent }
     | { type: 'end'; runId: number; error?: string }
-    | { type: 'toolCall'; runId: number; callId: number; name: string; arguments: Record<string, unknown> }
-    | { type: 'ask'; runId: number; callId: number; input: AskUserInput };
+    /** `turnId` is a subagent's id when the call is a subagent's. */
+    | {
+        type: 'toolCall';
+        runId: number;
+        callId: number;
+        turnId: string;
+        name: string;
+        arguments: Record<string, unknown>;
+    }
+    | { type: 'ask'; runId: number; callId: number; input: AskUserInput }
+    /** Stops a `toolCall` or `ask`, e.g. because the subagent that made it was stopped. */
+    | { type: 'cancelCall'; runId: number; callId: number; reason: string };
 
 /** Parses a socket message's JSON. */
 export function parseSocketMessage<T>(data: unknown): T {

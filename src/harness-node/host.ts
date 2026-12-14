@@ -1,4 +1,4 @@
-import { FollowupInterrupt } from '../harnesses/api-harness.js';
+import { describeStop, FollowupInterrupt, makeAbortListener } from '../harnesses/api-harness.js';
 import {
     parseSocketMessage,
     type HarnessClientMessage,
@@ -20,8 +20,8 @@ type CallReply = Extract<HarnessClientMessage, { callId: number }>;
 interface ActiveRun {
     runId: number;
     /** Sends a request about the run to its browser and waits for the reply (`undefined` if the
-     *  browser disconnects). */
-    callBrowser(make: (callId: number) => HarnessServerMessage): Promise<CallReply | undefined>;
+     *  browser disconnects). Aborting `signal` tells the browser to stop it. */
+    callBrowser(make: (callId: number) => HarnessServerMessage, signal: AbortSignal): Promise<CallReply | undefined>;
 }
 
 /** Makes a host for `harnesses` (e.g. `makeClaudeCodeHarness()`, `makeCodexHarness()`). Its
@@ -111,8 +111,9 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
                     turnId: request.turnId,
                     workingFolder: request.workingFolder,
                     signal: abort.signal,
-                    askUser: async input => {
-                        const reply = await callBrowser(callId => ({ type: 'ask', runId, callId, input }));
+                    askUser: async (input, questionSignal) => {
+                        const reply = await callBrowser(callId => ({ type: 'ask', runId, callId, input }),
+                            questionSignal ?? abort.signal);
                         return reply?.type === 'answer' ? reply.record : cancelledQuestion(input);
                     },
                     openPanelTab: unavailable,
@@ -132,12 +133,22 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
                 }
             }
 
-            function callBrowser(make: (callId: number) => HarnessServerMessage): Promise<CallReply | undefined> {
+            async function callBrowser(
+                make: (callId: number) => HarnessServerMessage,
+                signal: AbortSignal,
+            ): Promise<CallReply | undefined> {
                 const callId = nextCallId++;
-                return new Promise(resolve => {
-                    calls.set(callId, resolve);
-                    send(make(callId));
+                const removeAbortListener = makeAbortListener(signal, () => {
+                    send({ type: 'cancelCall', runId, callId, reason: describeStop(signal) });
                 });
+                try {
+                    return await new Promise(resolve => {
+                        calls.set(callId, resolve);
+                        send(make(callId));
+                    });
+                } finally {
+                    removeAbortListener();
+                }
             }
         }
 
@@ -156,11 +167,12 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
                 systemPrompt: message.systemPrompt,
                 tools: message.tools.map(spec => ({
                     ...spec,
-                    execute: async args => {
+                    execute: async (args, context) => {
                         const run = activeRuns.get(key);
                         const reply = await run?.callBrowser(callId => ({
-                            type: 'toolCall', runId: run.runId, callId, name: spec.name, arguments: args,
-                        }));
+                            type: 'toolCall', runId: run.runId, callId, turnId: context.turnId, name: spec.name,
+                            arguments: args,
+                        }), context.signal);
                         return reply?.type === 'toolResult' ? reply.result : failedCall();
                     },
                 })),

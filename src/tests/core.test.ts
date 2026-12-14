@@ -1658,6 +1658,74 @@ describe('subagents', () => {
         });
     });
 
+    it('Bug_2026_12_stopAfterInterrupt stops a subagent an Interrupt spared, and drops the follow-up', async () => {
+        const { provider } = makeSpawningProvider(async function* ({ signal }) {
+            await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
+            throw new Error('aborted');
+        });
+        const ctrl = makeController(provider, 'now');
+        const run = ctrl.send('go');
+        await vi.waitFor(() => expect(ctrl.runningSubagents).toBe(1));
+        await ctrl.send('steer');
+        ctrl.stop();
+        await run;
+        expect(ctrl.turns[1].toolCalls?.[0].agent?.status).toBe('stopped');
+        expect(ctrl.followups.map(followup => followup.text)).toEqual(['steer']);
+        expect(ctrl.turns).toHaveLength(2);
+    });
+
+    it('Bug_2026_12_childQuestionSignal cancels a stopped subagent\'s question but not on Interrupt', async () => {
+        const records: QuestionRecord[] = [];
+        const ask = makeToolPlugin('ask', async (_args, ctx) => {
+            records.push(await ctx.askUser({ question: 'Which?' }));
+            return { ok: true, text: records.at(-1)!.status };
+        });
+        const { provider } = makeSpawningProvider(async function* (_request) {
+            if (!_request.messages.some(message => message.role === 'tool')) {
+                yield { kind: 'tool_call', id: 'q1', name: 'ask', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+            } else {
+                yield* reply('Child done');
+            }
+        });
+        const ctrl = new ChatController({
+            harnesses: [makeApiHarness(provider, { subagents: true })],
+            store: makeMemoryStore(), autoTitle: false, followupMode: 'now', plugins: [ask],
+        });
+        const run = ctrl.send('go');
+        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.questions).toHaveLength(1));
+        await ctrl.send('steer');
+        expect(ctrl.turns[1].questions?.[0].status).toBe('pending');
+        ctrl.stopAgent('s1');
+        await run;
+        expect(records.map(record => record.status)).toEqual(['cancelled']);
+    });
+
+    it('Bug_2026_12_unfinishedChildTools ends the tool cards of a subagent that stopped', async () => {
+        const harness: AgentHarness = {
+            id: 'fake',
+            openSession: () => ({
+                async *run() {
+                    yield { kind: 'tool_start', id: 't1', name: 'spawn_agent', arguments: {} };
+                    yield { kind: 'agent_start', agentId: 't1', parentToolCallId: 't1' };
+                    yield { kind: 'tool_start', id: 'c1', name: 'grep', arguments: {}, agentId: 't1' };
+                    yield { kind: 'agent_end', status: 'stopped', agentId: 't1' };
+                    yield { kind: 'tool_end', id: 't1', result: { ok: false, text: 'stopped' } };
+                },
+            }),
+        };
+        const store = makeMemoryStore();
+        const ctrl = new ChatController({ harnesses: [harness], store, autoTitle: false });
+        await ctrl.send('go');
+        expect(ctrl.turns[1].toolCalls?.[0].agent?.turn.toolCalls).toMatchObject([
+            { id: 'c1', running: false, result: { ok: false, text: 'Ended without a result.' } },
+        ]);
+
+        const reloaded = new ChatController({ harnesses: [harness], store, autoTitle: false });
+        await reloaded.init();
+        expect(reloaded.turns[1].toolCalls?.[0].agent).toMatchObject({ id: 't1', status: 'stopped' });
+    });
+
     it('stops one subagent and lets the main agent continue', async () => {
         const { provider } = makeSpawningProvider(async function* ({ signal }) {
             yield { kind: 'content', text: 'Half' };

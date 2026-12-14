@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
@@ -65,6 +65,7 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
     const efforts = controller.modelInfo?.efforts ?? DEFAULT_EFFORTS;
     const runningSubagents = controller.runningSubagents;
     const [confirmingStop, setConfirmingStop] = useState(false);
+    useEffect(() => setConfirmingStop(false), [controller.activeThreadId, controller.busy]);
     const modelChoices = listModelChoices(controller);
     const harnessIds = [...new Set(modelChoices.map(choice => choice.harness.id))];
 

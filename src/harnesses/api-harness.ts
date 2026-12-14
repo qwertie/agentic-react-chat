@@ -222,7 +222,7 @@ function makeApiSession(
         let failure: unknown;
         yield { kind: 'agent_start', agentId, parentToolCallId: call.id, name, model: request.model };
         try {
-            const context = { ...request.context, turnId: agentId, signal: stop.signal };
+            const context = makeChildContext(request.context, stop.signal, agentId);
             for await (const event of child.run({ ...request, history: [task], context })) {
                 report += event.kind === 'content' ? event.text : '';
                 yield { ...event, agentId };
@@ -315,6 +315,18 @@ export async function executeToolCall(
             ms,
         };
     }
+}
+
+/** Copies `context` for work with its own `signal`, which also cancels the questions it asks. */
+export function makeChildContext(
+    context: ToolExecutionContext,
+    signal: AbortSignal,
+    turnId = context.turnId,
+): ToolExecutionContext {
+    const askUser: ToolExecutionContext['askUser'] = (input, questionSignal) => (
+        context.askUser(input, questionSignal ?? signal)
+    );
+    return { ...context, turnId, signal, askUser };
 }
 
 /** Calls `onAbort` when `signal` aborts (now, if it has), returning a function that stops it. */

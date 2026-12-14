@@ -50,6 +50,7 @@ export interface SubagentRecord {
     turn: ChatTurn;
 }
 
+/** Where a subagent is in its life; only `running` ones can be stopped. */
 export type SubagentStatus = 'running' | 'done' | 'stopped' | 'failed';
 
 /** Durable reference to a workspace HTML file displayed in the right panel. */
@@ -405,8 +406,9 @@ export interface ToolExecutionContext {
     emitHtmlLink(link: Omit<HtmlFileLink, 'id'>): HtmlFileLink;
     /** Emits an inline HTML block onto the current assistant turn. */
     emitInlineHtml(html: string, title?: string): InlineHtmlBlock;
-    /** Poses a question to the user; resolves immediately when `async: true`. */
-    askUser(input: Omit<QuestionRecord, 'id' | 'createdAt' | 'status'>): Promise<QuestionRecord>;
+    /** Poses a question to the user; resolves immediately when `async: true`. Aborting `signal`
+     *  (default: the run's) cancels it. */
+    askUser(input: Omit<QuestionRecord, 'id' | 'createdAt' | 'status'>, signal?: AbortSignal): Promise<QuestionRecord>;
 }
 
 /** One callable tool contributed by a `ToolPlugin`. */

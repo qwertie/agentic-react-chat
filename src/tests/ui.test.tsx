@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
@@ -345,11 +345,18 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.click(within(subagent).getByRole('button', { name: 'Stop' }));
         expect(stopped).toEqual(['t1']);
 
-        const composer = container.querySelector<HTMLElement>('.arc-composer')!;
-        fireEvent.click(within(composer).getByRole('button', { name: 'Stop' }));
+        const getComposer = () => container.querySelector<HTMLElement>('.arc-composer')!;
+        fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop' }));
         expect(controller.busy).toBe(true);
-        expect(composer).toHaveTextContent('Also stop 1 running subagent(s)?');
-        fireEvent.click(within(composer).getByRole('button', { name: 'Stop all' }));
+        expect(getComposer()).toHaveTextContent('Also stop 1 running subagent(s)?');
+
+        // Bug_2026_12_stopConfirmReset: the confirmation doesn't follow the user to another conversation
+        const threadId = controller.activeThreadId!;
+        act(() => controller.startNewConversation());
+        await act(() => controller.selectThread(threadId));
+        expect(getComposer()).not.toHaveTextContent('Also stop');
+        fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop' }));
+        fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop all' }));
         await run;
         expect(controller.turns[1].toolCalls?.[0].agent?.status).toBe('stopped');
     });

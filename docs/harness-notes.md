@@ -156,3 +156,24 @@ entries last within each step.
 - `send` with only a `harness` override uses that harness's default model (not the chosen
   model of another harness), and the answer to a non-blocking question runs with its own
   thread's harness, model and effort, not those of the selected conversation.
+
+## Fixes from the third review (subagents)
+
+- **Stop after Interrupt.** An Interrupt aborts the run but spares subagents; a later Stop can't
+  re-abort that signal, so `stop()` now also stops each running subagent through `stopAgent` and
+  marks the run as stopped, so the queued follow-up is not sent.
+- **Cancellation reaches subagents' tools and questions.** `ToolExecutionContext.askUser` takes
+  an optional `signal` (default: the run's), and `makeChildContext` copies a context with a
+  subagent's own signal for both. Over the WebSocket, every browser call (tool or question)
+  gets its own signal: the host sends `cancelCall` when the call's context aborts, and tool
+  calls carry the subagent's `turnId`.
+- **Claude Code background subagents** (`run_in_background`): checked against the real CLI
+  (Haiku): the Agent call returns "Async agent launched" at once, the turn's `result` arrives
+  while the subagent works, then Claude Code continues on its own with another reply and
+  `result`. The adapter keeps the run going until background subagents finish and that last
+  `result` arrives (so the UI shows the agent as busy, and Stop can stop them). Only Agent/Task
+  calls become subagents: Claude Code also reports long-running Bash commands as tasks.
+- A failed `setModel`/`applyFlagSettings` now replaces the Claude Code query like any other
+  failure. A finished subagent's (and the main turn's) tool cards that never got a result end
+  with "Ended without a result." The composer's Stop confirmation resets when the conversation
+  changes or the run ends.

@@ -205,6 +205,41 @@ describe('remote harness robustness', () => {
         expect(connect).not.toHaveBeenCalled();
     });
 
+    it('Bug_2026_12_remoteChildCancel aborts a remote subagent\'s browser tool when it is stopped', async () => {
+        const { provider } = makeScriptedProvider(async function* (request, call) {
+            if (call === 1) {
+                yield { kind: 'tool_call', id: 's1', name: 'spawn_agent', arguments: { task: 'Wait' } };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+            } else if (request.messages.at(-1)?.content === 'Wait') {
+                yield { kind: 'tool_call', id: 'w1', name: 'probe', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+            } else {
+                yield { kind: 'content', text: 'Main done' };
+                yield { kind: 'done', metrics: {}, finish: 'stop' };
+            }
+        });
+        const seen: { turnId: string; reason?: unknown }[] = [];
+        const [client, server] = makeSocketPair();
+        makeHarnessHost([makeApiHarness({ ...provider, id: 'remote' }, { subagents: true })]).serve(server);
+        const ctrl = new ChatController({
+            harnesses: makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] }),
+            store: makeMemoryStore(), autoTitle: false,
+            plugins: [probeTool(async (_args, ctx) => {
+                const entry: { turnId: string; reason?: unknown } = { turnId: ctx.turnId };
+                seen.push(entry);
+                await new Promise(resolve => ctx.signal.addEventListener('abort', resolve, { once: true }));
+                entry.reason = ctx.signal.reason;
+                return { ok: false, text: 'cancelled' };
+            })],
+        });
+        const run = ctrl.send('go');
+        await vi.waitFor(() => expect(seen).toHaveLength(1));
+        ctrl.stopAgent('s1');
+        await run;
+        expect(seen).toEqual([{ turnId: 's1', reason: new Error('the user stopped this subagent') }]);
+        expect(ctrl.turns[1]).toMatchObject({ content: 'Main done', toolCalls: [{ agent: { status: 'stopped' } }] });
+    });
+
     it('Bug_2026_12_malformedHostMessage closes the connection instead of throwing', async () => {
         const [client, server] = makeSocketPair();
         const closed = vi.fn();
@@ -355,6 +390,57 @@ describe('Claude Code subagents', () => {
             agent: { name: 'Explore', status: 'stopped', turn: {
                 content: 'sub text', toolCalls: [{ id: 'g1', name: 'Grep', result: { text: 'found' } }] } },
         }]);
+    });
+});
+
+describe('Claude Code background subagents', () => {
+    it('Bug_2026_12_claudeBackgroundAgent keeps the turn going until a background subagent finishes', async () => {
+        const fake = makeFakeClaude(async function* () {
+            yield sdk({ type: 'assistant', parent_tool_use_id: null, message: {
+                content: [{ type: 'tool_use', id: 'a1', name: 'Agent', input: { run_in_background: true } }] } });
+            yield sdk({ type: 'system', subtype: 'task_started', task_id: 'k1', tool_use_id: 'a1',
+                description: 'Sleep', is_backgrounded: true });
+            yield sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [
+                { type: 'tool_result', tool_use_id: 'a1', content: 'Async agent launched' } ] } });
+            yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
+                type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'launched' } } });
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+            yield sdk({ type: 'assistant', parent_tool_use_id: 'a1', message: {
+                content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'sleep 8' } }] } });
+            yield sdk({ type: 'system', subtype: 'task_started', task_id: 'k2', tool_use_id: 'b1',
+                description: 'sleep 8' });
+            yield sdk({ type: 'system', subtype: 'task_notification', task_id: 'k1', tool_use_id: 'a1',
+                status: 'completed' });
+            yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
+                type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'It finished.' } } });
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+        });
+        const ctrl = new ChatController({
+            harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
+        });
+        await ctrl.send('Start it');
+        expect(ctrl.turns[1]).toMatchObject({
+            content: 'launched\n\nIt finished.',
+            toolCalls: [{ id: 'a1', result: { text: 'Async agent launched' }, agent: { status: 'done' } }],
+        });
+        expect(ctrl.turns[1].toolCalls![0].agent!.turn.toolCalls?.[0].agent).toBeUndefined();
+    });
+
+    it('Bug_2026_12_claudeSetterFailure replaces a query whose model change failed', async () => {
+        const fake = makeFakeClaude(async function* () {
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+        });
+        fake.setModel.mockRejectedValueOnce(new Error('No such model'));
+        const ctrl = new ChatController({
+            harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
+        });
+        await ctrl.send('one');
+        ctrl.setModel('nonsense', 'claude-code');
+        await ctrl.send('two');
+        expect(ctrl.turns[3].error).toBe('No such model');
+        ctrl.setModel('haiku', 'claude-code');
+        await ctrl.send('three');
+        expect(fake.options.map(options => options.model)).toEqual([undefined, 'haiku']);
     });
 });
 
