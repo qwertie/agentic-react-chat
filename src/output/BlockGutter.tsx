@@ -257,13 +257,26 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                     style={{
                         position: 'absolute',
                         top: 2,
-                        left: 2,
+                        left: 22,
                         display: 'flex',
+                        flexDirection: 'column',
                         alignItems: 'center',
                         gap: 2,
                         zIndex: 1,
                     }}
                 >
+                    <button
+                        type="button"
+                        className="arc-gutter-btn arc-gutter-collapse"
+                        aria-label={isCollapsed ? t('Expand block') : t('Collapse block')}
+                        aria-expanded={!isCollapsed}
+                        title={isCollapsed ? t('Expand block') : t('Collapse block')}
+                        onClick={handleToggleCollapse}
+                        style={{ height: 18, lineHeight: '16px' }}
+                    >
+                        {isCollapsed ? '▸' : '▾'}
+                    </button>
+
                     {showStyleMenu && (
                         <button
                             ref={styleBtnRef}
@@ -279,18 +292,6 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                             {config.icons.styleMenu}
                         </button>
                     )}
-
-                    <button
-                        type="button"
-                        className="arc-gutter-btn arc-gutter-collapse"
-                        aria-label={isCollapsed ? t('Expand block') : t('Collapse block')}
-                        aria-expanded={!isCollapsed}
-                        title={isCollapsed ? t('Expand block') : t('Collapse block')}
-                        onClick={handleToggleCollapse}
-                        style={{ height: 18, lineHeight: '16px' }}
-                    >
-                        {isCollapsed ? '▸' : '▾'}
-                    </button>
                 </div>}
 
                 {menuOpen && (
@@ -298,7 +299,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                         className="arc-style-popover"
                         role="menu"
                         aria-label={t('Block style options')}
-                        style={{ position: 'absolute', top: 22, left: 2, zIndex: 20 }}
+                        style={{ position: 'absolute', top: 42, left: 22, zIndex: 20 }}
                     >
                         <div className="arc-style-section arc-style-sizes">
                             {SIZE_LEVELS.map(level => (

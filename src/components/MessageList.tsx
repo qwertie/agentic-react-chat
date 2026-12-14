@@ -466,7 +466,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
         const isMemberExpanded = indexes.some(i => getAnnotation(getBlockKey(parts[i], i))?.collapsed === false);
         const collapsed = getAnnotation(blockKey)?.collapsed ?? !isMemberExpanded;
         const label = group.ms === undefined
-            ? t('Worked')
+            ? t('Worked for awhile')
             : t('Worked for {time}', { time: formatWorkDuration(group.ms) });
         const hiddenSize = collapsed ? sumHiddenSizes(indexes.map(i => getPartSize(parts[i]))) : undefined;
         return (

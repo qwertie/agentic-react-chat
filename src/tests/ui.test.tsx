@@ -236,26 +236,14 @@ describe('AgentChat end-to-end UI', () => {
         for (const paragraph of ['Before', 'After']) {
             const block = screen.getByText(paragraph, { selector: '.arc-md-p' }).closest('.arc-block')!;
             fireEvent.mouseEnter(block);
-            expect(block.querySelector('.arc-gutter-controls button')).toHaveAccessibleName('Block style');
+            expect(block.querySelector('.arc-gutter-controls .arc-gutter-style')).toHaveAccessibleName('Block style');
         }
     });
 
     it('wraps finished work in a "Worked for" group, collapsed unless a member was expanded', async () => {
-        let round = 0;
-        const provider: InferenceProvider = {
-            id: 'worker',
-            async *streamChat() {
-                if (round++ === 0) {
-                    yield { kind: 'reasoning', text: 'Let me look.' };
-                    yield { kind: 'tool_call', id: 'c1', name: 'example', arguments: {} };
-                    yield { kind: 'content', text: 'Checking more.' };
-                    yield { kind: 'tool_call', id: 'c2', name: 'example', arguments: {} };
-                } else {
-                    yield { kind: 'content', text: 'Here is the answer.\n\nIn two paragraphs.' };
-                }
-            },
-        };
-        const controller = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
+        const controller = new ChatController({
+            provider: makeWorkerProvider(), store: makeMemoryStore(), autoTitle: false,
+        });
         await controller.send('test');
         const { container } = render(<AgentChat controller={controller} />);
         expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for \d+s$/);
@@ -267,6 +255,18 @@ describe('AgentChat end-to-end UI', () => {
 
         fireEvent.click(container.querySelector('.arc-work-group .arc-block-header')!);
         await waitFor(() => expect(screen.queryByText('Checking more.')).toBeNull());
+    });
+
+    it('labels work from turns recorded without part timestamps "Worked for awhile"', async () => {
+        const controller = new ChatController({
+            provider: makeWorkerProvider(), store: makeMemoryStore(), autoTitle: false,
+        });
+        await controller.send('test');
+        for (const part of controller.turns[1].parts!) {
+            delete part.at;
+        }
+        const { container } = render(<AgentChat controller={controller} />);
+        expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for awhile$/);
     });
 
     it('replaces Auto-title with a Settings button that shows settings in place of the conversation', async () => {
@@ -471,3 +471,22 @@ describe('AgentChat end-to-end UI', () => {
         expect(controller2.composerDraft).toBe('Unsent prompt I do not want to lose');
     });
 });
+
+/** Makes a provider whose first reply works (reasoning, two tool calls and a line between them)
+ *  and whose later replies answer in two paragraphs. */
+function makeWorkerProvider(): InferenceProvider {
+    let round = 0;
+    return {
+        id: 'worker',
+        async *streamChat() {
+            if (round++ === 0) {
+                yield { kind: 'reasoning', text: 'Let me look.' };
+                yield { kind: 'tool_call', id: 'c1', name: 'example', arguments: {} };
+                yield { kind: 'content', text: 'Checking more.' };
+                yield { kind: 'tool_call', id: 'c2', name: 'example', arguments: {} };
+            } else {
+                yield { kind: 'content', text: 'Here is the answer.\n\nIn two paragraphs.' };
+            }
+        },
+    };
+}

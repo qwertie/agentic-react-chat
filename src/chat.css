@@ -633,11 +633,11 @@
 .arc-gutter-controls {
     position: absolute;
     top: 2px;
-    left: 2px;
+    left: 22px;
     display: flex;
+    flex-direction: column;
     align-items: center;
     gap: 2px;
-    height: 18px;
 }
 
 .arc-gutter-btn {
@@ -662,8 +662,8 @@
 
 .arc-style-popover {
     position: absolute;
-    top: 22px;
-    left: 2px;
+    top: 42px;
+    left: 22px;
     z-index: 40;
     padding: 8px;
     border: 1px solid var(--arc-border-strong);
