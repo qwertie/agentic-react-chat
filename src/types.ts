@@ -270,6 +270,66 @@ export interface InferenceProvider {
     streamChat(request: InferenceRequest): AsyncIterable<InferenceEvent>;
 }
 
+/** Runs agent turns for `ChatController`: an inference API wrapped by `makeApiHarness`, or an
+ *  agent harness such as Claude Code or Codex that runs its own loop. */
+export interface AgentHarness {
+    readonly id: string;
+    /** Static or dynamic getter for model capabilities (vision, maxContext, concurrency). */
+    getCapabilities?(): ProviderCapabilities;
+    /** Starts the harness's state for one conversation; called before its first run. */
+    openSession(options: AgentSessionOptions): AgentSession;
+    /** Completes a prompt without tools or history, e.g. to title a conversation. */
+    generateText?(request: TextRequest): Promise<string>;
+}
+
+/** Setup for one conversation's `AgentSession`. */
+export interface AgentSessionOptions {
+    threadId: string;
+    systemPrompt: string;
+    /** Tools from `ToolPlugin`s, which the harness calls with `AgentRunRequest.context`. */
+    tools: readonly ToolDefinition[];
+}
+
+/** One conversation as seen by an `AgentHarness`. */
+export interface AgentSession {
+    /** Runs one agent turn, from the user's message until the agent stops. */
+    run(request: AgentRunRequest): AsyncIterable<AgentEvent>;
+    /** Delivers a message to the run in progress, which then responds to it; false if the run
+     *  can't, so the caller must deliver it later. */
+    steer?(text: string): boolean;
+    close?(): void | Promise<void>;
+}
+
+/** Parameters for one agent turn. */
+export interface AgentRunRequest extends Pick<InferenceRequest, 'effort' | 'temperature' | 'maxTokens'> {
+    /** The whole conversation, ending with the new user turns. */
+    history: readonly ChatTurn[];
+    /** Context for tool calls; its `signal` stops the run and its `turnId` names the assistant
+     *  turn being filled. */
+    context: ToolExecutionContext;
+}
+
+/** Events yielded by `AgentSession.run`. */
+export type AgentEvent =
+    | Extract<InferenceEvent, { kind: 'content' | 'reasoning' | 'reasoning_end' }>
+    | { kind: 'tool_start'; id: string; name: string; arguments: Record<string, unknown> }
+    | { kind: 'tool_end'; id: string; result: ToolCallResult }
+    /** Withdraws a started tool call that will never run because its response broke off. */
+    | { kind: 'tool_discard'; id: string }
+    | { kind: 'metrics'; metrics: TurnMetrics }
+    /** Ends a step of the turn (a model call and its tool calls), a safe point to interrupt. */
+    | { kind: 'step_end' }
+    /** Non-fatal notice shown on the turn, e.g. the tool-round limit. */
+    | { kind: 'notice'; text: string };
+
+/** Parameters for `AgentHarness.generateText`. */
+export interface TextRequest {
+    system: string;
+    prompt: string;
+    maxTokens?: number;
+    signal?: AbortSignal;
+}
+
 /** Two-part system prompt: library's tool guidance + optional user prompt (blank by default). */
 export interface SystemPromptConfig {
     /** Replaces or transforms the library's auto-assembled native tool prompt. */

@@ -45,7 +45,7 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [dragOver, setDragOver] = useState(false);
 
-    const caps = controller.provider.getCapabilities?.();
+    const caps = controller.harness.getCapabilities?.();
     const visionDisabled = caps?.supportsVision === false;
     const visionTooltip = visionDisabled
         ? (caps?.visionDisabledReason ?? t('Pictures are not available for this model'))

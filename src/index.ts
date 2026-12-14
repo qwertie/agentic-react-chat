@@ -16,6 +16,7 @@ export * from './layout/OverhangSplitPane.js';
 export * from './providers/sse.js';
 export * from './providers/openai.js';
 export * from './providers/anthropic.js';
+export * from './harnesses/api-harness.js';
 
 export * from './store/memory-store.js';
 export * from './store/indexeddb-store.js';

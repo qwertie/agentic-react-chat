@@ -9,6 +9,9 @@ import { readSseEvents } from '../providers/sse.js';
 import { IndexedDBThreadStore, makeIndexedDBStore } from '../store/indexeddb-store.js';
 import { makeMemoryStore, MemoryThreadStore } from '../store/memory-store.js';
 import type {
+    AgentHarness,
+    AgentRunRequest,
+    AgentSessionOptions,
     ChatTurn,
     InferenceEvent,
     InferenceProvider,
@@ -832,6 +835,129 @@ describe('ChatController', () => {
         }]);
         await ctrl.retry(ctrl.turns[0].id);
         expect(calls).toHaveLength(1);
+    });
+
+    it('Regression_2026_12_13 retries without the tool calls of a response that broke off', async () => {
+        const { ctrl, calls } = await sendAndFail([async function* () {
+            yield { kind: 'tool_call', id: 'c1', name: 'probe', arguments: {} };
+            throw new Error('Connection reset');
+        }], [makeToolPlugin('probe', async () => ({ ok: true, text: 'probed' }))]);
+        expect(ctrl.turns[1].toolCalls).toEqual([]);
+        expect(ctrl.turns[1].parts).toEqual([]);
+
+        await ctrl.retry(ctrl.turns[1].id);
+        expect(summarizeTurns(ctrl.turns)).toEqual(['go', 'A:Retried']);
+        expect(calls[1].messages).toEqual(calls[0].messages);
+    });
+
+    it('Regression_2026_12_14 answers an async question answered during the last tool round', async () => {
+        const gate = makeGate();
+        const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
+            if (call === 1) {
+                yield { kind: 'tool_call', id: 'c1', name: 'ask', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+                return;
+            }
+            yield* reply('Answered');
+        });
+        let questionId = '';
+        const ask = makeToolPlugin('ask', async (_args, ctx) => {
+            questionId = (await ctx.askUser({ question: 'Where?', async: true })).id;
+            await gate.promise;
+            return { ok: true, text: 'asked' };
+        });
+        const ctrl = new ChatController({
+            provider, store: makeMemoryStore(), autoTitle: false, maxToolRounds: 1, plugins: [ask],
+        });
+        const run = ctrl.send('go');
+        await vi.waitFor(() => expect(questionId).not.toBe(''));
+        await ctrl.answerQuestion(questionId, 'Staging');
+        gate.open();
+        await run;
+        await vi.waitFor(() => expect(calls).toHaveLength(2));
+        expect(calls[1].messages.at(-1)?.content).toContain('Staging');
+    });
+
+    it('Regression_2026_12_15 lets every tool of a round finish before a Send soon message', async () => {
+        const gate = makeGate();
+        const ran: string[] = [];
+        const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
+            if (call === 1) {
+                yield { kind: 'tool_call', id: 'c1', name: 'slow', arguments: {} };
+                yield { kind: 'tool_call', id: 'c2', name: 'slow', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+                return;
+            }
+            yield* reply('Steered');
+        });
+        const slow = makeToolPlugin('slow', async () => {
+            ran.push('slow');
+            await gate.promise;
+            return { ok: true, text: 'done' };
+        });
+        const ctrl = new ChatController({
+            provider, store: makeMemoryStore(), autoTitle: false, followupMode: 'soon',
+            isFollowupPoint: () => true, plugins: [slow],
+        });
+        const run = ctrl.send('go');
+        await vi.waitFor(() => expect(ran).toHaveLength(1));
+        await ctrl.send('steer');
+        gate.open();
+        await run;
+        expect(ran).toHaveLength(2);
+        expect(calls[1].messages.slice(-3)).toMatchObject([
+            { role: 'tool', toolCallId: 'c1', content: 'done' },
+            { role: 'tool', toolCallId: 'c2', content: 'done' },
+            { role: 'user', content: 'steer' },
+        ]);
+    });
+
+    it('runs turns through a custom AgentHarness', async () => {
+        const sessions: AgentSessionOptions[] = [];
+        const requests: AgentRunRequest[] = [];
+        const harness: AgentHarness = {
+            id: 'fake',
+            openSession(options) {
+                sessions.push(options);
+                return {
+                    async *run(request) {
+                        requests.push(request);
+                        yield { kind: 'reasoning', text: 'Hmm' };
+                        yield { kind: 'tool_start', id: 't1', name: 'Bash', arguments: { command: 'ls' } };
+                        yield { kind: 'content', text: 'Listed.' };
+                        yield { kind: 'tool_end', id: 't1', result: { ok: true, text: 'a.ts' } };
+                        yield { kind: 'step_end' };
+                        yield { kind: 'content', text: 'Done.' };
+                        yield { kind: 'metrics', metrics: { promptTokens: 10, outputTokens: 5 } };
+                        yield { kind: 'notice', text: 'Note' };
+                    },
+                };
+            },
+            generateText: async () => '"Listing files"',
+        };
+        const ctrl = new ChatController({
+            harness,
+            store: makeMemoryStore(),
+            autoTitle: true,
+            plugins: [makeToolPlugin('probe', async () => ({ ok: true, text: 'probed' }))],
+            systemPrompt: { user: 'Be brief.' },
+        });
+        await ctrl.send('List files');
+        await ctrl.send('Again');
+
+        expect(sessions).toHaveLength(1);
+        expect(sessions[0].tools.map(tool => tool.name)).toEqual(['probe']);
+        expect(sessions[0].systemPrompt).toContain('Be brief.');
+        expect(requests[1].history.map(turn => turn.content)).toEqual(['List files', 'Listed.\n\nDone.', 'Again']);
+        expect(ctrl.turns[1]).toMatchObject({
+            content: 'Listed.\n\nDone.',
+            reasoning: 'Hmm',
+            notice: 'Note',
+            toolCalls: [{ id: 't1', name: 'Bash', running: false, result: { text: 'a.ts' } }],
+        });
+        expect(ctrl.turns[1].parts?.map(part => part.kind)).toEqual(['reasoning', 'toolCalls', 'content']);
+        expect(ctrl.contextUsage.usedTokens).toBe(15);
+        await vi.waitFor(() => expect(ctrl.threads[0].title).toBe('Listing files'));
     });
 
     it('supports blocking timed ask_user questions (answer and timeout)', async () => {
