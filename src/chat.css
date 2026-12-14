@@ -1089,6 +1089,28 @@
     gap: 8px;
 }
 
+.arc-question-harness {
+    border-color: var(--arc-warning);
+    border-style: dashed;
+}
+
+.arc-question-source {
+    color: var(--arc-warning);
+    font-size: 0.85em;
+}
+
+.arc-question-detail {
+    margin: 0;
+    padding: 6px 8px;
+    max-height: 12em;
+    overflow: auto;
+    border-radius: var(--arc-radius-sm);
+    background: var(--arc-code-bg);
+    font-family: var(--arc-mono);
+    font-size: 0.9em;
+    white-space: pre-wrap;
+}
+
 .arc-question-options {
     display: flex;
     flex-wrap: wrap;

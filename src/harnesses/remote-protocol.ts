@@ -1,0 +1,62 @@
+import type {
+    AgentEvent,
+    AgentRunRequest,
+    ChatTurn,
+    ModelInfo,
+    ProviderToolSpec,
+    QuestionRecord,
+    TextRequest,
+    ToolCallResult,
+} from '../types.js';
+
+/** The part of a WebSocket (browser `WebSocket`, or `WebSocket` from the `ws` package) that
+ *  remote harnesses use. */
+export interface HarnessSocket {
+    send(data: string): void;
+    close(): void;
+    addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
+    addEventListener(type: 'close', listener: () => void): void;
+}
+
+/** A question for the user, as passed to `ToolExecutionContext.askUser`. */
+export type AskUserInput = Omit<QuestionRecord, 'id' | 'createdAt' | 'status'>;
+
+/** An `AgentRunRequest` as sent over a socket. */
+export interface RemoteRunRequest extends Pick<AgentRunRequest, 'model' | 'effort' | 'temperature' | 'maxTokens'> {
+    history: readonly ChatTurn[];
+    turnId: string;
+    workingFolder?: string;
+}
+
+/** Messages from `makeRemoteHarnesses` to `serveHarnessSocket`. */
+export type HarnessClientMessage =
+    | { type: 'listModels'; requestId: number; harnessId: string }
+    | { type: 'generateText'; requestId: number; harnessId: string; request: Omit<TextRequest, 'signal'> }
+    | {
+        type: 'run';
+        runId: number;
+        harnessId: string;
+        threadId: string;
+        systemPrompt: string;
+        tools: readonly ProviderToolSpec[];
+        request: RemoteRunRequest;
+    }
+    | { type: 'abort'; runId: number; reason: string }
+    | { type: 'toolResult'; callId: number; result: ToolCallResult }
+    | { type: 'answer'; callId: number; record: QuestionRecord }
+    | { type: 'closeSession'; harnessId: string; threadId: string };
+
+/** Messages from `serveHarnessSocket` to `makeRemoteHarnesses`. */
+export type HarnessServerMessage =
+    | { type: 'models'; requestId: number; models: readonly ModelInfo[] }
+    | { type: 'text'; requestId: number; text: string }
+    | { type: 'failed'; requestId: number; error: string }
+    | { type: 'event'; runId: number; event: AgentEvent }
+    | { type: 'end'; runId: number; error?: string }
+    | { type: 'toolCall'; runId: number; callId: number; name: string; arguments: Record<string, unknown> }
+    | { type: 'ask'; runId: number; callId: number; input: AskUserInput };
+
+/** Parses a socket message's JSON. */
+export function parseSocketMessage<T>(data: unknown): T {
+    return JSON.parse(typeof data === 'string' ? data : String(data)) as T;
+}

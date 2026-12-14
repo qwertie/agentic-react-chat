@@ -18,6 +18,8 @@ export { listProviderModels, type ProviderModels } from './providers/models.js';
 export * from './providers/openai.js';
 export * from './providers/anthropic.js';
 export * from './harnesses/api-harness.js';
+export * from './harnesses/remote-harness.js';
+export type { HarnessSocket } from './harnesses/remote-protocol.js';
 
 export * from './store/memory-store.js';
 export * from './store/indexeddb-store.js';

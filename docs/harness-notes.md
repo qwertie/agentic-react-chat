@@ -3,7 +3,7 @@
 A log of design calls made while building agent harnesses (December 2026), for review. Newest
 entries last within each step.
 
-## Step 1: `AgentHarness` (commit 70abf49)
+## `AgentHarness` (commit 70abf49)
 
 - `AgentSession.run` gets the **whole history** on every turn, not just the new message, so
   retry, rewind and harness switching need no extra API. Harnesses that keep their own session
@@ -29,7 +29,7 @@ entries last within each step.
   requesting a tool call (our providers report a call only once its arguments are complete), the
   call stays in the transcript and history with a `Not run: …` result.
 
-## Step 2: model selection
+## Model selection
 
 - `ModelInfo` = `{ id, name?, isDefault?, efforts?, capabilities? }`. Effort levels are listed per
   model (absent = unknown, so the generic list is offered; empty = no effort picker). `EffortLevel`
@@ -51,7 +51,7 @@ entries last within each step.
   which uses `new ChatController({ provider, plugins, ... })` and `makeOpenAIProvider`; both
   still work. It could pass `models` to get the picker.
 
-## Step 3: switching harnesses mid-conversation
+## Switching harnesses mid-conversation
 
 - `ChatControllerOptions.harness` became `harnesses` (first = default); `provider` is still
   shorthand and is prepended as an API harness. `AgentHarness` gained an optional display `name`.
@@ -73,3 +73,45 @@ entries last within each step.
   `ProviderCapabilities.seesPastReasoning`; not done.
 - **Open question:** two API harnesses get their id from `provider.id` ('openai' / 'anthropic'),
   so two OpenAI-compatible providers need distinct `id`s; the controller throws on duplicates.
+
+## Claude Code and Codex adapters, browser-to-Node link
+
+- **Layout.** `agentic-react-chat/harness-node` (Node only) has `makeClaudeCodeHarness`,
+  `makeCodexHarness` and `makeHarnessHost`. The browser side, `makeRemoteHarnesses`, is in the
+  main package. They speak JSON messages over **one WebSocket** (`harnesses/remote-protocol.ts`).
+  The library depends on no WebSocket package: the host takes any socket with `send`, `close` and
+  `addEventListener` (browser `WebSocket` and the `ws` package's both qualify), so the app picks
+  its server and does authentication. The README warns that `serve` does no authentication.
+- **Optional peers:** `@anthropic-ai/claude-agent-sdk` and `@modelcontextprotocol/sdk`, both
+  imported lazily, so `harness-node` loads without them (Codex needs no package).
+- **Tools stay in the browser.** The host turns the chat's tool specs into proxy tools that ask
+  the browser to run the real `ToolDefinition` with the real run context, and forwards `askUser`
+  the same way. Claude Code gets them as an in-process MCP server (`arc`, raw JSON Schema via
+  `McpServer.server.setRequestHandler`, no zod); Codex gets them as `dynamicTools` (needs
+  `experimentalApi`). The chat's own tools are allowed in `canUseTool` without asking (using
+  `allowedTools` made the SDK warn that it shadows `canUseTool`).
+- **Sessions.** Claude Code: one long-lived `query()` process per conversation in streaming-input
+  mode, so later messages reuse it; model changes use `setModel`, effort changes use
+  `applyFlagSettings`. Codex: one `codex app-server` process per harness, one Codex thread per
+  conversation; model and effort go on each `turn/start`. Host sessions outlive a browser
+  connection, so a reloaded page continues them (in-memory only: a host restart starts over).
+- **Catching up (`planHarnessInput`).** Each session remembers the turn ids it has seen. If they
+  are a prefix of the history, it sends only the new user messages, preceded by a plain-text
+  transcript of any turns another harness did in between. Otherwise (first run, rewind, retry,
+  changed working folder) it starts a new session and sends the whole transcript. No resume
+  state is persisted (e.g. Claude session ids), since the history can always reseed a session.
+- **Permission prompts** use `askUser` with `source: 'harness'` and `detail` (the command);
+  `QuestionCard` draws them with a dashed warning border and a "Permission" badge. Options:
+  Allow / Allow for this session / Deny; typing a reply denies with that reason (Claude Code
+  passes the reason to the model; Codex's decline has no reason field).
+- **Steps.** Both adapters report `step_end` only when no tool is running, so Send soon never cuts
+  a parallel tool short. Tools still running when a turn ends get a `Not run: <reason>` result.
+- **Subagent messages** (Claude Code messages with `parent_tool_use_id`) are skipped until subagent support lands.
+- **Smoke tests** (2026-12-14, real CLIs): Claude Code 0.3.346 SDK with `haiku` and Codex
+  0.177.3 with `gpt-6-luna` both listed models, called the chat's `probe` tool, ran their own
+  tools (Bash) and continued the session for a second message.
+- **Open:** title generation skips Claude Code/Codex (no `generateText`; the controller uses
+  another harness that has one, or none). Codex's process isn't stopped by `host.close()`.
+  `item/tool/requestUserInput`, MCP elicitations and Codex's `turn/steer` are not handled.
+  Codex "decline" vs "cancel" semantics are unverified. Strataq's server would need to host the
+  harnesses to use them.

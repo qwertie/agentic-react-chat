@@ -58,6 +58,10 @@ export interface InlineHtmlBlock {
 export interface QuestionRecord {
     id: string;
     question: string;
+    /** Who asks: the model (default), or the harness, e.g. for permission to run a tool. */
+    source?: 'agent' | 'harness';
+    /** Details shown as code, e.g. the command the harness wants to run. */
+    detail?: string;
     options?: string[];
     allowFreeText?: boolean;
     allowMultiple?: boolean;

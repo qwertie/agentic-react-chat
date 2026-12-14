@@ -134,7 +134,7 @@ function makeApiSession(
                 }
                 for (const call of toolCalls) {
                     const result = cancelled || signal.aborted
-                        ? { ok: false, text: `Not run: ${describeStop(signal)}.` }
+                        ? makeNotRunResult(signal)
                         : await executeToolCall(toolMap.get(call.name), call, context);
                     yield { kind: 'tool_end', id: call.id, result };
                     push({ role: 'tool', toolCallId: call.id, content: result.text, pictures: result.pictures });
@@ -210,9 +210,11 @@ function convertTurn(turn: ChatTurn, harnessId: string): ProviderMessage[] {
     return messages;
 }
 
-async function executeToolCall(
+/** Runs `call` with `tool`, timing it and turning a missing tool or an exception into a failed
+ *  result. */
+export async function executeToolCall(
     tool: ToolDefinition | undefined,
-    call: WireToolCall,
+    call: Pick<WireToolCall, 'name' | 'arguments'>,
     ctx: ToolExecutionContext,
 ): Promise<ToolCallResult> {
     if (!tool) {
@@ -233,8 +235,13 @@ async function executeToolCall(
     }
 }
 
+/** The result of a tool call that `signal` stopped before it ran. */
+export function makeNotRunResult(signal: AbortSignal): ToolCallResult {
+    return { ok: false, text: `Not run: ${describeStop(signal)}.` };
+}
+
 /** Explains to the agent why `signal` stopped its run, from the abort reason when it is an `Error`. */
-function describeStop(signal: AbortSignal): string {
+export function describeStop(signal: AbortSignal): string {
     return signal.reason instanceof Error ? signal.reason.message : 'the run was stopped before this tool started';
 }
 
