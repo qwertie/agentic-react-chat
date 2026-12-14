@@ -172,6 +172,51 @@ describe('makeClaudeCodeHarness', () => {
     });
 });
 
+describe('Claude Code subagents', () => {
+    it('nests a Task subagent\'s messages under its tool call and stops it through stopTask', async () => {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => {
+            release = resolve;
+        });
+        const fake = makeFakeClaude(async function* () {
+            yield sdk({ type: 'assistant', parent_tool_use_id: null, message: {
+                content: [{ type: 'tool_use', id: 'task1', name: 'Agent', input: { description: 'Search' } }],
+                usage: { input_tokens: 1, output_tokens: 1 } } });
+            yield sdk({ type: 'system', subtype: 'task_started', task_id: 'tk1', tool_use_id: 'task1',
+                description: 'Search', subagent_type: 'Explore' });
+            yield sdk({ type: 'stream_event', parent_tool_use_id: 'task1', event: {
+                type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'sub text' } } });
+            yield sdk({ type: 'assistant', parent_tool_use_id: 'task1', message: {
+                content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'x' } }] } });
+            yield sdk({ type: 'user', parent_tool_use_id: 'task1', message: { role: 'user', content: [
+                { type: 'tool_result', tool_use_id: 'g1', content: 'found' } ] } });
+            await gate;
+            yield sdk({ type: 'system', subtype: 'task_notification', task_id: 'tk1', tool_use_id: 'task1',
+                status: 'stopped' });
+            yield sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [
+                { type: 'tool_result', tool_use_id: 'task1', content: 'Stopped' } ] } });
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+        });
+        const ctrl = new ChatController({
+            harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
+        });
+        const run = ctrl.send('Search');
+        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.toolCalls?.[0]?.agent?.turn.toolCalls).toHaveLength(1));
+        expect(ctrl.runningSubagents).toBe(1);
+        ctrl.stopAgent('task1');
+        expect(fake.stopTask).toHaveBeenCalledWith('tk1');
+        release();
+        await run;
+
+        expect(ctrl.turns[1].toolCalls).toMatchObject([{
+            id: 'task1',
+            result: { text: 'Stopped' },
+            agent: { name: 'Explore', status: 'stopped', turn: {
+                content: 'sub text', toolCalls: [{ id: 'g1', name: 'Grep', result: { text: 'found' } }] } },
+        }]);
+    });
+});
+
 describe('makeCodexHarness', () => {
     it('runs a Codex turn with its own and the chat\'s tools, asking approval in a question', async () => {
         const codex = makeFakeCodex();
@@ -284,10 +329,12 @@ function makeFakeClaude(turn: (message: SDKUserMessage, options: Options) => Asy
     const options: Options[] = [];
     const received: SDKUserMessage[] = [];
     const setModel = vi.fn(async () => {});
+    const stopTask = vi.fn(async () => {});
     return {
         options,
         received,
         setModel,
+        stopTask,
         query(params: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }): ClaudeQuery {
             options.push(params.options ?? {});
             return {
@@ -301,6 +348,7 @@ function makeFakeClaude(turn: (message: SDKUserMessage, options: Options) => Asy
                 setModel,
                 applyFlagSettings: async () => {},
                 initializationResult: () => Promise.reject(new Error('not used')),
+                stopTask,
                 close: () => {},
             };
         },

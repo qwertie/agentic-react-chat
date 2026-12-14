@@ -1,5 +1,5 @@
 import type { AgentEvent, AgentHarness, AgentRunRequest, AgentSessionOptions, ProviderCapabilities } from '../types.js';
-import { describeStop, executeToolCall } from './api-harness.js';
+import { describeStop, executeToolCall, FollowupInterrupt, makeAbortListener } from './api-harness.js';
 import { makeAsyncQueue } from './async-queue.js';
 import {
     parseSocketMessage,
@@ -40,11 +40,13 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
             return reply.type === 'models' ? reply.models : [];
         },
         async generateText({ system, prompt, maxTokens }) {
-            const reply = await request({ type: 'generateText', harnessId: id, request: { system, prompt, maxTokens } });
+            const textRequest = { system, prompt, maxTokens };
+            const reply = await request({ type: 'generateText', harnessId: id, request: textRequest });
             return reply.type === 'text' ? reply.text : '';
         },
         openSession: session => ({
             run: runRequest => run(id, session, runRequest),
+            stopAgent: agentId => void send({ type: 'stopAgent', harnessId: id, threadId: session.threadId, agentId }),
             close: () => send({ type: 'closeSession', harnessId: id, threadId: session.threadId }),
         }),
     }));
@@ -75,8 +77,10 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
                     .then(record => send({ type: 'answer', callId: message.callId, record }));
             }
         });
-        const onAbort = () => void send({ type: 'abort', runId, reason: describeStop(context.signal) });
-        context.signal.addEventListener('abort', onAbort, { once: true });
+        const { signal } = context;
+        const removeAbortListener = makeAbortListener(signal, () => void send({
+            type: 'abort', runId, reason: describeStop(signal), followup: signal.reason instanceof FollowupInterrupt,
+        }));
         try {
             await send({
                 type: 'run',
@@ -93,7 +97,7 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
             yield* events;
         } finally {
             runs.delete(runId);
-            context.signal.removeEventListener('abort', onAbort);
+            removeAbortListener();
         }
     }
 

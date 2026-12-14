@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ChatController } from '../core/ChatController.js';
+import { ChatController, type FollowupMode } from '../core/ChatController.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
 import { buildSystemPrompt, DEFAULT_CALLOUT_GUIDANCE } from '../core/system-prompt.js';
 import { makeAnthropicProvider } from '../providers/anthropic.js';
@@ -1585,6 +1585,96 @@ describe('switching harnesses', () => {
         await ctrl.selectThread(threadId);
         expect(ctrl.harness.id).toBe('first');
         expect(() => ctrl.setModel(undefined, 'missing')).toThrow();
+    });
+});
+
+describe('subagents', () => {
+    /** A provider whose main agent spawns a subagent that runs `child`, then replies 'Final'. */
+    function makeSpawningProvider(child: (request: InferenceRequest) => AsyncGenerator<InferenceEvent>) {
+        return makeScriptedProvider((request, call) => {
+            if (call === 1) {
+                return (async function* (): AsyncGenerator<InferenceEvent> {
+                    const args = { name: 'helper', task: 'Find x' };
+                    yield { kind: 'tool_call', id: 's1', name: 'spawn_agent', arguments: args };
+                    yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+                })();
+            }
+            return request.messages.some(message => message.content === 'Find x') ? child(request) : reply('Final');
+        });
+    }
+
+    function makeController(provider: InferenceProvider, followupMode: FollowupMode = 'queue'): ChatController {
+        return new ChatController({
+            harnesses: [makeApiHarness(provider, { subagents: true })],
+            store: makeMemoryStore(), autoTitle: false, followupMode,
+        });
+    }
+
+    it('runs a spawned subagent in a fresh session and nests its transcript under the call', async () => {
+        const { provider, calls } = makeSpawningProvider(() => reply('Report'));
+        const ctrl = makeController(provider);
+        await ctrl.send('go');
+
+        expect(calls[0].tools?.map(tool => tool.name)).toEqual(['spawn_agent']);
+        expect(calls[1].tools).toBeUndefined();
+        expect(calls[1].messages.map(message => message.role)).toEqual(['system', 'user']);
+        expect(calls[1].messages[1].content).toBe('Find x');
+        expect(ctrl.turns[1]).toMatchObject({
+            content: 'Final',
+            toolCalls: [{
+                id: 's1', result: { ok: true, text: 'Report' },
+                agent: { id: 's1', name: 'helper', status: 'done', turn: { content: 'Report' } },
+            }],
+        });
+    });
+
+    it('lets an Interrupt wait for the subagent, while Stop stops it', async () => {
+        const gate = makeGate();
+        const { provider } = makeSpawningProvider(async function* () {
+            await gate.promise;
+            yield* reply('Report');
+        });
+        const ctrl = makeController(provider, 'now');
+        const run = ctrl.send('go');
+        await vi.waitFor(() => expect(ctrl.runningSubagents).toBe(1));
+        await ctrl.send('steer');
+        gate.open();
+        await run;
+        expect(ctrl.turns[1].toolCalls?.[0]).toMatchObject({ result: { ok: true }, agent: { status: 'done' } });
+        expect(summarizeTurns(ctrl.turns).slice(2)).toEqual(['steer', 'A:Final']);
+
+        const stopped = makeSpawningProvider(async function* ({ signal }) {
+            await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
+            throw new Error('aborted');
+        });
+        const ctrl2 = makeController(stopped.provider);
+        const run2 = ctrl2.send('go');
+        await vi.waitFor(() => expect(ctrl2.runningSubagents).toBe(1));
+        ctrl2.stop();
+        await run2;
+        expect(ctrl2.turns[1].toolCalls?.[0]).toMatchObject({
+            result: { ok: false, text: 'The subagent stopped: the user stopped the agent. Its partial report: (none)' },
+            agent: { status: 'stopped' },
+        });
+    });
+
+    it('stops one subagent and lets the main agent continue', async () => {
+        const { provider } = makeSpawningProvider(async function* ({ signal }) {
+            yield { kind: 'content', text: 'Half' };
+            await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
+            throw new Error('aborted');
+        });
+        const ctrl = makeController(provider);
+        const run = ctrl.send('go');
+        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.toolCalls?.[0]?.agent?.turn.content).toBe('Half'));
+        ctrl.stopAgent('s1');
+        await run;
+        expect(ctrl.turns[1]).toMatchObject({
+            content: 'Final',
+            toolCalls: [{
+                result: { text: 'The subagent stopped: the user stopped this subagent. Its partial report: Half' },
+            }],
+        });
     });
 });
 

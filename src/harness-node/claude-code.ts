@@ -9,7 +9,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { executeToolCall, makeNotRunResult } from '../harnesses/api-harness.js';
+import { executeToolCall, makeAbortListener, makeNotRunResult } from '../harnesses/api-harness.js';
 import { makeAsyncQueue, type AsyncQueue } from '../harnesses/async-queue.js';
 import type {
     AgentEvent,
@@ -20,11 +20,12 @@ import type {
     EffortLevel,
     ImageAttachment,
     ModelInfo,
+    SubagentStatus,
     ToolCallResult,
     ToolExecutionContext,
 } from '../types.js';
 import { planHarnessInput } from './handoff.js';
-import { askPermission, makeAbortListener, toRecord } from './harness-utils.js';
+import { askPermission, toRecord } from './harness-utils.js';
 
 const TOOL_SERVER = 'arc';
 const CLAUDE_EFFORTS: readonly ClaudeEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -51,7 +52,7 @@ export type ClaudeQueryFunction = (params: { prompt: AsyncIterable<SDKUserMessag
 
 /** The part of the Agent SDK's `Query` that the harness uses. */
 export type ClaudeQuery = AsyncIterable<SDKMessage>
-    & Pick<Query, 'interrupt' | 'setModel' | 'applyFlagSettings' | 'initializationResult' | 'close'>;
+    & Pick<Query, 'interrupt' | 'setModel' | 'applyFlagSettings' | 'initializationResult' | 'stopTask' | 'close'>;
 
 /** Wraps Claude Code (through the Claude Agent SDK, an optional peer dependency) in an
  *  `AgentHarness`. Each conversation keeps a Claude Code process with its own session, which runs
@@ -95,9 +96,16 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
         let seen: string[] = [];
         /** The run in progress, whose context answers tool calls and permission requests. */
         let context: ToolExecutionContext | undefined;
+        const tasks = new Map<string, string>();
 
         return {
             run,
+            stopAgent(agentId) {
+                const taskId = tasks.get(agentId);
+                if (taskId) {
+                    void live?.query.stopTask(taskId);
+                }
+            },
             close() {
                 live?.query.close();
                 live = undefined;
@@ -128,7 +136,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             const query = live.query;
             const removeAbortListener = makeAbortListener(signal, () => void query.interrupt());
             try {
-                yield* readTurn(live.messages, signal);
+                yield* readTurn(live.messages, signal, tasks);
             } finally {
                 removeAbortListener();
             }
@@ -148,6 +156,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
                     model,
                     effort,
                     includePartialMessages: true,
+                    forwardSubagentText: true,
                     thinking: { type: 'adaptive', display: 'summarized' },
                     systemPrompt: { type: 'preset', preset: 'claude_code', append: session.systemPrompt },
                     permissionMode: options.permissionMode ?? 'default',
@@ -220,9 +229,15 @@ interface LiveQuery {
     effort: ClaudeEffort | undefined;
 }
 
-/** Translates Claude Code's messages up to the end of the turn into `AgentEvent`s. */
-async function* readTurn(messages: AsyncIterator<SDKMessage>, signal: AbortSignal): AsyncGenerator<AgentEvent> {
-    const thinkingBlocks = new Set<number>();
+/** Translates Claude Code's messages up to the end of the turn into `AgentEvent`s. A subagent's
+ *  messages carry the id of the tool call that started it, which becomes its `agentId`; `tasks`
+ *  maps running subagents to their Claude Code task ids. */
+async function* readTurn(
+    messages: AsyncIterator<SDKMessage>,
+    signal: AbortSignal,
+    tasks: Map<string, string>,
+): AsyncGenerator<AgentEvent> {
+    const thinkingBlocks = new Set<string>();
     const unfinishedTools = new Set<string>();
     let usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null;
         cache_creation_input_tokens?: number | null; } | undefined;
@@ -232,30 +247,30 @@ async function* readTurn(messages: AsyncIterator<SDKMessage>, signal: AbortSigna
             throw new Error('Claude Code stopped unexpectedly.');
         }
         const message = next.value;
-        // Subagents' messages carry the id of the tool call that started them
-        if ('parent_tool_use_id' in message && message.parent_tool_use_id) {
-            continue;
-        }
+        const agentId = ('parent_tool_use_id' in message && message.parent_tool_use_id) || undefined;
+        const agent = agentId ? { agentId } : {};
         if (message.type === 'stream_event') {
             const { event } = message;
             if (event.type === 'content_block_start' && event.content_block.type === 'thinking') {
-                thinkingBlocks.add(event.index);
+                thinkingBlocks.add(`${agentId}:${event.index}`);
             } else if (event.type === 'content_block_delta') {
                 if (event.delta.type === 'text_delta') {
-                    yield { kind: 'content', text: event.delta.text };
+                    yield { kind: 'content', text: event.delta.text, ...agent };
                 } else if (event.delta.type === 'thinking_delta') {
-                    yield { kind: 'reasoning', text: event.delta.thinking };
+                    yield { kind: 'reasoning', text: event.delta.thinking, ...agent };
                 }
-            } else if (event.type === 'content_block_stop' && thinkingBlocks.delete(event.index)) {
-                yield { kind: 'reasoning_end' };
+            } else if (event.type === 'content_block_stop' && thinkingBlocks.delete(`${agentId}:${event.index}`)) {
+                yield { kind: 'reasoning_end', ...agent };
             }
         } else if (message.type === 'assistant') {
-            usage = message.message.usage;
+            usage = agentId ? usage : message.message.usage;
             for (const block of message.message.content) {
                 if (block.type === 'tool_use' || block.type === 'mcp_tool_use' || block.type === 'server_tool_use') {
-                    unfinishedTools.add(block.id);
+                    if (!agentId) {
+                        unfinishedTools.add(block.id);
+                    }
                     const name = stripToolPrefix(block.name);
-                    yield { kind: 'tool_start', id: block.id, name, arguments: toRecord(block.input) };
+                    yield { kind: 'tool_start', id: block.id, name, arguments: toRecord(block.input), ...agent };
                 }
             }
         } else if (message.type === 'user' && Array.isArray(message.message.content)) {
@@ -263,19 +278,32 @@ async function* readTurn(messages: AsyncIterator<SDKMessage>, signal: AbortSigna
             for (const block of message.message.content) {
                 if (block.type === 'tool_result') {
                     hadResults = true;
-                    unfinishedTools.delete(block.tool_use_id);
+                    if (!agentId) {
+                        unfinishedTools.delete(block.tool_use_id);
+                        yield* endSubagent(block.tool_use_id, 'done');
+                    }
                     const text = typeof block.content === 'string' ? block.content : describeContent(block.content);
-                    yield { kind: 'tool_end', id: block.tool_use_id, result: { ok: !block.is_error, text } };
+                    yield { kind: 'tool_end', id: block.tool_use_id, result: { ok: !block.is_error, text }, ...agent };
                 }
             }
-            if (hadResults && unfinishedTools.size === 0) {
+            if (!agentId && hadResults && unfinishedTools.size === 0) {
                 yield { kind: 'step_end' };
             }
+        } else if (message.type === 'system' && message.subtype === 'task_started' && message.tool_use_id) {
+            const { tool_use_id: id } = message;
+            tasks.set(id, message.task_id);
+            const name = message.subagent_type ?? message.description;
+            yield { kind: 'agent_start', agentId: id, parentToolCallId: id, name };
+        } else if (message.type === 'system' && message.subtype === 'task_notification' && message.tool_use_id) {
+            yield* endSubagent(message.tool_use_id, message.status === 'completed' ? 'done' : message.status);
         } else if (message.type === 'result') {
             if (usage) {
                 const promptTokens = usage.input_tokens + (usage.cache_read_input_tokens ?? 0)
                     + (usage.cache_creation_input_tokens ?? 0);
                 yield { kind: 'metrics', metrics: { promptTokens, outputTokens: usage.output_tokens } };
+            }
+            for (const id of tasks.keys()) {
+                yield* endSubagent(id, 'stopped');
             }
             for (const id of unfinishedTools) {
                 yield { kind: 'tool_end', id, result: makeNotRunResult(signal) };
@@ -284,6 +312,12 @@ async function* readTurn(messages: AsyncIterator<SDKMessage>, signal: AbortSigna
                 throw new Error(message.errors.join('\n') || `Claude Code failed (${message.subtype}).`);
             }
             return;
+        }
+    }
+
+    function* endSubagent(agentId: string, status: Exclude<SubagentStatus, 'running'>): Generator<AgentEvent> {
+        if (tasks.delete(agentId)) {
+            yield { kind: 'agent_end', agentId, status };
         }
     }
 }

@@ -20,6 +20,8 @@ import type {
     MarginNote,
     MarkdownRenderers,
     OutputPlugin,
+    SubagentRecord,
+    SubagentStatus,
     TextPostProcessor,
     ToolCallRecord,
     ToolPlugin,
@@ -605,15 +607,17 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                 />
             ) : undefined;
             return (
-                <ToolCallCard
-                    key={tc.id}
-                    record={tc}
-                    renderCard={p.toolRenderMap.get(tc.name)}
-                    annotation={annotation}
-                    onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
-                    onAddNote={() => handleAddNote(blockKey)}
-                    marginNotes={marginNotes}
-                />
+                <React.Fragment key={tc.id}>
+                    <ToolCallCard
+                        record={tc}
+                        renderCard={p.toolRenderMap.get(tc.name)}
+                        annotation={annotation}
+                        onChangeAnnotation={patch => handleSetAnnotation(blockKey, patch)}
+                        onAddNote={() => handleAddNote(blockKey)}
+                        marginNotes={marginNotes}
+                    />
+                    {tc.agent && <SubagentView agent={tc.agent} turnProps={p} />}
+                </React.Fragment>
             );
         }
         if (part.kind === 'questions') {
@@ -670,6 +674,36 @@ function getLegacyParts(turn: ChatTurn): TurnPart[] {
 }
 
 const EMPTY_PRIOR: readonly PriorTurnEntry[] = [];
+const SUBAGENT_STATUS_LABELS: Record<SubagentStatus, string> = {
+    running: 'Running',
+    done: 'Done',
+    stopped: 'Stopped',
+    failed: 'Failed',
+};
+
+/** A subagent's transcript under the tool call that started it, with a Stop button while it runs. */
+function SubagentView(p: { agent: SubagentRecord; turnProps: AssistantTurnViewProps }) {
+    const { agent } = p;
+    const isRunning = agent.status === 'running';
+    return (
+        <div className={`arc-subagent arc-subagent-${agent.status}`}>
+            <div className="arc-subagent-header" title={t("Only the subagent's report reaches the agent")}>
+                <span className="arc-subagent-name">
+                    {[agent.name ?? t('Subagent'), agent.model].filter(Boolean).join(' · ')}
+                </span>
+                <span className="arc-subagent-status">{t(SUBAGENT_STATUS_LABELS[agent.status])}</span>
+                {isRunning && (
+                    <button type="button" className="arc-btn arc-btn-danger"
+                        onClick={() => p.turnProps.controller.stopAgent(agent.id)}>
+                        {t('Stop')}
+                    </button>
+                )}
+            </div>
+            <AssistantTurnView {...p.turnProps} turn={agent.turn} isStreaming={isRunning} canRetry={false}
+                priorAssistantTurns={EMPTY_PRIOR} />
+        </div>
+    );
+}
 const PATH_LINE_RE = /^(.*?):(\d+)(?::\d+)?$/;
 
 function parsePathWithLine(rawPath: string): { path: string; line?: number } {

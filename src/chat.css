@@ -539,6 +539,30 @@
     padding-left: var(--arc-gutter-width);
 }
 
+.arc-subagent {
+    margin-left: var(--arc-gutter-width);
+    padding: 6px 0 6px 12px;
+    border-left: 2px solid var(--arc-border-strong);
+}
+
+.arc-subagent-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--arc-text-muted);
+    font-size: 0.85em;
+}
+
+.arc-subagent-name {
+    font-weight: 600;
+}
+
+.arc-stop-confirm {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
 .arc-handoff {
     display: flex;
     align-items: center;

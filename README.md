@@ -16,7 +16,9 @@ workspaces (real folders + real Node.js execution).
 - **Pluggable agent harnesses:** `ChatController` runs turns through `AgentHarness`es;
   `makeApiHarness(provider)` (used when you pass `provider`) runs the tool loop for an inference
   API, and other harnesses can run their own loop and tools. Pass several `harnesses` to let the
-  user switch between them (and their models) mid-conversation.
+  user switch between them (and their models) mid-conversation. Subagents (Claude Code's, or the
+  API harness's `spawn_agent` with `makeApiHarness(provider, { subagents: true })`) appear under
+  the tool call that started them, each with its own Stop button.
 - **Pluggable tool & workspace modes:**
   - **Web mode (`agentic-react-chat/web-sandbox`):** `makeBrowserWorkspacePlugin` gives IndexedDB
     file storage (upload/download outside LLM context + storage quota estimate), multi-file

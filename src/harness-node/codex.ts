@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-import { executeToolCall, makeNotRunResult } from '../harnesses/api-harness.js';
+import { executeToolCall, makeAbortListener, makeNotRunResult } from '../harnesses/api-harness.js';
 import { makeAsyncQueue, type AsyncQueue } from '../harnesses/async-queue.js';
 import type {
     AgentEvent,
@@ -15,7 +15,7 @@ import type {
     ToolExecutionContext,
 } from '../types.js';
 import { planHarnessInput } from './handoff.js';
-import { askPermission, makeAbortListener, toRecord } from './harness-utils.js';
+import { askPermission, toRecord } from './harness-utils.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 

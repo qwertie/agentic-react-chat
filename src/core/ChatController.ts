@@ -1,4 +1,4 @@
-import { makeApiHarness } from '../harnesses/api-harness.js';
+import { FollowupInterrupt, makeApiHarness } from '../harnesses/api-harness.js';
 import { t } from '../i18n.js';
 import { WatchableBase } from '../reactivity.js';
 import { makeIndexedDBStore } from '../store/indexeddb-store.js';
@@ -26,6 +26,7 @@ import type {
     ThreadSearchHit,
     ThreadStore,
     ToolExecutionContext,
+    SubagentRecord,
     ToolPlugin,
     TurnMetrics,
     TurnPart,
@@ -40,7 +41,7 @@ const DEFAULT_DRAFT_STORAGE_KEY = 'arc.drafts';
 const DEFAULT_FOLLOWUP_DELAY_MS = 10_000;
 const NO_FOLLOWUPS: readonly FollowupEntry[] = [];
 /** Abort reasons, which harnesses pass on to the agent (e.g. for tools that didn't run). */
-const FOLLOWUP_INTERRUPT = new Error('the user interrupted to send a new message');
+const FOLLOWUP_INTERRUPT = new FollowupInterrupt('the user interrupted to send a new message');
 const USER_STOP = new Error('the user stopped the agent');
 const AUTO_TITLE_SYSTEM_PROMPT =
     'Generate a concise 3-6 word title for this conversation. Output only the title without quotes.';
@@ -804,6 +805,22 @@ export class ChatController extends WatchableBase {
         this.notify();
     }
 
+    /** Number of subagents running in the selected conversation, which `stop` also stops. */
+    get runningSubagents(): number {
+        const live = this._activeThreadId === undefined ? undefined : this.liveTurns.get(this._activeThreadId);
+        return live?.toolCalls?.filter(call => call.agent?.status === 'running').length ?? 0;
+    }
+
+    /** Stops one running subagent (`SubagentRecord.id`) in the selected conversation. */
+    stopAgent(agentId: string): void {
+        const threadId = this._activeThreadId;
+        if (threadId) {
+            for (const harness of this._harnesses) {
+                this.sessions.get(makeSessionKey(threadId, harness.id))?.stopAgent?.(agentId);
+            }
+        }
+    }
+
     /** Sets the default effort level for future prompts. */
     setEffort(effort: EffortLevel | undefined): void {
         this._effort = effort;
@@ -1330,6 +1347,12 @@ export class ChatController extends WatchableBase {
                 context: this.makeToolExecutionContext(threadId, assistantTurn, captured, abortController.signal),
             });
             for await (const event of events) {
+                if (event.agentId !== undefined) {
+                    applySubagentEvent(assistantTurn, event.agentId, event);
+                    this.syncTurnInWindow(threadId, assistantTurn);
+                    this.notify();
+                    continue;
+                }
                 if (event.kind === 'step_end') {
                     stepStartedAt = performance.now();
                     isNewStep = true;
@@ -1344,7 +1367,14 @@ export class ChatController extends WatchableBase {
                     }
                     isNewStep = false;
                 }
-                this.applyAgentEvent(threadId, assistantTurn, event);
+                applyAgentEvent(assistantTurn, event);
+                if (event.kind === 'metrics' && this._activeThreadId === threadId) {
+                    this._contextUsage = deriveContextUsageFromMetrics(
+                        event.metrics,
+                        this.getMaxContext(),
+                        this._contextUsage.usedTokens,
+                    );
+                }
                 this.syncTurnInWindow(threadId, assistantTurn);
                 this.notify();
                 // Tools of a step always finish; a Send soon message waits for `step_end`.
@@ -1358,6 +1388,7 @@ export class ChatController extends WatchableBase {
             }
         } finally {
             assistantTurn.completedAt = Date.now();
+            stopSubagents(assistantTurn);
             await this.store.saveTurns(threadId, [assistantTurn]);
             const updatedTurns = [...priorTurns, assistantTurn];
             await this.updateThreadMetaAfterTurns(threadId, updatedTurns, captured);
@@ -1370,40 +1401,6 @@ export class ChatController extends WatchableBase {
             return abortController.signal.reason === FOLLOWUP_INTERRUPT ? 'interrupted' : 'stopped';
         }
         return assistantTurn.error ? 'failed' : 'done';
-    }
-
-    /** Records `event` on `turn`, the assistant turn of `threadId` being run. */
-    private applyAgentEvent(
-        threadId: string,
-        turn: ChatTurn,
-        event: Exclude<AgentEvent, { kind: 'step_end' }>,
-    ): void {
-        if (event.kind === 'content' || event.kind === 'reasoning') {
-            const kind = event.kind === 'content' ? 'content' : 'reasoning';
-            turn[kind] = (turn[kind] ?? '') + event.text;
-            recordTextPart(turn, kind, event.text.length);
-        } else if (event.kind === 'tool_start') {
-            const { id, name, arguments: args } = event;
-            turn.toolCalls = [...(turn.toolCalls ?? []), { id, name, arguments: args, running: true }];
-            pushPart(turn, { kind: 'toolCalls', index: turn.toolCalls.length - 1 });
-        } else if (event.kind === 'tool_end') {
-            turn.toolCalls = turn.toolCalls?.map(item => (
-                item.id === event.id ? { ...item, running: false, result: event.result } : item
-            ));
-        } else if (event.kind === 'tool_discard') {
-            removeToolCall(turn, event.id);
-        } else if (event.kind === 'metrics') {
-            turn.metrics = event.metrics;
-            if (this._activeThreadId === threadId) {
-                this._contextUsage = deriveContextUsageFromMetrics(
-                    event.metrics,
-                    this.getMaxContext(),
-                    this._contextUsage.usedTokens,
-                );
-            }
-        } else if (event.kind === 'notice') {
-            turn.notice = event.text;
-        }
     }
 
     /** Gets the session of `threadId` in the harness `harnessId`, opening it on first use. */
@@ -1774,6 +1771,65 @@ function recordTextPart(turn: ChatTurn, kind: 'content' | 'reasoning', length: n
     } else {
         pushPart(turn, { kind, start: end - length, end });
     }
+}
+
+/** Records an event of the main agent on its `turn`. */
+function applyAgentEvent(turn: ChatTurn, event: AgentEvent): void {
+    if (event.kind === 'content' || event.kind === 'reasoning') {
+        const kind = event.kind === 'content' ? 'content' : 'reasoning';
+        turn[kind] = (turn[kind] ?? '') + event.text;
+        recordTextPart(turn, kind, event.text.length);
+    } else if (event.kind === 'tool_start') {
+        const { id, name, arguments: args } = event;
+        turn.toolCalls = [...(turn.toolCalls ?? []), { id, name, arguments: args, running: true }];
+        pushPart(turn, { kind: 'toolCalls', index: turn.toolCalls.length - 1 });
+    } else if (event.kind === 'tool_end') {
+        turn.toolCalls = turn.toolCalls?.map(item => (
+            item.id === event.id ? { ...item, running: false, result: event.result } : item
+        ));
+    } else if (event.kind === 'tool_discard') {
+        removeToolCall(turn, event.id);
+    } else if (event.kind === 'metrics') {
+        turn.metrics = event.metrics;
+    } else if (event.kind === 'notice') {
+        turn.notice = event.text;
+    }
+}
+
+/** Records an event of the subagent `agentId` under the tool call in `turn` that started it. */
+function applySubagentEvent(turn: ChatTurn, agentId: string, event: AgentEvent): void {
+    if (event.kind === 'agent_start') {
+        const { name, model } = event;
+        const agentTurn: ChatTurn = { id: agentId, role: 'assistant', parts: [], content: '', createdAt: Date.now() };
+        turn.toolCalls = turn.toolCalls?.map(call => (call.id === event.parentToolCallId
+            ? { ...call, agent: { id: agentId, name, model, status: 'running', turn: agentTurn } }
+            : call));
+    } else if (event.kind === 'agent_end') {
+        updateSubagents(turn, agent => agent.id === agentId, agent => ({
+            ...agent, status: event.status, turn: { ...agent.turn, completedAt: Date.now() },
+        }));
+    } else if (event.kind !== 'step_end') {
+        updateSubagents(turn, agent => agent.id === agentId, agent => {
+            const agentTurn = { ...agent.turn };
+            applyAgentEvent(agentTurn, event);
+            return { ...agent, turn: agentTurn };
+        });
+    }
+}
+
+/** Marks the subagents of `turn` that are still running as stopped. */
+function stopSubagents(turn: ChatTurn): void {
+    updateSubagents(turn, agent => agent.status === 'running', agent => ({ ...agent, status: 'stopped' }));
+}
+
+function updateSubagents(
+    turn: ChatTurn,
+    matches: (agent: SubagentRecord) => boolean,
+    update: (agent: SubagentRecord) => SubagentRecord,
+): void {
+    turn.toolCalls = turn.toolCalls?.map(call => (call.agent && matches(call.agent)
+        ? { ...call, agent: update(call.agent) }
+        : call));
 }
 
 function pushPart(turn: ChatTurn, part: TurnPart): void {

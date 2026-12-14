@@ -28,7 +28,7 @@ export interface RemoteRunRequest extends Pick<AgentRunRequest, 'model' | 'effor
     workingFolder?: string;
 }
 
-/** Messages from `makeRemoteHarnesses` to `serveHarnessSocket`. */
+/** Messages from `makeRemoteHarnesses` to a `HarnessHost`. */
 export type HarnessClientMessage =
     | { type: 'listModels'; requestId: number; harnessId: string }
     | { type: 'generateText'; requestId: number; harnessId: string; request: Omit<TextRequest, 'signal'> }
@@ -41,12 +41,14 @@ export type HarnessClientMessage =
         tools: readonly ProviderToolSpec[];
         request: RemoteRunRequest;
     }
-    | { type: 'abort'; runId: number; reason: string }
+    /** `followup` marks a `FollowupInterrupt`. */
+    | { type: 'abort'; runId: number; reason: string; followup: boolean }
+    | { type: 'stopAgent'; harnessId: string; threadId: string; agentId: string }
     | { type: 'toolResult'; callId: number; result: ToolCallResult }
     | { type: 'answer'; callId: number; record: QuestionRecord }
     | { type: 'closeSession'; harnessId: string; threadId: string };
 
-/** Messages from `serveHarnessSocket` to `makeRemoteHarnesses`. */
+/** Messages from a `HarnessHost` to `makeRemoteHarnesses`. */
 export type HarnessServerMessage =
     | { type: 'models'; requestId: number; models: readonly ModelInfo[] }
     | { type: 'text'; requestId: number; text: string }

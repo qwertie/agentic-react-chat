@@ -27,15 +27,6 @@ export async function askPermission(
     return { allow: false, reason };
 }
 
-/** Calls `onAbort` when `signal` aborts (now, if it has), returning a function that stops it. */
-export function makeAbortListener(signal: AbortSignal, onAbort: () => void): () => void {
-    if (signal.aborted) {
-        onAbort();
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-    return () => signal.removeEventListener('abort', onAbort);
-}
-
 /** Tool arguments from a harness as a record (`{}` if they aren't an object). */
 export function toRecord(value: unknown): Record<string, unknown> {
     return typeof value === 'object' && value !== null ? { ...value } : {};

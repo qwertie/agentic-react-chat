@@ -1,3 +1,4 @@
+import { FollowupInterrupt } from '../harnesses/api-harness.js';
 import {
     parseSocketMessage,
     type HarnessClientMessage,
@@ -63,7 +64,9 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
             } else if (message.type === 'run') {
                 await run(message);
             } else if (message.type === 'abort') {
-                runs.get(message.runId)?.abort(new Error(message.reason));
+                runs.get(message.runId)?.abort(new (message.followup ? FollowupInterrupt : Error)(message.reason));
+            } else if (message.type === 'stopAgent') {
+                sessions.get(makeSessionKey(message.harnessId, message.threadId))?.stopAgent?.(message.agentId);
             } else if (message.type === 'toolResult' || message.type === 'answer') {
                 calls.get(message.callId)?.(message);
                 calls.delete(message.callId);

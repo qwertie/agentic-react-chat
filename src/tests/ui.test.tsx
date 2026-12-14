@@ -9,7 +9,7 @@ import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
 import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeRemoteWorkspacePlugin } from '../plugins/remote-workspace.js';
 import { makeMemoryStore } from '../store/memory-store.js';
-import type { InferenceEvent, InferenceProvider } from '../types.js';
+import type { AgentHarness, InferenceEvent, InferenceProvider } from '../types.js';
 
 afterEach(() => {
     cleanup();
@@ -320,6 +320,38 @@ describe('AgentChat end-to-end UI', () => {
         expect(container.querySelector('.arc-unseen')).toHaveAttribute('title', "This isn't visible to the agent");
         await controller.send('two');
         await waitFor(() => expect(container.querySelector('.arc-handoff')).toHaveTextContent('Thinker → Mock'));
+    });
+
+    it('shows a subagent under its tool call and confirms before Stop stops it too', async () => {
+        const stopped: string[] = [];
+        const harness: AgentHarness = {
+            id: 'fake',
+            openSession: () => ({
+                async *run({ context }) {
+                    yield { kind: 'tool_start', id: 't1', name: 'spawn_agent', arguments: {} };
+                    yield { kind: 'agent_start', agentId: 't1', parentToolCallId: 't1', name: 'helper' };
+                    yield { kind: 'content', text: 'Subagent at work', agentId: 't1' };
+                    await new Promise(resolve => context.signal.addEventListener('abort', resolve, { once: true }));
+                },
+                stopAgent: agentId => stopped.push(agentId),
+            }),
+        };
+        const controller = new ChatController({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false });
+        const run = controller.send('go');
+        const { container } = render(<AgentChat controller={controller} />);
+        await waitFor(() => expect(container.querySelector('.arc-subagent')).toHaveTextContent('Subagent at work'));
+        const subagent = container.querySelector<HTMLElement>('.arc-subagent')!;
+        expect(within(subagent).getByText('helper')).toBeInTheDocument();
+        fireEvent.click(within(subagent).getByRole('button', { name: 'Stop' }));
+        expect(stopped).toEqual(['t1']);
+
+        const composer = container.querySelector<HTMLElement>('.arc-composer')!;
+        fireEvent.click(within(composer).getByRole('button', { name: 'Stop' }));
+        expect(controller.busy).toBe(true);
+        expect(composer).toHaveTextContent('Also stop 1 running subagent(s)?');
+        fireEvent.click(within(composer).getByRole('button', { name: 'Stop all' }));
+        await run;
+        expect(controller.turns[1].toolCalls?.[0].agent?.status).toBe('stopped');
     });
 
     it('replaces Generate titles with a Settings button that shows settings in place of the conversation', async () => {

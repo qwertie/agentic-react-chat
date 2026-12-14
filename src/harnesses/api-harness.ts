@@ -14,24 +14,46 @@ import type {
 } from '../types.js';
 
 const DEFAULT_MAX_TOOL_ROUNDS = 20;
+const SPAWN_AGENT_TOOL = {
+    name: 'spawn_agent',
+    description: 'Runs a task in a subagent: a fresh agent with your tools but none of this conversation, '
+        + 'which works on the task and returns its report. Use it for self-contained work whose details would '
+        + 'clutter this conversation.',
+    parameters: {
+        type: 'object',
+        properties: {
+            name: { type: 'string', description: 'Short name for the subagent, e.g. "test runner".' },
+            task: { type: 'string', description: 'Complete instructions; the subagent sees nothing else.' },
+        },
+        required: ['task'],
+    },
+};
 
 /** Options for `makeApiHarness`. */
 export interface ApiHarnessOptions {
     /** Most model calls in one turn before it stops with a notice (default 20). */
     maxToolRounds?: number;
+    /** Offers the model a `spawn_agent` tool that runs a task in a subagent, shown under the call. */
+    subagents?: boolean;
 }
+
+/** Abort reason of a run interrupted to deliver a follow-up message: subagents finish first. */
+export class FollowupInterrupt extends Error {}
 
 type WireToolCall = NonNullable<ProviderMessage['toolCalls']>[number];
 
 /** Wraps an inference API in an `AgentHarness` that runs the tool loop itself, keeping each
  *  conversation's wire history append-only so servers can reuse their KV cache. */
 export function makeApiHarness(provider: InferenceProvider, options: ApiHarnessOptions = {}): AgentHarness {
-    const maxToolRounds = options.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
+    const settings = {
+        maxToolRounds: options.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS,
+        subagents: !!options.subagents,
+    };
     return {
         id: provider.id,
         getCapabilities: () => provider.getCapabilities?.() ?? {},
         listModels: provider.listModels?.bind(provider),
-        openSession: session => makeApiSession(provider, session, maxToolRounds),
+        openSession: session => makeApiSession(provider, session, settings),
         async generateText(request) {
             let text = '';
             const stream = provider.streamChat({
@@ -55,14 +77,22 @@ export function makeApiHarness(provider: InferenceProvider, options: ApiHarnessO
 function makeApiSession(
     provider: InferenceProvider,
     options: AgentSessionOptions,
-    maxToolRounds: number,
+    settings: { maxToolRounds: number; subagents: boolean },
 ): AgentSession {
-    const toolSpecs = options.tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
+    const { maxToolRounds } = settings;
+    const toolSpecs = [
+        ...options.tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
+        ...settings.subagents ? [SPAWN_AGENT_TOOL] : [],
+    ];
     const toolMap = new Map(options.tools.map(tool => [tool.name, tool]));
     /** The exact messages each assistant turn sent and received, replayed to keep the prefix. */
     let turnWireMessages = new Map<string, ProviderMessage[]>();
+    const subagentStops = new Map<string, AbortController>();
 
-    return { run };
+    return {
+        run,
+        stopAgent: agentId => subagentStops.get(agentId)?.abort(new Error('the user stopped this subagent')),
+    };
 
     async function* run(request: AgentRunRequest): AsyncGenerator<AgentEvent> {
         const { context } = request;
@@ -135,7 +165,7 @@ function makeApiSession(
                 for (const call of toolCalls) {
                     const result = cancelled || signal.aborted
                         ? makeNotRunResult(signal)
-                        : await executeToolCall(toolMap.get(call.name), call, context);
+                        : yield* runToolCall(call, request);
                     yield { kind: 'tool_end', id: call.id, result };
                     push({ role: 'tool', toolCallId: call.id, content: result.text, pictures: result.pictures });
                 }
@@ -158,6 +188,58 @@ function makeApiSession(
             messages.push(message);
             recorded.push(message);
         }
+    }
+
+    async function* runToolCall(
+        call: WireToolCall,
+        request: AgentRunRequest,
+    ): AsyncGenerator<AgentEvent, ToolCallResult> {
+        return settings.subagents && call.name === SPAWN_AGENT_TOOL.name
+            ? yield* runSubagent(call, request)
+            : await executeToolCall(toolMap.get(call.name), call, request.context);
+    }
+
+    /** Runs a `spawn_agent` call in a fresh session, reporting its events as those of `call.id`. */
+    async function* runSubagent(
+        call: WireToolCall,
+        request: AgentRunRequest,
+    ): AsyncGenerator<AgentEvent, ToolCallResult> {
+        const agentId = call.id;
+        const name = typeof call.arguments.name === 'string' ? call.arguments.name : undefined;
+        const task: ChatTurn = { id: `${agentId}/task`, role: 'user', content: String(call.arguments.task ?? ''),
+            createdAt: Date.now() };
+        const stop = new AbortController();
+        subagentStops.set(agentId, stop);
+        const { signal } = request.context;
+        const removeAbortListener = makeAbortListener(signal, () => {
+            if (!(signal.reason instanceof FollowupInterrupt)) {
+                stop.abort(signal.reason);
+            }
+        });
+        const child = makeApiSession(provider, { ...options, threadId: `${options.threadId}/${agentId}` },
+            { maxToolRounds, subagents: false });
+        let report = '';
+        let failure: unknown;
+        yield { kind: 'agent_start', agentId, parentToolCallId: call.id, name, model: request.model };
+        try {
+            const context = { ...request.context, turnId: agentId, signal: stop.signal };
+            for await (const event of child.run({ ...request, history: [task], context })) {
+                report += event.kind === 'content' ? event.text : '';
+                yield { ...event, agentId };
+            }
+        } catch (error) {
+            failure = error;
+        } finally {
+            removeAbortListener();
+            subagentStops.delete(agentId);
+        }
+        const status = stop.signal.aborted ? 'stopped' : failure ? 'failed' : 'done';
+        yield { kind: 'agent_end', agentId, status };
+        if (status === 'done') {
+            return { ok: true, text: report };
+        }
+        const why = status === 'stopped' ? describeStop(stop.signal) : String(failure);
+        return { ok: false, text: `The subagent ${status}: ${why}. Its partial report: ${report || '(none)'}` };
     }
 
     /** Builds wire messages for `history`, forgetting cached turns that are no longer in it. */
@@ -233,6 +315,15 @@ export async function executeToolCall(
             ms,
         };
     }
+}
+
+/** Calls `onAbort` when `signal` aborts (now, if it has), returning a function that stops it. */
+export function makeAbortListener(signal: AbortSignal, onAbort: () => void): () => void {
+    if (signal.aborted) {
+        onAbort();
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    return () => signal.removeEventListener('abort', onAbort);
 }
 
 /** The result of a tool call that `signal` stopped before it ran. */

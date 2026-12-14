@@ -115,3 +115,27 @@ entries last within each step.
   `item/tool/requestUserInput`, MCP elicitations and Codex's `turn/steer` are not handled.
   Codex "decline" vs "cancel" semantics are unverified. Strataq's server would need to host the
   harnesses to use them.
+
+## Subagents
+
+- **Events.** Every `AgentEvent` may carry `agentId`; `agent_start` (with `parentToolCallId`,
+  `name`, `model`) and `agent_end` (`done`/`stopped`/`failed`) bracket a subagent. The controller
+  nests a subagent's events into `ToolCallRecord.agent` (a `SubagentRecord` holding its own
+  `ChatTurn`) of the call that started it, so the main history stays as it was: the main agent
+  sees only the call's result (the report). The UI draws the nested turn under the tool card,
+  with a tooltip saying only the report reaches the agent.
+- **Stopping.** `AgentSession.stopAgent(agentId)` stops one subagent (Stop button on its view).
+  The composer's Stop asks "Also stop N running subagent(s)?" first when any run. **Interrupt**
+  (a `FollowupInterrupt` abort reason, which survives the WebSocket) lets subagents finish: the
+  main agent stops after the step that spawned them.
+- **API harness:** `makeApiHarness(provider, { subagents: true })` offers a `spawn_agent` tool
+  (`name`, `task`). The subagent is a fresh session with the same provider, model, system prompt
+  and tools (but no `spawn_agent`, so no nesting) and an abort controller of its own; its text
+  is the report. Its questions and HTML output still attach to the main turn.
+- **Claude Code:** Task/Agent subagents come from `task_started` (which links the task id to the
+  tool call) and messages with `parent_tool_use_id`; `forwardSubagentText: true` streams their
+  text. `stopAgent` calls `Query.stopTask`. Claude Code's interrupt stops subagents too, so there
+  Interrupt can't spare them. Subagents of subagents aren't shown (their parent call isn't in
+  the main turn).
+- **Codex:** not done. Its subagents are separate Codex threads (`collabAgentToolCall`,
+  `subAgentActivity`) whose notifications would need routing to the parent turn.

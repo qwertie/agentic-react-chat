@@ -36,7 +36,21 @@ export interface ToolCallRecord {
     result?: ToolCallResult;
     /** Set while the tool is still running. */
     running?: boolean;
+    /** The subagent this call started, if any. */
+    agent?: SubagentRecord;
 }
+
+/** A subagent started by a tool call. Only the call's result (its report) reaches the agent. */
+export interface SubagentRecord {
+    id: string;
+    name?: string;
+    model?: string;
+    status: SubagentStatus;
+    /** What the subagent did, shown under the tool call. */
+    turn: ChatTurn;
+}
+
+export type SubagentStatus = 'running' | 'done' | 'stopped' | 'failed';
 
 /** Durable reference to a workspace HTML file displayed in the right panel. */
 export interface HtmlFileLink {
@@ -322,8 +336,11 @@ export interface AgentSessionOptions {
 
 /** One conversation as seen by an `AgentHarness`. */
 export interface AgentSession {
-    /** Runs one agent turn, from the user's message until the agent stops. */
+    /** Runs one agent turn, from the user's message until the agent stops. Aborting the run's
+     *  signal with a `FollowupInterrupt` lets running subagents finish first. */
     run(request: AgentRunRequest): AsyncIterable<AgentEvent>;
+    /** Stops one subagent of the run in progress. */
+    stopAgent?(agentId: string): void;
     close?(): void | Promise<void>;
 }
 
@@ -337,7 +354,12 @@ export interface AgentRunRequest extends Pick<InferenceRequest, 'model' | 'effor
 }
 
 /** Events yielded by `AgentSession.run`. */
-export type AgentEvent =
+export type AgentEvent = AgentEventBody & {
+    /** The subagent (see `agent_start`) the event is about; absent for the main agent. */
+    agentId?: string;
+};
+
+type AgentEventBody =
     | Extract<InferenceEvent, { kind: 'content' | 'reasoning' | 'reasoning_end' }>
     | { kind: 'tool_start'; id: string; name: string; arguments: Record<string, unknown> }
     | { kind: 'tool_end'; id: string; result: ToolCallResult }
@@ -347,7 +369,10 @@ export type AgentEvent =
     /** Ends a step of the turn (a model call and its tool calls), a safe point to interrupt. */
     | { kind: 'step_end' }
     /** Non-fatal notice shown on the turn, e.g. the tool-round limit. */
-    | { kind: 'notice'; text: string };
+    | { kind: 'notice'; text: string }
+    /** Starts the subagent `agentId`, under the tool call that started it. */
+    | { kind: 'agent_start'; parentToolCallId: string; name?: string; model?: string }
+    | { kind: 'agent_end'; status: Exclude<SubagentStatus, 'running'> };
 
 /** Parameters for `AgentHarness.generateText`. */
 export interface TextRequest {

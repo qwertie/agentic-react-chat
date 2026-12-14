@@ -63,6 +63,8 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
         ? (caps.visionDisabledReason ?? t('Pictures are not available for this model'))
         : t('Attach picture');
     const efforts = controller.modelInfo?.efforts ?? DEFAULT_EFFORTS;
+    const runningSubagents = controller.runningSubagents;
+    const [confirmingStop, setConfirmingStop] = useState(false);
     const modelChoices = listModelChoices(controller);
     const harnessIds = [...new Set(modelChoices.map(choice => choice.harness.id))];
 
@@ -195,16 +197,26 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
                     </select>
                 )}
 
-                {controller.busy && (
+                {controller.busy && (confirmingStop && runningSubagents > 0 ? (
+                    <span className="arc-stop-confirm">
+                        <span>{t('Also stop {n} running subagent(s)?', { n: runningSubagents })}</span>
+                        <button type="button" className="arc-btn arc-btn-danger" onClick={stopAll}>
+                            {t('Stop all')}
+                        </button>
+                        <button type="button" className="arc-btn" onClick={() => setConfirmingStop(false)}>
+                            {t('Cancel')}
+                        </button>
+                    </span>
+                ) : (
                     <button
                         type="button"
                         className="arc-btn arc-btn-danger"
-                        onClick={() => controller.stop()}
+                        onClick={() => (runningSubagents > 0 ? setConfirmingStop(true) : controller.stop())}
                     >
                         {icons.stop}
                         <span>{t('Stop')}</span>
                     </button>
-                )}
+                ))}
                 <button
                     type="button"
                     className="arc-btn arc-btn-primary"
@@ -223,6 +235,11 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
             return;
         }
         void controller.send(controller.composerDraft, controller.composerPictures);
+    }
+
+    function stopAll() {
+        setConfirmingStop(false);
+        controller.stop();
     }
 
     function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
