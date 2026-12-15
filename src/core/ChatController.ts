@@ -2,7 +2,9 @@ import { FollowupInterrupt, makeApiHarness } from '../harnesses/api-harness.js';
 import { t } from '../i18n.js';
 import { WatchableBase } from '../reactivity.js';
 import { makeIndexedDBStore } from '../store/indexeddb-store.js';
-import { derivePreviewFromTurns, makeEmptyAnnotations, makeMemoryStore } from '../store/memory-store.js';
+import {
+    derivePreviewFromTurns, makeEmptyAnnotations, makeMemoryStore, makeUnlistedOverlay,
+} from '../store/memory-store.js';
 import type {
     AgentEvent,
     AgentHarness,
@@ -37,6 +39,7 @@ import { buildSystemPrompt } from './system-prompt.js';
 
 const DEFAULT_WINDOW_SIZE = 20;
 const NEW_CONVERSATION_KEY = '__new__';
+const DEFAULT_TYPE = 'chat';
 const DEFAULT_DRAFT_STORAGE_KEY = 'arc.drafts';
 const DEFAULT_FOLLOWUP_DELAY_MS = 10_000;
 const NO_FOLLOWUPS: readonly FollowupEntry[] = [];
@@ -190,7 +193,7 @@ export class ChatController extends WatchableBase {
     private _showArchived = false;
     private _autoTitleEnabled: boolean;
     private _groupByFolder: boolean;
-    private _settingsOpen = false;
+    private _activeType = DEFAULT_TYPE;
     private _followupMode: FollowupMode;
 
     private selectSeq = 0;
@@ -198,6 +201,9 @@ export class ChatController extends WatchableBase {
     private readonly pendingQuestions = new Map<string, PendingQuestionEntry>();
     private readonly followupQueues = new Map<string, readonly FollowupEntry[]>();
     private readonly drafts = new Map<string, { text: string; pictures: ImageAttachment[] }>();
+    private readonly unlistedIds = new Set<string>();
+    /** Keys of the conversations the user navigated away from, most recent last. */
+    private history: string[] = [];
     private preferNewOnInit = false;
 
     constructor(options: ChatControllerOptions) {
@@ -207,7 +213,8 @@ export class ChatController extends WatchableBase {
         this._plugins = options.plugins ? [...options.plugins] : [];
         this._systemPrompt = options.systemPrompt;
         this._workspace = findFirstWorkspace(this._plugins);
-        this.store = options.store ?? (typeof indexedDB !== 'undefined' ? makeIndexedDBStore() : makeMemoryStore());
+        const store = options.store ?? (typeof indexedDB !== 'undefined' ? makeIndexedDBStore() : makeMemoryStore());
+        this.store = makeUnlistedOverlay(store, this.unlistedIds);
         this.windowSize = options.windowSize ?? DEFAULT_WINDOW_SIZE;
         this.defaultTemperature = options.temperature;
         this.defaultMaxTokens = options.maxTokens;
@@ -367,10 +374,14 @@ export class ChatController extends WatchableBase {
         return this._groupByFolder;
     }
 
-    /** Whether the settings replace the conversation (which then counts as unselected) until a
-     *  conversation is chosen. */
-    get settingsOpen(): boolean {
-        return this._settingsOpen;
+    /** `ThreadMeta.type` of the selected conversation (default `'chat'`). */
+    get activeType(): string {
+        return this._activeType;
+    }
+
+    /** Whether `goBack` has a conversation to return to. */
+    get canGoBack(): boolean {
+        return this.history.some(key => key !== this.currentDraftKey());
     }
 
     /** How `send` delivers messages while the agent works in the selected conversation. */
@@ -408,7 +419,7 @@ export class ChatController extends WatchableBase {
             return;
         }
         if (this._threads.length > 0) {
-            await this.selectThread(this._threads[0].id);
+            await this.selectThreadCore(this._threads[0].id);
         } else {
             this.resetActiveThreadState();
             this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
@@ -418,7 +429,11 @@ export class ChatController extends WatchableBase {
 
     /** Switches to the unsent "new conversation" state, preserving any existing draft text/pictures. */
     startNewConversation(): void {
-        this._settingsOpen = false;
+        this.recordHistory(NEW_CONVERSATION_KEY);
+        this.startNewConversationCore();
+    }
+
+    private startNewConversationCore(): void {
         this.resetActiveThreadState();
         this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
         this.persistDrafts(NEW_CONVERSATION_KEY);
@@ -438,34 +453,49 @@ export class ChatController extends WatchableBase {
     }
 
     /** Creates and selects a fresh empty thread. */
-    async newThread(): Promise<ThreadMeta> {
-        return this.makeThread();
+    async newThread(type?: string): Promise<ThreadMeta> {
+        this.recordHistory();
+        return this.makeThread(undefined, type);
     }
 
-    private async makeThread(run?: AbortController): Promise<ThreadMeta> {
-        this._settingsOpen = false;
+    /** Selects a conversation that is kept in memory and left out of `threads`, e.g. a settings
+     *  page, starting it over in the current working folder. */
+    async openUnlisted(meta: Pick<ThreadMeta, 'id' | 'title' | 'type'>): Promise<void> {
+        this.unlistedIds.add(meta.id);
+        // Saved synchronously in memory, so a later navigation can supersede this selection
+        void this.store.saveThreadMeta(this.makeMeta(meta.id, meta.title, meta.type));
+        await this.selectThread(meta.id);
+    }
+
+    /** Returns to the conversation the user was in before, skipping deleted ones. */
+    async goBack(): Promise<void> {
+        let key = this.history.pop();
+        while (key === this.currentDraftKey()) {
+            key = this.history.pop();
+        }
+        if (key === NEW_CONVERSATION_KEY) {
+            this.startNewConversationCore();
+        } else if (key !== undefined) {
+            await this.selectThreadCore(key);
+        }
+    }
+
+    private async makeThread(run?: AbortController, type?: string): Promise<ThreadMeta> {
         const seq = ++this.selectSeq;
-        const now = Date.now();
-        const meta: ThreadMeta = {
-            id: makeId('thr'),
-            title: t('New chat'),
-            createdAt: now,
-            updatedAt: now,
-            workingFolder: this._workingFolder,
-            usedFolders: [],
-            turnCount: 0,
-        };
+        const meta = this.makeMeta(makeId('thr'), t('New chat'), type);
         await this.store.saveThreadMeta(meta);
         await this.refreshThreads();
         if (run) {
             this.runs.set(meta.id, run);
             moveEntry(this.panels, NEW_CONVERSATION_KEY, meta.id);
             moveEntry(this.followupQueues, NEW_CONVERSATION_KEY, meta.id);
+            this.history = this.history.map(key => (key === NEW_CONVERSATION_KEY ? meta.id : key));
         }
         if (seq !== this.selectSeq) {
             return meta;
         }
         this._activeThreadId = meta.id;
+        this._activeType = type ?? DEFAULT_TYPE;
         this._turns = [];
         this._windowStartIndex = 0;
         this._hasEarlierTurns = false;
@@ -480,7 +510,11 @@ export class ChatController extends WatchableBase {
 
     /** Selects an existing thread and loads its trailing turn window and annotations. */
     async selectThread(id: string): Promise<void> {
-        this._settingsOpen = false;
+        this.recordHistory(id);
+        await this.selectThreadCore(id);
+    }
+
+    private async selectThreadCore(id: string): Promise<void> {
         const seq = ++this.selectSeq;
         const meta = await this.store.getThreadMeta(id);
         if (!meta || seq !== this.selectSeq) {
@@ -494,6 +528,7 @@ export class ChatController extends WatchableBase {
             return;
         }
         this._activeThreadId = id;
+        this._activeType = meta.type ?? DEFAULT_TYPE;
         this._turns = win.turns;
         this._windowStartIndex = win.startIndex;
         this._hasEarlierTurns = win.hasEarlier;
@@ -752,7 +787,7 @@ export class ChatController extends WatchableBase {
         await this.refreshThreads();
         if (archived && !this._showArchived && this._activeThreadId === id) {
             if (this._threads.length > 0) {
-                await this.selectThread(this._threads[0].id);
+                await this.selectThreadCore(this._threads[0].id);
             } else {
                 this.resetActiveThreadState();
                 this.notify();
@@ -777,6 +812,7 @@ export class ChatController extends WatchableBase {
         this.panels.delete(id);
         this.followupQueues.delete(id);
         this.drafts.delete(id);
+        this.history = this.history.filter(key => key !== id);
         this.persistDrafts();
 
         await this.annotationWrites.get(id)?.catch(() => undefined);
@@ -784,7 +820,7 @@ export class ChatController extends WatchableBase {
         await this.refreshThreads();
         if (this._activeThreadId === id) {
             if (this._threads.length > 0) {
-                await this.selectThread(this._threads[0].id);
+                await this.selectThreadCore(this._threads[0].id);
             } else {
                 this.resetActiveThreadState();
                 this.notify();
@@ -870,12 +906,6 @@ export class ChatController extends WatchableBase {
     /** Sets whether `ThreadList` groups conversations under their working folders. */
     setGroupByFolder(enabled: boolean): void {
         this._groupByFolder = enabled;
-        this.notify();
-    }
-
-    /** Shows the settings in place of the conversation until a conversation is chosen. */
-    openSettings(): void {
-        this._settingsOpen = true;
         this.notify();
     }
 
@@ -1079,6 +1109,21 @@ export class ChatController extends WatchableBase {
 
     private currentDraftKey(): string {
         return this._activeThreadId ?? NEW_CONVERSATION_KEY;
+    }
+
+    /** Remembers the selected conversation for `goBack`, unless `nextKey` selects it again. */
+    private recordHistory(nextKey?: string): void {
+        if (nextKey !== this.currentDraftKey()) {
+            this.history.push(this.currentDraftKey());
+        }
+    }
+
+    private makeMeta(id: string, title: string, type: string | undefined): ThreadMeta {
+        const now = Date.now();
+        return {
+            id, title, type, createdAt: now, updatedAt: now, workingFolder: this._workingFolder, usedFolders: [],
+            turnCount: 0,
+        };
     }
 
     private captureRunSettings(overrides?: SendOverrides): CapturedRunSettings {
@@ -1727,6 +1772,7 @@ export class ChatController extends WatchableBase {
     private resetActiveThreadState(): void {
         this.selectSeq += 1;
         this._activeThreadId = undefined;
+        this._activeType = DEFAULT_TYPE;
         this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
         this._turns = [];
         this._windowStartIndex = 0;

@@ -13,7 +13,7 @@ export interface ThreadListProps {
     controller: ChatController;
     className?: string;
     style?: React.CSSProperties;
-    /** Builds the footer tray from its built-in items (default: just those, i.e. the Settings
+    /** Builds the footer tray from its built-in items (default: just those, i.e. the Back
      *  button). */
     renderFooter?: (defaultItems: ReactNode) => ReactNode;
 }
@@ -33,9 +33,9 @@ interface ContextMenuState {
 }
 
 /** Sidebar listing threads with full-conversation search, inline rename, a right-click context
- *  menu (Settle, Rename, Archive, Delete) and a Settings button. Active and settled threads go in
+ *  menu (Settle, Rename, Archive, Delete) and a Back button. Active and settled threads go in
  *  two `TreeList`s, which group them under working folders if `controller.groupByFolder`, and
- *  which share one selection: the active thread (none while settings are open). */
+ *  which share one selection: the active thread (none if it is unlisted). */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     const controller = useWatched(p.controller);
     const { icons } = useChatConfig();
@@ -91,8 +91,8 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         }
     }
 
-    const selectedKey = controller.settingsOpen ? undefined : controller.activeThreadId ?? DRAFT_KEY;
-    const selection = useMemo(() => new Set(selectedKey ? [selectedKey] : []), [selectedKey]);
+    const selectedKey = controller.activeThreadId ?? DRAFT_KEY;
+    const selection = useMemo(() => new Set([selectedKey]), [selectedKey]);
 
     useEffect(() => {
         if (!menu) {
@@ -137,16 +137,16 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         menuThread && controller.isThreadBusy(menuThread.id),
     );
     const showDraftRow = controller.hasNewConversationDraft;
-    const settingsButton = (
+    const backButton = (
         <button
             type="button"
-            className="arc-icon-btn"
-            title={t('Settings')}
-            aria-label={t('Settings')}
-            aria-pressed={controller.settingsOpen}
-            onClick={() => controller.openSettings()}
+            className="arc-icon-btn arc-back-btn"
+            title={t('Back')}
+            aria-label={t('Back')}
+            disabled={!controller.canGoBack}
+            onClick={() => void controller.goBack()}
         >
-            {icons.settings}
+            {icons.back}
         </button>
     );
 
@@ -191,7 +191,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
             </div>
 
             <div className="arc-thread-list-foot">
-                {p.renderFooter ? p.renderFooter(settingsButton) : settingsButton}
+                {p.renderFooter ? p.renderFooter(backButton) : backButton}
             </div>
 
             {menu && isDraftMenu && (

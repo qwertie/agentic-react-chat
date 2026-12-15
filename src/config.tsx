@@ -26,6 +26,7 @@ export interface ChatIcons {
     /** Marks the first line of a tool call. */
     toolCall?: ReactNode;
     settings?: ReactNode;
+    back?: ReactNode;
 }
 
 /** Props passed to a custom file editor plugged into `FileEditorTab`. */
@@ -144,4 +145,5 @@ const defaultIcons: Required<ChatIcons> = {
             + 'a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09'
             + 'a1.65 1.65 0 0 0-1.51 1z'}/>
     </>),
+    back: svgIcon(<><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></>),
 };

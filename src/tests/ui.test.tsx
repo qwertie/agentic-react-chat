@@ -371,7 +371,7 @@ describe('AgentChat end-to-end UI', () => {
         expect(screen.queryByText('Generate titles')).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-        expect(screen.getByRole('region', { name: 'Settings' })).toHaveTextContent('Custom setting');
+        expect(await screen.findByRole('region', { name: 'Settings' })).toHaveTextContent('Custom setting');
         expect(container.querySelector('.arc-message-list')).toBeNull();
         expect(container.querySelector('.arc-active')).toBeNull();
         fireEvent.click(screen.getByRole('checkbox', { name: 'Generate titles' }));
@@ -457,7 +457,7 @@ describe('AgentChat end-to-end UI', () => {
         const folderName = () => container.querySelector(`[data-thread-id="${alphaId}"] .arc-thread-folder-name`);
         expect(folderName()).toHaveTextContent(/^alpha$/);
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Group by working folder' }));
+        fireEvent.click(await screen.findByRole('checkbox', { name: 'Group by working folder' }));
         expect(folderName()).toBeNull();
 
         const folders = [...container.querySelectorAll('.arc-thread-folder')].map(el => el.textContent);
@@ -490,10 +490,32 @@ describe('AgentChat end-to-end UI', () => {
 
     it('Regression_2026_12_9 keeps settings open when they open during thread creation', async () => {
         const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
+        render(<AgentChat controller={controller} />);
         const pending = controller.newThread();
-        controller.openSettings();
+        fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
         await pending;
-        expect(controller.settingsOpen).toBe(true);
+        await waitFor(() => expect(controller.activeType).toBe('settings'));
+    });
+
+    it('Regression_2026_12_A shows settings without the right panel, and goes back with Back or X', async () => {
+        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
+        await controller.newThread();
+        controller.openPanelTab({ id: 'tab', kind: 'file', title: 'a.ts', path: 'a.ts' });
+        render(<AgentChat controller={controller} />);
+        for (const leave of ['Back', 'Close settings']) {
+            fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+            await screen.findByRole('region', { name: 'Settings' });
+            expect(screen.queryByRole('tab', { name: /a\.ts/ })).toBeNull();
+            fireEvent.click(screen.getByRole('button', { name: leave }));
+            await screen.findByRole('tab', { name: /a\.ts/ });
+        }
+    });
+
+    it('shows conversations of a custom type in their view', async () => {
+        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
+        await controller.newThread('image');
+        render(<AgentChat controller={controller} conversationViews={{ image: () => <p>Image studio</p> }} />);
+        expect(screen.getByText('Image studio')).toBeInTheDocument();
     });
 
     it('supports pluggable renderPanelTabs', async () => {

@@ -28,6 +28,26 @@ adornments, and pluggable storage and translation.
   inference APIs; Claude Code / Codex adapters in `./harness-node`). Design decisions and open
   questions for the harness work are logged in `docs/harness-notes.md`.
 
+## Code levels
+
+Code is split into four levels, from general to specific. Lower levels never import higher ones:
+
+1. **General-purpose** code that knows nothing about chat: `reactivity.ts`, `adapters/`,
+   `layout/`, `styles.ts`, `i18n.ts`, `harnesses/async-queue.ts`, `providers/sse.ts`.
+2. **Chat foundations** that any chat app could use: `types.ts`, `theme.ts`, `config.tsx`,
+   `store/`, `providers/`, `harnesses/` (API and remote protocol).
+3. **Modules**: special-purpose but designed to be combined freely: `core/`, `plugins/`,
+   `output/`, `harness-node/`, and the components except those below.
+4. **Assembled UI**: `AgentChat` and the screens only it shows (e.g. `SettingsView`), plus the
+   demo in `site/`. Modularity is optional here.
+
+Design new code for the lowest level it can reasonably go in, and consider splitting a feature
+across levels: e.g. `ChatController` (3) supports conversation types, while the Settings
+conversation exists only in `AgentChat` (4). This makes code more reusable, keeps lower levels
+easy to understand, and makes higher levels simpler. Brand-new code may start higher than it
+needs to if you're unsure how to generalize it; then add a comment like
+`// TODO: generalize this and move it to layout/`.
+
 ## The Programming Process (TPP)
 
 FOLLOW THIS PROCESS for all coding unless asked to "bypass" it or "prototype".

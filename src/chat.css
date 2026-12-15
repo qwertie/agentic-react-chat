@@ -410,6 +410,10 @@
     color: var(--arc-text-muted);
 }
 
+.arc-thread-list-foot .arc-back-btn {
+    margin-left: auto;
+}
+
 /* Settings, shown in place of the conversation */
 .arc-settings {
     flex: 1;
@@ -424,8 +428,15 @@
     padding-top: 40px;
 }
 
+.arc-settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+
 .arc-settings-title {
-    margin: 0 0 4px;
+    margin: 0;
     font-size: 16px;
     font-weight: 600;
 }
@@ -1247,15 +1258,16 @@
 
 .arc-composer-input {
     width: 100%;
-    min-height: 54px;
-    max-height: 220px;
+    min-height: 65px;
+    max-height: min(40vh, 400px);
+    field-sizing: content;
     padding: 8px 10px;
     border: 0;
     border-radius: var(--arc-radius-sm);
     background: transparent;
     color: var(--arc-text);
     font: inherit;
-    resize: vertical;
+    resize: none;
     outline: none;
 }
 
@@ -1274,7 +1286,7 @@
     display: inline-flex;
     align-items: center;
     position: relative;
-    flex: 1 1 240px;
+    flex: 1 1 160px;
     min-width: 0;
     max-width: 100%;
 }

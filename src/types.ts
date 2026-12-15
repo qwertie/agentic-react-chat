@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 /** Effort level sent with a prompt; `undefined` lets the model use its default. */
 export type EffortLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -183,6 +183,9 @@ export interface ThreadAnnotations {
 export interface ThreadMeta {
     id: string;
     title: string;
+    /** Picks the view that shows the conversation, e.g. in `AgentChat.conversationViews`
+     *  (default `'chat'`). */
+    type?: string;
     /** True once the user manually renamed the thread (prevents auto-title overwrite). */
     titleManual?: boolean;
     createdAt: number;
@@ -579,10 +582,4 @@ export interface ContextUsage {
     maxTokens?: number;
 }
 
-/** Style & class override for a named component part (appends `className` by default). */
-export interface PartStyle {
-    className?: string;
-    style?: CSSProperties;
-    /** Set true to replace the library's default structural class instead of appending. */
-    replaceClass?: boolean;
-}
+export type { PartStyle } from './styles.js';

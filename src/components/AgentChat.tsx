@@ -58,14 +58,23 @@ export interface AgentChatProps {
     fileContextActions?: readonly FileContextAction[];
     /** Builds the settings (shown in place of the conversation) from the built-in ones. */
     renderSettings?: (defaultItems: React.ReactNode) => React.ReactNode;
-    /** Builds the thread list's footer tray from its built-in items (the Settings button). */
+    /** Builds the thread list's footer tray from its built-in items (the Settings and Back
+     *  buttons). */
     renderThreadListFooter?: (defaultItems: React.ReactNode) => React.ReactNode;
+    /** Views of conversation types (`ThreadMeta.type`), besides the built-in `chat` and `settings`
+     *  views; unknown types use the `chat` view. */
+    conversationViews?: Readonly<Record<string, ConversationView>>;
     /** Builds what is pinned above the composer from the built-in `FollowupQueue`, e.g. to
      *  replace it with a custom view of `controller.followups`. */
     renderFollowups?: (defaultView: React.ReactNode) => React.ReactNode;
     className?: string;
     style?: React.CSSProperties;
 }
+
+/** Draws the selected conversation of some type in `AgentChat`. */
+export type ConversationView = (controller: ChatController) => React.ReactNode;
+
+const SETTINGS_ID = '__settings__';
 
 /** Top-level chat shell combining thread sidebar, message list, composer, and right panel. */
 export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
@@ -103,12 +112,9 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
 
     const followupQueue = <FollowupQueue controller={controller} />;
     const shellProps = themeProps(p.theme ?? config.theme, cx('arc-shell', p.className), p.style);
-
-    const chatColumn = (
-        <div className={cx('arc-chat-column', !sidebarOpen && 'arc-sidebar-closed')}>
-            {controller.settingsOpen ? (
-                <SettingsView controller={controller} renderSettings={p.renderSettings} />
-            ) : <MessageList
+    const views: Record<string, ConversationView> = {
+        chat: () => (
+            <MessageList
                 controller={controller}
                 emptyState={p.emptyState}
                 markdownRenderers={p.markdownRenderers}
@@ -127,7 +133,15 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
                         />
                     </div>
                 )}
-            />}
+            />
+        ),
+        settings: () => <SettingsView controller={controller} renderSettings={p.renderSettings} />,
+        ...p.conversationViews,
+    };
+
+    const chatColumn = (
+        <div className={cx('arc-chat-column', !sidebarOpen && 'arc-sidebar-closed')}>
+            {(views[controller.activeType] ?? views.chat)(controller)}
         </div>
     );
 
@@ -167,7 +181,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
 
             {sidebarOpen ? (
                 <SplitPane primary="left" size={p.leftWidth ?? 240} minSize={170} maxSize={420}>
-                    <ThreadList controller={controller} renderFooter={p.renderThreadListFooter} />
+                    <ThreadList controller={controller} renderFooter={renderThreadListFooter} />
                     {mainPane}
                 </SplitPane>
             ) : (
@@ -175,6 +189,29 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
             )}
         </div>
     );
+
+    function renderThreadListFooter(backButton: React.ReactNode) {
+        const items = (
+            <>
+                <button
+                    type="button"
+                    className="arc-icon-btn"
+                    title={t('Settings')}
+                    aria-label={t('Settings')}
+                    aria-pressed={controller.activeType === 'settings'}
+                    onClick={handleOpenSettings}
+                >
+                    {config.icons.settings}
+                </button>
+                {backButton}
+            </>
+        );
+        return p.renderThreadListFooter ? p.renderThreadListFooter(items) : items;
+    }
+
+    function handleOpenSettings() {
+        void controller.openUnlisted({ id: SETTINGS_ID, title: t('Settings'), type: 'settings' });
+    }
 
     function handleClickPath(path: string, line?: number) {
         controller.openPanelTab({

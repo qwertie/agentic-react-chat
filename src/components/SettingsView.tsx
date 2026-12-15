@@ -1,5 +1,6 @@
 import React, { type ReactNode } from 'react';
 
+import { useChatConfig } from '../config.js';
 import type { ChatController, FollowupMode } from '../core/ChatController.js';
 import { t } from '../i18n.js';
 import { reactive, useWatched } from '../reactivity.js';
@@ -13,10 +14,11 @@ export interface SettingsViewProps extends PartStyle {
     renderSettings?: (defaultItems: ReactNode) => ReactNode;
 }
 
-/** Settings that `AgentChat` shows in place of the conversation: Show archived, Generate titles,
+/** Settings that `AgentChat` shows as an unlisted conversation: Show archived, Generate titles,
  *  Group by working folder and Followup behavior, plus whatever `renderSettings` adds. */
 export const SettingsView = reactive(function SettingsView(p: SettingsViewProps) {
     const controller = useWatched(p.controller);
+    const { icons } = useChatConfig();
     const defaultItems = (
         <>
             <SettingToggle label={t('Show archived')} checked={controller.showArchived}
@@ -38,7 +40,15 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
     );
     return (
         <section {...makePartProps(p, 'arc-settings')} aria-label={t('Settings')}>
-            <h2 className="arc-settings-title">{t('Settings')}</h2>
+            <div className="arc-settings-head">
+                <h2 className="arc-settings-title">{t('Settings')}</h2>
+                {controller.canGoBack && (
+                    <button type="button" className="arc-icon-btn" title={t('Close settings')}
+                        aria-label={t('Close settings')} onClick={() => void controller.goBack()}>
+                        {icons.close}
+                    </button>
+                )}
+            </div>
             {p.renderSettings ? p.renderSettings(defaultItems) : defaultItems}
         </section>
     );

@@ -1513,6 +1513,89 @@ describe('conversation isolation', () => {
     });
 });
 
+describe('navigation', () => {
+    const page = { id: 'page', title: 'Page', type: 'page' };
+
+    it('Regression_2026_12_A opens an unlisted conversation apart from the last one and storage', async () => {
+        const store = makeMemoryStore();
+        const ctrl = makeIdleController(store);
+        ctrl.setWorkingFolder('/repo');
+        const chat = await ctrl.newThread();
+        ctrl.openPanelTab({ id: 'file', kind: 'file', title: 'File' });
+        await ctrl.openUnlisted(page);
+        expect(ctrl.activeThreadId).toBe('page');
+        expect(ctrl.activeType).toBe('page');
+        expect(ctrl.rightPanelOpen).toBe(false);
+        expect(ctrl.workingFolder).toBe('/repo');
+        expect(ctrl.threads.map(thread => thread.id)).toEqual([chat.id]);
+        expect(await store.getThreadMeta('page')).toBeUndefined();
+        await ctrl.setSearchQuery('Page');
+        expect(ctrl.searchHits).toEqual([]);
+    });
+
+    it('goes back to where the user was, with its panel', async () => {
+        const ctrl = makeIdleController();
+        expect(ctrl.canGoBack).toBe(false);
+        const a = await ctrl.newThread();
+        ctrl.openPanelTab({ id: 'file', kind: 'file', title: 'File' });
+        const b = await ctrl.newThread();
+        await ctrl.selectThread(b.id);
+        await ctrl.openUnlisted(page);
+        await ctrl.goBack();
+        expect(ctrl.activeThreadId).toBe(b.id);
+        await ctrl.goBack();
+        expect(ctrl.activeThreadId).toBe(a.id);
+        expect(ctrl.activeType).toBe('chat');
+        expect(ctrl.rightPanelOpen).toBe(true);
+        await ctrl.goBack();
+        expect(ctrl.activeThreadId).toBeUndefined();
+        expect(ctrl.canGoBack).toBe(false);
+    });
+
+    it('goes back past deleted conversations and automatic selections', async () => {
+        const ctrl = makeIdleController();
+        const a = await ctrl.newThread();
+        const b = await ctrl.newThread();
+        const c = await ctrl.newThread();
+        await ctrl.deleteThread(b.id);
+        await ctrl.archiveThread(c.id, true);
+        expect(ctrl.activeThreadId).toBe(a.id);
+        await ctrl.goBack();
+        expect(ctrl.activeThreadId).toBeUndefined();
+        expect(ctrl.canGoBack).toBe(false);
+    });
+
+    it('Regression_2026_12_B lets later navigation supersede opening an unlisted conversation', async () => {
+        const ctrl = makeIdleController();
+        const opening = ctrl.openUnlisted(page);
+        ctrl.startNewConversation();
+        await opening;
+        expect(ctrl.activeType).toBe('chat');
+    });
+
+    it('Regression_2026_12_C goes back to a conversation sent from the draft during navigation', async () => {
+        const store = makeMemoryStore();
+        const gate = makeGate();
+        const save = store.saveThreadMeta.bind(store);
+        store.saveThreadMeta = async meta => {
+            await gate.promise;
+            return save(meta);
+        };
+        const ctrl = makeIdleController(store);
+        const sending = ctrl.send('hi');
+        await ctrl.openUnlisted(page);
+        gate.open();
+        await sending;
+        await ctrl.goBack();
+        expect(ctrl.activeThreadId).toBe(ctrl.threads[0].id);
+    });
+
+    function makeIdleController(store = makeMemoryStore()): ChatController {
+        const provider: InferenceProvider = { id: 'idle', async *streamChat() {} };
+        return new ChatController({ provider, store, draftStorageKey: false });
+    }
+});
+
 describe('model selection', () => {
     it('sends the chosen model, records it, and restores it with its thread', async () => {
         const { provider, calls } = makeScriptedProvider(() => reply('OK'));
