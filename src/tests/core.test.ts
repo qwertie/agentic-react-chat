@@ -545,6 +545,8 @@ describe('buildSystemPrompt', () => {
         expect(defaultPrompt).toContain('[!WARNING]');
         expect(defaultPrompt).toContain('[!NOTE]');
         expect(defaultPrompt).toContain('<details>');
+        expect(defaultPrompt).toContain('[^1]: ');
+        expect(defaultPrompt).toContain('^[The note.]');
         expect(defaultPrompt).toContain('Use search wisely.');
         expect(defaultPrompt).toContain('Workspace mode: browser.');
 

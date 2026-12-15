@@ -1023,6 +1023,52 @@
     cursor: pointer;
 }
 
+/* Footnotes: definitions stay collapsed where they are; references show the note on hover */
+.arc-footnote {
+    color: var(--arc-text-muted);
+    font-size: 0.9em;
+}
+
+.arc-footnote-summary {
+    cursor: pointer;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.arc-footnote-label {
+    margin-right: 4px;
+}
+
+.arc-footnote[open] .arc-footnote-preview {
+    display: none;
+}
+
+.arc-footnote-body {
+    padding-left: 1.2em;
+}
+
+.arc-footnote-ref {
+    padding: 0 1px;
+    color: var(--arc-accent);
+    cursor: help;
+}
+
+.arc-footnote-popover {
+    position: fixed;
+    z-index: 50;
+    max-width: min(28rem, calc(100vw - 16px));
+    max-height: 40vh;
+    overflow: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--arc-border-strong);
+    border-radius: var(--arc-radius-sm);
+    background: var(--arc-surface-elevated);
+    color: var(--arc-text);
+    font-size: 0.92em;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
 /* Text streamed in since the last Markdown render */
 .arc-md-fresh {
     animation: arc-fade-in 0.4s ease-out;

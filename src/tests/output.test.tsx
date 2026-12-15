@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { marked } from 'marked';
+import { Lexer } from 'marked';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -210,7 +210,7 @@ describe('MarkdownView', () => {
     });
 
     it('re-lexes only the last block and renders only the new rows of a streaming table', () => {
-        const lexer = vi.spyOn(marked, 'lexer');
+        const lexer = vi.spyOn(Lexer, 'lex');
         const codespan = vi.fn((_: { text: string }, fallback: () => React.ReactNode) => fallback());
         const renderers = { codespan };
         const view = (text: string) => (
@@ -220,7 +220,7 @@ describe('MarkdownView', () => {
         const table = 'Intro.\n\n| A |\n|---|\n| `one` |\n';
         const { rerender } = render(view(table));
         rerender(view(`${table}| \`two\` |\n`));
-        expect(lexer).toHaveBeenLastCalledWith('| A |\n|---|\n| `one` |\n| `two` |\n');
+        expect(lexer.mock.lastCall?.[0]).toBe('| A |\n|---|\n| `one` |\n| `two` |\n');
         expect(codespan.mock.calls.map(([arg]) => arg.text)).toEqual(['one', 'two']);
         lexer.mockRestore();
     });
@@ -410,6 +410,83 @@ describe('MarkdownView', () => {
         const span = container.querySelector('.arc-repeat');
         expect(span).not.toBeNull();
         expect(span).toHaveAttribute('title', 'Repeated from turn 1');
+    });
+
+    it('shows footnote definitions collapsed in place and their notes on hovering a reference', () => {
+        const markdown = [
+            'Water boils at 100 °C.[^1] Labels can be words.[^boil]',
+            '',
+            '[^1]: At 1 atm of **pressure**.',
+            '[^boil]: First line',
+            '    continues here.',
+        ].join('\n');
+        const { container } = render(<MarkdownView text={markdown} turnId="t1" turnIndex={0} />);
+
+        const defs = [...container.querySelectorAll<HTMLDetailsElement>('details.arc-footnote')];
+        expect(defs.map(d => d.open)).toEqual([false, false]);
+        expect(defs[0].querySelector('summary')).toHaveTextContent('1');
+        expect(defs[0].querySelector('.arc-footnote-body')).toHaveTextContent('At 1 atm of pressure.');
+        expect(defs[1].querySelector('summary')).toHaveTextContent('boil');
+        expect(defs[1].querySelector('.arc-footnote-body')).toHaveTextContent('First line continues here.');
+        const refs = [...container.querySelectorAll('.arc-footnote-ref')];
+        expect(refs.map(r => r.textContent)).toEqual(['1', 'boil']);
+        expect(container.querySelector('.arc-footnote-popover')).toBeNull();
+
+        fireEvent.mouseEnter(refs[0]);
+        expect(screen.getByRole('tooltip')).toHaveTextContent('At 1 atm of pressure.');
+        expect(screen.getByRole('tooltip').querySelector('strong')).toHaveTextContent('pressure');
+    });
+
+    it('keeps a footnote reference as plain text until its definition streams in', () => {
+        const view = (text: string) => (
+            <MarkdownView text={text} streaming streamRenderIntervalMs={0} turnId="t1" turnIndex={0} />
+        );
+        const intro = 'Claim.[^n] More.\n\n';
+        const { container, rerender } = render(view(intro));
+        expect(container.querySelector('.arc-footnote-ref')).toBeNull();
+        expect(container).toHaveTextContent('Claim.[^n] More.');
+
+        rerender(view(`${intro}[^n]: Source.`));
+        expect(container.querySelector('.arc-footnote-ref')).toHaveTextContent('n');
+    });
+
+    it('renders inline footnotes, including nested brackets, once they close', () => {
+        const { container, rerender } = render(
+            <MarkdownView text="Text^[a note [with brackets" streaming turnId="t1" turnIndex={0} />,
+        );
+        expect(container.querySelector('.arc-footnote-ref')).toBeNull();
+
+        rerender(<MarkdownView text="Text^[a note [with brackets] *here*] after." turnId="t1" turnIndex={0} />);
+        const ref = container.querySelector('.arc-footnote-ref')!;
+        expect(ref.closest('p')).toHaveTextContent('Text* after.');
+        fireEvent.focus(ref);
+        expect(screen.getByRole('tooltip')).toHaveTextContent('a note [with brackets] here');
+    });
+
+    it('Regression_2026_12_13 resolves nested footnotes and updates notes when a link definition arrives', () => {
+        const view = (text: string) => <MarkdownView text={text} streaming turnId="t1" turnIndex={0} />;
+        const { container, rerender } = render(view('> Claim.[^q]\n>\n> [^q]: See [source][s].\n\n'));
+        const ref = container.querySelector('.arc-footnote-ref')!;
+        expect(ref).toHaveTextContent('q');
+
+        rerender(view('> Claim.[^q]\n>\n> [^q]: See [source][s].\n\n[s]: https://example.com\n'));
+        fireEvent.mouseEnter(ref);
+        expect(screen.getByRole('tooltip').querySelector('a')).toHaveAttribute('href', 'https://example.com');
+    });
+
+    it('Regression_2026_12_14 skips code spans in inline footnotes and keeps a focused note shown', () => {
+        vi.useFakeTimers();
+        const { container } = render(<MarkdownView text={'Use^[the `]` key] after.'} turnId="t1" turnIndex={0} />);
+        const ref = container.querySelector('.arc-footnote-ref')!;
+        expect(ref.closest('p')).toHaveTextContent('Use* after.');
+
+        fireEvent.focus(ref);
+        fireEvent.mouseEnter(ref);
+        fireEvent.mouseLeave(ref);
+        act(() => {
+            vi.advanceTimersByTime(1000);
+        });
+        expect(screen.getByRole('tooltip')).toHaveTextContent('the ] key');
     });
 
     it('Bug_2026_12_sanitizeHref blocks data:text/html, javascript, and svg data images', () => {
