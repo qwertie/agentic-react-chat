@@ -4,6 +4,11 @@ A modular, stylable, reactive React library for building agentic chat interfaces
 in-browser sandboxed execution (IndexedDB virtual workspace + lazy QuickJS WASM) and desktop/server
 workspaces (real folders + real Node.js execution).
 
+**[Home page and live demo](https://qwertie.github.io/agentic-react-chat/)**: chat with a small
+model that runs entirely in your browser.
+
+![agentic-react-chat with a conversation list, a chat and an HTML preview](docs/images/chat-screenshot.png)
+
 ## Features
 
 - **Pit-of-success `<AgentChat>` shell** composed from standalone, reusable widgets:
