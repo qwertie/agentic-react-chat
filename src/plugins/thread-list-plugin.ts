@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import type { ChatIcons } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
 import type { ThreadMeta } from '../types.js';
 import { makeIdleTimePlugin } from './idle-time-plugin.js';
@@ -18,8 +19,9 @@ export interface ThreadListPlugin {
      *  reports none. */
     getStatus?(thread: ThreadMeta, ctx: ThreadListContext): ThreadRowStatus | undefined;
     /** Gets a button shown at the top right of `thread` in place of its status while the pointer
-     *  is over the thread or it has the focus, e.g. Settle. The first plugin's button wins. */
-    getCornerAction?(thread: ThreadMeta, ctx: ThreadListContext): Omit<ThreadMenuItem, 'submenu'> | undefined;
+     *  is over the thread or it has the focus, e.g. Settle. The button of the plugin whose section
+     *  holds the thread wins, and then the first plugin's. */
+    getCornerAction?(thread: ThreadMeta, ctx: ThreadListContext): ThreadCornerAction | undefined;
     /** Gets the earliest time after `ctx.now` when the plugin's sections or statuses of `threads`
      *  change, so that `ThreadList` is redrawn then. */
     getNextChange?(threads: readonly ThreadMeta[], ctx: ThreadListContext): number | undefined;
@@ -49,6 +51,8 @@ export interface ThreadSection {
     priority: number;
     /** Whether Ctrl+1, Ctrl+2... can open the section's threads, as in the main section. */
     hasHotkeys?: boolean;
+    /** Whether the section's threads show on one line: just the title and the status. */
+    isCompact?: boolean;
     includes(thread: ThreadMeta, ctx: ThreadListContext): boolean;
 }
 
@@ -60,6 +64,12 @@ export interface ThreadMenuItem {
     submenu?: readonly ThreadMenuItem[];
     disabled?: boolean;
     isDangerous?: boolean;
+}
+
+/** A button a plugin shows at the top right of a thread row (`ThreadListPlugin.getCornerAction`). */
+export interface ThreadCornerAction extends Omit<ThreadMenuItem, 'submenu'> {
+    /** An icon shown instead of the label, which becomes the button's tooltip. */
+    icon?: keyof ChatIcons;
 }
 
 /** A status a plugin shows at the top right of a thread row. */

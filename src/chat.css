@@ -310,6 +310,15 @@
     opacity: 0.72;
 }
 
+/* A row of a compact section, e.g. Settled: just the title and status */
+.arc-thread-item.arc-compact {
+    padding-block: 3px;
+}
+
+.arc-thread-item.arc-compact .arc-thread-title {
+    font-weight: 400;
+}
+
 /* The unsent new conversation, and threads whose composer holds an unsent draft */
 .arc-thread-item.arc-thread-draft,
 .arc-thread-item.arc-has-draft {
@@ -424,6 +433,10 @@
 
 .arc-thread-action:hover {
     background: var(--arc-accent-soft);
+}
+
+.arc-thread-action.arc-thread-action-icon {
+    color: var(--arc-text);
 }
 
 .arc-thread-action.arc-danger {

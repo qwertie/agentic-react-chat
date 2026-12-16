@@ -566,9 +566,10 @@ describe('AgentChat end-to-end UI', () => {
         controller.startNewConversation();
         controller.setWorkingFolder('/repo/beta');
         await controller.send('B');
+        const betaId = controller.activeThreadId!;
         const { container } = render(<AgentChat controller={controller} />);
-        const folderName = () => container.querySelector(`[data-thread-id="${alphaId}"] .arc-thread-path-tail`);
-        expect(folderName()).toHaveTextContent(/^\/alpha$/);
+        const folderName = () => container.querySelector(`[data-thread-id="${betaId}"] .arc-thread-path-tail`);
+        expect(folderName()).toHaveTextContent(/^\/beta$/);
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
         fireEvent.click(await screen.findByRole('switch', { name: 'Group by working folder' }));
         expect(folderName()).toBeNull();
@@ -892,6 +893,41 @@ describe('ThreadList rows', () => {
         expect(getSectionsAndTitles(container)).toEqual(['main', 'archived', 'settled', 'snoozed']);
         fireEvent.contextMenu(getThreadRow(container, 'settled'));
         expect(getMenuLabels()).toEqual(['Mark as unread', 'Rename', 'Delete']);
+    });
+
+    it('show compact rows in Settled, Snoozed and Archived, whose section\'s plugin restores them', async () => {
+        const meta = { turnCount: 1, workingFolder: 'C:\\work', preview: 'Some preview', harness: 'mock' };
+        const controller = await makeControllerWithThreads([
+            { title: 'main', ...meta },
+            { title: 'settled', settled: true, ...meta },
+            { title: 'snoozed', snoozedUntil: Date.now() + 60_000, settled: true, ...meta },
+            { title: 'archived', archived: true, settled: true, ...meta },
+        ]);
+        await controller.setShowArchived(true);
+        const { container } = render(<ThreadList controller={controller} />);
+        const main = getThreadRow(container, 'main');
+        expect(main).not.toHaveClass('arc-compact');
+        expect(main.querySelector('.arc-thread-meta')).not.toBeNull();
+        expect(within(main).getByRole('button', { name: 'Settle' })).toHaveTextContent('Settle');
+        for (const [title, action] of [['settled', 'Unsettle'], ['snoozed', 'Unsnooze'], ['archived', 'Unarchive']]) {
+            const row = getThreadRow(container, title);
+            expect(row).toHaveClass('arc-compact');
+            expect(row.querySelector('.arc-thread-meta, .arc-thread-path')).toBeNull();
+            expect(row.querySelector('.arc-thread-status')).toHaveTextContent(/\d/);
+            const button = within(row).getByRole('button', { name: action });
+            expect(button.textContent).toBe('');
+            expect(button.querySelector('svg')).not.toBeNull();
+        }
+
+        fireEvent.click(within(getThreadRow(container, 'archived')).getByRole('button', { name: 'Unarchive' }));
+        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual([
+            'main', 'Settled', 'settled', 'archived', 'Snoozed', 'snoozed',
+        ]));
+
+        fireEvent.click(within(getThreadRow(container, 'snoozed')).getByRole('button', { name: 'Unsnooze' }));
+        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual([
+            'main', 'Settled', 'settled', 'snoozed', 'archived',
+        ]));
     });
 
     it('snooze a thread from the menu until it wakes, showing Woke until it is opened', async () => {

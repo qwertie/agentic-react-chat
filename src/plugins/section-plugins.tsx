@@ -4,18 +4,19 @@ import { SettingToggle } from '../components/SettingControls.js';
 import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
 import type { ThreadMeta } from '../types.js';
-import type { ThreadListPlugin, ThreadMenuItem } from './thread-list-plugin.js';
+import type { ThreadCornerAction, ThreadListPlugin } from './thread-list-plugin.js';
 
 /** Key of the setting that turns on the Working section of `makeWorkingSectionPlugin`. */
 export const GROUP_WORKING_SETTING = 'groupWorking';
 
-/** Makes a `ThreadListPlugin` that settles threads, moving them to a Settled section, from the
- *  context menu or a button that replaces the status of a thread under the pointer. */
+/** Makes a `ThreadListPlugin` that settles threads, moving them to a compact Settled section,
+ *  from the context menu or a button that replaces the status of a thread under the pointer. */
 export function makeSettlePlugin(): ThreadListPlugin {
     return {
         id: 'settle',
         sections: [{
-            id: 'settled', label: 'Settled', order: 200, priority: 200, includes: thread => !!thread.settled,
+            id: 'settled', label: 'Settled', order: 200, priority: 200, isCompact: true,
+            includes: thread => !!thread.settled,
         }],
         getMenuItems: (thread, { controller }) => [makeSettleItem(thread, controller)],
         getCornerAction(thread, { controller }) {
@@ -24,33 +25,44 @@ export function makeSettlePlugin(): ThreadListPlugin {
         },
     };
 
-    function makeSettleItem(thread: ThreadMeta, controller: ChatController): ThreadMenuItem {
+    function makeSettleItem(thread: ThreadMeta, controller: ChatController): ThreadCornerAction {
         return {
             label: thread.settled ? t('Unsettle') : t('Settle'),
+            icon: thread.settled ? 'restore' : undefined,
             disabled: controller.isThreadBusy(thread.id),
             onSelect: () => void controller.setSettled(thread.id, !thread.settled),
         };
     }
 }
 
-/** Makes a `ThreadListPlugin` that archives threads, showing them (if the user chooses) in an
- *  Archived section. */
+/** Makes a `ThreadListPlugin` that archives threads, showing them (if the user chooses) in a
+ *  compact Archived section, where a button unarchives a thread under the pointer. */
 export function makeArchivePlugin(): ThreadListPlugin {
     return {
         id: 'archive',
         sections: [{
-            id: 'archived', label: 'Archived', order: 400, priority: 400, includes: thread => !!thread.archived,
+            id: 'archived', label: 'Archived', order: 400, priority: 400, isCompact: true,
+            includes: thread => !!thread.archived,
         }],
-        getMenuItems: (thread, { controller }) => [{
-            label: thread.archived ? t('Unarchive') : t('Archive'),
-            disabled: controller.isThreadBusy(thread.id),
-            onSelect: () => void controller.archiveThread(thread.id, !thread.archived),
-        }],
+        getMenuItems: (thread, { controller }) => [makeArchiveItem(thread, controller)],
+        getCornerAction(thread, { controller }) {
+            const item = makeArchiveItem(thread, controller);
+            return thread.archived && !item.disabled ? item : undefined;
+        },
         renderSettings: controller => (
             <SettingToggle key="archive" label={t('Show archived')} checked={controller.showArchived}
                 onChange={checked => void controller.setShowArchived(checked)} />
         ),
     };
+
+    function makeArchiveItem(thread: ThreadMeta, controller: ChatController): ThreadCornerAction {
+        return {
+            label: thread.archived ? t('Unarchive') : t('Archive'),
+            icon: thread.archived ? 'restore' : undefined,
+            disabled: controller.isThreadBusy(thread.id),
+            onSelect: () => void controller.archiveThread(thread.id, !thread.archived),
+        };
+    }
 }
 
 /** Makes a `ThreadListPlugin` that, if the user chooses, moves working and waiting threads to

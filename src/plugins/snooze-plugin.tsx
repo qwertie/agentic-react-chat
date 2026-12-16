@@ -4,7 +4,7 @@ import { SettingTextField } from '../components/SettingControls.js';
 import { t } from '../i18n.js';
 import { resolveTimeSpec } from '../time-spec.js';
 import type { ThreadMeta } from '../types.js';
-import type { ThreadListContext, ThreadListPlugin } from './thread-list-plugin.js';
+import type { ThreadCornerAction, ThreadListContext, ThreadListPlugin } from './thread-list-plugin.js';
 
 /** Key of the setting that lists the times offered by the Snooze menu, separated by commas. */
 export const SNOOZE_TIMES_SETTING = 'snoozeTimes';
@@ -18,16 +18,17 @@ export interface SnoozePluginOptions {
     times?: string;
 }
 
-/** Makes a `ThreadListPlugin` that snoozes threads: a Snooze submenu moves a thread to a Snoozed
- *  section until a chosen time, when it returns with the status Woke until it is opened. */
+/** Makes a `ThreadListPlugin` that snoozes threads: a Snooze submenu moves a thread to a compact
+ *  Snoozed section until a chosen time, when it returns with the status Woke until it is opened.
+ *  In that section, a button unsnoozes a thread under the pointer. */
 export function makeSnoozePlugin(options: SnoozePluginOptions = {}): ThreadListPlugin {
     const defaultTimes = options.times ?? DEFAULT_SNOOZE_TIMES;
     return {
         id: 'snooze',
-        sections: [{ id: 'snoozed', label: 'Snoozed', order: 300, priority: 350, includes: isSnoozed }],
+        sections: [{ id: 'snoozed', label: 'Snoozed', order: 300, priority: 350, isCompact: true, includes: isSnoozed }],
         getMenuItems(thread, ctx) {
             if (isSnoozed(thread, ctx)) {
-                return [{ label: t('Unsnooze'), onSelect: () => snoozeUntil(thread, ctx, undefined) }];
+                return [makeUnsnoozeItem(thread, ctx)];
             }
             const submenu = getTimeSpecs(ctx).flatMap(spec => {
                 const time = resolveTimeSpec(spec, new Date(ctx.now));
@@ -38,6 +39,7 @@ export function makeSnoozePlugin(options: SnoozePluginOptions = {}): ThreadListP
             });
             return [{ label: t('Snooze'), submenu }];
         },
+        getCornerAction: (thread, ctx) => (isSnoozed(thread, ctx) ? makeUnsnoozeItem(thread, ctx) : undefined),
         getStatus: (thread, ctx) => (isWoke(thread, ctx) ? { label: t('Woke'), className: 'arc-woke' } : undefined),
         getNextChange(threads, ctx) {
             const times = threads.flatMap(thread => (isSnoozed(thread, ctx) ? [thread.snoozedUntil!] : []));
@@ -66,6 +68,10 @@ export function makeSnoozePlugin(options: SnoozePluginOptions = {}): ThreadListP
 
 function isSnoozed(thread: ThreadMeta, { now }: ThreadListContext): boolean {
     return thread.snoozedUntil !== undefined && thread.snoozedUntil > now;
+}
+
+function makeUnsnoozeItem(thread: ThreadMeta, ctx: ThreadListContext): ThreadCornerAction {
+    return { label: t('Unsnooze'), icon: 'restore', onSelect: () => snoozeUntil(thread, ctx, undefined) };
 }
 
 function isWoke(thread: ThreadMeta, { now }: ThreadListContext): boolean {

@@ -6,6 +6,7 @@ import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
 import {
     makeDefaultThreadListPlugins,
+    type ThreadCornerAction,
     type ThreadListContext,
     type ThreadListPlugin,
     type ThreadMenuItem,
@@ -73,9 +74,10 @@ interface TipState {
  *  main section or the sections of `plugins`, each a `TreeList` that groups them under working
  *  folders if `controller.groupByFolder`, and which share one selection: the active thread (none
  *  if it is unlisted). Each thread row shows its working folder (unless grouped), status, title,
- *  preview and harness, and is tinted if it has an unsent draft. While the pointer is on a
- *  thread, a plugin's button (e.g. Settle) replaces its status, and a tooltip beside it shows
- *  its folder, branch, model and subagents. Clicking the selected thread shows or hides its
+ *  preview and harness (just the title and status in a compact section, e.g. Settled), and is
+ *  tinted if it has an unsent draft. While the pointer is on a thread, a plugin's button (e.g.
+ *  Settle) replaces its status, and a tooltip beside it shows its folder, branch, model and
+ *  subagents. Clicking the selected thread shows or hides its
  *  subagents' conversations under it. Holding Ctrl numbers the first threads of the main
  *  section, which Ctrl+1, Ctrl+2... open. */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
@@ -484,9 +486,11 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
 
     function renderThreadRow(thread: ThreadMeta, isActive: boolean) {
         const isRenaming = renamingId === thread.id;
+        const section = findSection(thread);
         const hit = hasSearch ? hitByThreadId.get(thread.id) : undefined;
-        const previewText = getThreadSubtitle(thread, hit);
-        const folder = controller.groupByFolder ? undefined : thread.workingFolder;
+        const previewText = section.isCompact ? undefined : getThreadSubtitle(thread, hit);
+        const harness = section.isCompact ? undefined : thread.harness;
+        const folder = controller.groupByFolder || section.isCompact ? undefined : thread.workingFolder;
 
         return (
             <div
@@ -500,6 +504,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     'arc-thread-item',
                     isActive && 'arc-active',
                     thread.settled && 'arc-settled',
+                    section.isCompact && 'arc-compact',
                     controller.hasDraft(thread.id) && 'arc-has-draft',
                 )}
                 onKeyDown={e => {
@@ -541,20 +546,20 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     <div className="arc-thread-title">{thread.title}</div>
                 )}
 
-                {(previewText || thread.harness) && (
+                {(previewText || harness) && (
                     <div className="arc-thread-meta">
                         {previewText && <span>{previewText}</span>}
-                        {thread.harness && renderHarnessBadge(thread.harness, thread.model)}
+                        {harness && renderHarnessBadge(harness, thread.model)}
                     </div>
                 )}
-                {renderCorner(thread, true)}
+                {renderCorner(thread, section)}
             </div>
         );
     }
 
-    /** Renders the Ctrl+N hint while Ctrl is held, or else the thread's status and, if `hasAction`,
-     *  a plugin's button that CSS shows instead of the status while the thread is hovered. */
-    function renderCorner(thread: ThreadMeta, hasAction = false) {
+    /** Renders the Ctrl+N hint while Ctrl is held, or else the thread's status. Passing its
+     *  section enables a plugin's button that replaces the status on hover or focus. */
+    function renderCorner(thread: ThreadMeta, section?: ThreadSection) {
         const hotkeyIndex = isCtrlHeld ? hotkeyThreadIds.indexOf(thread.id) : -1;
         if (hotkeyIndex >= 0) {
             return (
@@ -563,22 +568,32 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 </span>
             );
         }
-        const action = hasAction ? findPluginResult(plugins, plugin => plugin.getCornerAction?.(thread, ctx)) : undefined;
+        const action = section && findCornerAction(thread, section);
         return (
             <>
                 {action && (
                     <button type="button" disabled={action.disabled}
-                        className={cx('arc-thread-corner arc-thread-action', action.isDangerous && 'arc-danger')}
+                        aria-label={action.icon && action.label} title={action.icon && action.label}
+                        className={cx('arc-thread-corner arc-thread-action', action.icon && 'arc-thread-action-icon',
+                            action.isDangerous && 'arc-danger')}
                         onClick={e => {
                             e.stopPropagation();
                             action.onSelect?.();
                         }}>
-                        {action.label}
+                        {action.icon ? icons[action.icon] : action.label}
                     </button>
                 )}
                 {renderStatus(getRowStatus(thread), 'arc-thread-corner')}
             </>
         );
+    }
+
+    /** Finds the button for the corner of `thread`: that of the plugin owning `section` if it
+     *  has one, or else the first plugin's. */
+    function findCornerAction(thread: ThreadMeta, section: ThreadSection): ThreadCornerAction | undefined {
+        const owner = plugins.find(plugin => plugin.sections?.includes(section));
+        return owner?.getCornerAction?.(thread, ctx)
+            ?? findPluginResult(plugins, plugin => plugin.getCornerAction?.(thread, ctx));
     }
 
     function renderStatus(status: ThreadRowStatus | undefined, className?: string) {

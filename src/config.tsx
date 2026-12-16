@@ -27,6 +27,8 @@ export interface ChatIcons {
     toolCall?: ReactNode;
     settings?: ReactNode;
     back?: ReactNode;
+    /** Undoes settling, snoozing or archiving a thread. */
+    restore?: ReactNode;
 }
 
 /** Props passed to a custom file editor plugged into `FileEditorTab`. */
@@ -152,4 +154,12 @@ const defaultIcons: Required<ChatIcons> = {
             + 'a1.65 1.65 0 0 0-1.51 1z'}/>
     </>),
     back: svgIcon(<><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></>),
+    restore: (
+        <svg className="arc-icon" viewBox="0 0 455 455" width={12} height={12} aria-hidden="true" fill="currentColor">
+            <path d={'M404.9 283.9c0 94.3-76.7 171-171 171h-60.5c-10 0-18.2-8.1-18.2-18.2v-6c0-10 8.1-18.2 18.2-18.2'
+                + 'h60.5c70.9 0 128.6-57.7 128.6-128.6S304.8 155.2 233.9 155.2H122.3l76.9 76.9c8.3 8.3 8.3 21.7 0 30'
+                + 'c-8 8-22 8-30 0L56.1 149c-4-4-6.2-9.3-6.2-15s2.2-11 6.2-15L169.2 6c8-8 22-8 30 0c8.3 8.3 8.3 21.7 0 30'
+                + 'l-76.9 76.9h111.7c94.3 0 171 76.7 171 171z'}/>
+        </svg>
+    ),
 };
