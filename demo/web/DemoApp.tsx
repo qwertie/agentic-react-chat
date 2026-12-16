@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-    AgentChat, autoTheme, makeAnthropicProvider, makeApiHarness, makeHtmlPreviewPlugin, makeOpenAIProvider,
-    makeQuestionPlugin, makeRemoteHarnesses, makeRemoteStore, makeRemoteWorkspacePlugin,
+    AgentChat, autoTheme, CLAUDE_CODE_ICON, CODEX_ICON, makeAnthropicProvider, makeApiHarness, makeHtmlPreviewPlugin,
+    makeOpenAIProvider, makeQuestionPlugin, makeRemoteHarnesses, makeRemoteStore, makeRemoteWorkspacePlugin,
     type AgentHarness, type InferenceProvider,
 } from 'agentic-react-chat';
 
@@ -79,6 +79,11 @@ export async function loadSettings(): Promise<DemoSettings> {
     };
 }
 
+const HOSTED_ICONS: Record<typeof HOSTED_HARNESSES[number]['id'], string> = {
+    'claude-code': CLAUDE_CODE_ICON,
+    codex: CODEX_ICON,
+};
+
 /** Makes the harnesses that `settings` offer: the API harnesses first, then the hosted ones (all
  *  of them if `settings` offer none, since a chat needs at least one). */
 function makeHarnesses(settings: DemoSettings): AgentHarness[] {
@@ -89,7 +94,8 @@ function makeHarnesses(settings: DemoSettings): AgentHarness[] {
         ...apis,
         ...makeRemoteHarnesses({
             url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${API_PATHS.harnesses}`,
-            harnesses: hosted.length || apis.length ? hosted : HOSTED_HARNESSES,
+            harnesses: (hosted.length || apis.length ? hosted : HOSTED_HARNESSES)
+                .map(harness => ({ ...harness, icon: HOSTED_ICONS[harness.id] })),
         }),
     ];
 }

@@ -8,6 +8,7 @@ import { SettingsView } from '../components/SettingsView.js';
 import { ThreadList } from '../components/ThreadList.js';
 import { ChatController } from '../core/ChatController.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
+import { CODEX_ICON } from '../harnesses/harness-icons.js';
 import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
 import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeRemoteWorkspacePlugin } from '../plugins/remote-workspace.js';
@@ -326,7 +327,7 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.click(screen.getByTitle('Model and effort'));
         getBounds.mockRestore();
 
-        expect(screen.getByRole('dialog', { name: 'Model and effort' })).toHaveStyle({ left: '-208px' });
+        expect(screen.getByRole('dialog', { name: 'Model and effort' })).toHaveStyle({ right: '208px' });
         const defaultOption = screen.getByRole('option', { name: 'Default' });
         expect(defaultOption).toHaveFocus();
         fireEvent.keyDown(defaultOption, { key: 'ArrowUp' });
@@ -358,6 +359,11 @@ describe('AgentChat end-to-end UI', () => {
         const haikuEffort = screen.getByRole('combobox', { name: 'Default effort of Haiku' });
         expect(listOptions(haikuEffort)).toEqual(['Low', 'High', 'Default']);
         selectOption(haikuEffort, 'Low');
+        const defaultModel = screen.getByRole('combobox', { name: 'Default model' });
+        expect(listOptions(defaultModel)).toEqual(['Opus', 'Haiku']);
+        selectOption(defaultModel, 'Haiku');
+        expect(controller.getDefaultModel('mock')).toBe('haiku');
+        selectOption(defaultModel, 'Opus');
 
         expect(screen.getByTitle('Model and effort')).toHaveTextContent('Opus · High');
         pickModel('Haiku');
@@ -366,7 +372,8 @@ describe('AgentChat end-to-end UI', () => {
         expect(screen.getByTitle('Model and effort')).toHaveTextContent('Haiku · Low');
     });
 
-    it('groups models by harness and marks reasoning the new harness can\'t see', async () => {
+    it('lists harnesses as icons, which switch to their default model, and marks reasoning the new harness '
+        + 'can\'t see', async () => {
         const thinker: InferenceProvider = {
             id: 'thinker',
             async *streamChat() {
@@ -375,21 +382,36 @@ describe('AgentChat end-to-end UI', () => {
                 yield { kind: 'done', finish: 'stop', metrics: {} };
             },
         };
+        const mock: InferenceProvider = {
+            ...makeMockProvider(),
+            listModels: async () => [{ id: 'small', name: 'Small', isDefault: true }, { id: 'big', name: 'Big' }],
+        };
         const harnesses = [
-            { ...makeApiHarness(thinker), name: 'Thinker' },
-            { ...makeApiHarness(makeMockProvider()), name: 'Mock' },
+            makeApiHarness(thinker, { name: 'Thinker', icon: '/thinker.png' }),
+            makeApiHarness(mock, { name: 'Mock Agent', icon: CODEX_ICON }),
+            makeApiHarness({ ...makeMockProvider(), id: 'openai' }, { name: 'OpenAI' }),
+            makeApiHarness({ ...makeMockProvider(), id: 'local' }, { name: 'Local llama' }),
         ];
         const controller = new ChatController({ harnesses, store: makeMemoryStore(), autoTitle: false });
         await controller.init();
+        controller.setDefaultModel('mock', 'big');
         await controller.send('one');
         const { container } = render(<AgentChat controller={controller} />);
         fireEvent.click(screen.getByTitle('Model and effort'));
-        const groups = within(screen.getByRole('listbox', { name: 'Model' })).getAllByRole('group');
-        expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Thinker', 'Mock']);
+        const harnessList = screen.getByRole('listbox', { name: 'Harness' });
+        expect(listOptionNames(harnessList)).toEqual(['Thinker', 'Mock Agent', 'OpenAI', 'Local llama']);
+        const [thinkerIcon, mockIcon, openaiIcon, localIcon] = harnessList.querySelectorAll('.arc-harness-icon');
+        expect(thinkerIcon).toHaveAttribute('src', '/thinker.png');
+        expect(mockIcon!.querySelector('#arc-codex-icon-fill')).not.toBeNull();
+        expect(openaiIcon!.querySelector('#arc-openai-badge-mask')).not.toBeNull();
+        expect(localIcon).toHaveTextContent('LL');
+        expect(listOptions(screen.getByRole('listbox', { name: 'Model' }))).toEqual(['Thinker']);
         expect(container.querySelector('.arc-unseen')).toBeNull();
 
-        pickModel('Mock');
+        fireEvent.click(within(harnessList).getByRole('option', { name: 'Mock Agent' }));
         expect(controller.harness.id).toBe('mock');
+        expect(controller.model).toBe('big');
+        expect(listOptions(screen.getByRole('listbox', { name: 'Model' }))).toEqual(['Small', 'Big']);
         expect(container.querySelector('.arc-unseen')).toHaveAttribute('title', "This isn't visible to the agent");
         await controller.send('two');
         await waitFor(() => expect(container.querySelector('.arc-handoff')).toHaveTextContent('Thinker → Mock'));
@@ -999,6 +1021,11 @@ function getMenuLabels(): string[] {
 /** Lists the labels of a native select or a popup listbox. */
 function listOptions(list: HTMLElement): string[] {
     return within(list).getAllByRole('option').map(option => option.textContent ?? '');
+}
+
+/** Lists the accessible names of the options of a popup listbox. */
+function listOptionNames(list: HTMLElement): string[] {
+    return within(list).getAllByRole('option').map(option => option.getAttribute('aria-label') ?? '');
 }
 
 /** Chooses a model in the composer's model picker, opening it if needed. */

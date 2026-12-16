@@ -27,7 +27,7 @@ export interface RemoteHarnessOptions {
     /** Opens the socket, resolving once it is open (default: a `WebSocket` to `url`). */
     connect?: () => Promise<HarnessSocket>;
     /** The host's harnesses to offer, by `id`. */
-    harnesses: readonly { id: string; name?: string; capabilities?: ProviderCapabilities }[];
+    harnesses: readonly { id: string; name?: string; icon?: string; capabilities?: ProviderCapabilities }[];
 }
 
 type RequestMessage = Extract<HarnessClientMessage, { requestId: number }>;
@@ -45,9 +45,10 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
     /** Open sessions, by harness and thread, which get what the host's sessions do between runs. */
     const sessions = new Map<string, AgentSessionOptions>();
 
-    return options.harnesses.map(({ id, name, capabilities }): AgentHarness => ({
+    return options.harnesses.map(({ id, name, icon, capabilities }): AgentHarness => ({
         id,
         name,
+        icon,
         getCapabilities: () => capabilities ?? {},
         async listModels() {
             const reply = await request({ type: 'listModels', harnessId: id });

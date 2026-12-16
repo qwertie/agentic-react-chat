@@ -1782,7 +1782,8 @@
     z-index: 3;
 }
 
-/* Model picker: models beside the effort levels of the chosen one */
+/* Model picker: harnesses, the models of the chosen one, and the effort levels of the chosen model.
+   The lists have fixed widths and the popup keeps its right edge so it doesn't move. */
 .arc-model-picker {
     position: relative;
 }
@@ -1792,9 +1793,10 @@
 }
 
 .arc-model-popup {
+    box-sizing: border-box;
     position: absolute;
     bottom: calc(100% + 4px);
-    left: 0;
+    right: 0;
     z-index: 3;
     display: flex;
     max-height: min(50vh, 420px);
@@ -1807,25 +1809,63 @@
 }
 
 .arc-model-popup-list {
-    min-width: 110px;
+    box-sizing: border-box;
+    flex: none;
     padding: 4px;
     overflow: auto;
+}
+
+.arc-model-popup-harnesses {
+    width: 32px;
+    padding: 4px 2px;
+}
+
+.arc-model-popup-harnesses .arc-model-popup-option {
+    display: flex;
+    justify-content: center;
+    padding: 4px 0;
+}
+
+.arc-model-popup-models {
+    width: 160px;
+    min-width: 0;
+    flex-shrink: 1;
+}
+
+.arc-model-popup-efforts {
+    width: 96px;
+}
+
+.arc-harness-icon {
+    display: inline-flex;
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+.arc-harness-icon > svg {
+    width: 100%;
+    height: 100%;
+}
+
+.arc-harness-initials {
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--arc-surface-subtle);
+    font-size: 9px;
+    font-weight: 700;
 }
 
 .arc-model-popup-list + .arc-model-popup-list {
     border-left: 1px solid var(--arc-border);
 }
 
-.arc-model-popup-group {
-    padding: 6px 8px 2px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--arc-text-muted);
-}
-
 .arc-model-popup-option {
     padding: 4px 8px;
     border-radius: var(--arc-radius-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
     cursor: pointer;
 }

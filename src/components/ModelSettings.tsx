@@ -6,7 +6,7 @@ import { reactive, useWatched } from '../reactivity.js';
 import { InfoTip } from '../widgets/InfoTip.js';
 import { Toggle } from '../widgets/Toggle.js';
 import { getEffortLabel } from './ModelPicker.js';
-import { SettingRow } from './SettingControls.js';
+import { SettingRow, SettingSelect } from './SettingControls.js';
 
 /** Props for `ModelSettings`. */
 export interface ModelSettingsProps {
@@ -14,13 +14,23 @@ export interface ModelSettingsProps {
     harnessId: string;
 }
 
-/** Settings of the models of a harness: which ones `ModelPicker` shows, and the default effort
- *  level of each (`ChatController.setDefaultEffort`). */
+/** Settings of the models of a harness: the one it starts with (`ChatController.setDefaultModel`),
+ *  which ones `ModelPicker` shows, and the default effort level of each
+ *  (`ChatController.setDefaultEffort`). */
 export const ModelSettings = reactive(function ModelSettings(p: ModelSettingsProps) {
     const controller = useWatched(p.controller);
     const models = controller.models.filter(model => model.harnessId === p.harnessId);
+    const defaultModel = controller.getDefaultModel(p.harnessId) ?? '';
+    const defaultChoices = models.filter(model => model.id === defaultModel
+        || controller.isModelShown(p.harnessId, model.id));
     return models.length === 0 ? null : (
         <>
+            {models.length > 1 && (
+                <SettingSelect label={t('Default model')} value={defaultModel}
+                    info={t('The model that this harness starts with, e.g. when you choose it in the model picker.')}
+                    options={defaultChoices.map(model => ({ value: model.id, label: model.name ?? model.id }))}
+                    onChange={model => controller.setDefaultModel(p.harnessId, model)} />
+            )}
             <h3 className="arc-settings-subtitle">
                 {t('Models to show')}
                 <InfoTip>

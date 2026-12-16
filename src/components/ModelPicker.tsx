@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import React, { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
@@ -10,9 +10,12 @@ export interface ModelPickerProps {
     controller: ChatController;
 }
 
-/** A button showing the model and effort level of the next prompt, which opens a popup listing the
- *  models enabled in Settings (grouped by harness) beside the effort levels of the chosen model.
- *  Choosing a model also chooses its default effort level (`ChatController.setModel`). */
+/** A button showing the model and effort level of the next prompt, which opens a popup with three
+ *  lists: the harnesses (as icons, if there are several), the models of the chosen harness that are
+ *  enabled in Settings, and the effort levels of the chosen model. Choosing a harness chooses its
+ *  default model (`ChatController.getDefaultModel`), and choosing a model chooses its default
+ *  effort level (`ChatController.setModel`). The popup keeps its width and its right edge, which
+ *  is next to the Send button, so it doesn't move as choices change. */
 export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     const controller = useWatched(p.controller);
     const [open, setOpen] = useState(false);
@@ -21,10 +24,10 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     useLayoutEffect(() => {
         const popup = popupRef.current;
         if (popup) {
-            popup.style.left = '0px';
+            popup.style.right = '0px';
             const bounds = popup.getBoundingClientRect();
-            const shift = Math.max(8 - bounds.left, Math.min(0, window.innerWidth - bounds.right - 8));
-            popup.style.left = `${shift}px`;
+            const shift = Math.min(bounds.left - 8, Math.max(0, bounds.right - window.innerWidth + 8));
+            popup.style.right = `${shift}px`;
         }
     });
     useLayoutEffect(() => {
@@ -35,9 +38,7 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     const choices = listModelChoices(controller);
     const efforts = listEffortChoices(controller, controller.harness.id, controller.model);
     const currentKey = makeChoiceKey(controller.harness.id, controller.model);
-    const groups = controller.harnesses
-        .map(harness => ({ harness, choices: choices.filter(choice => choice.harness === harness) }))
-        .filter(group => group.choices.length > 0);
+    const harnesses = controller.harnesses.filter(harness => choices.some(choice => choice.harness === harness));
     if (choices.length <= 1 && efforts.length === 0) {
         return null;
     }
@@ -58,44 +59,50 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
             {open && (
                 <div className="arc-model-popup" role="dialog" aria-label={t('Model and effort')}
                     ref={popupRef}>
-                    {choices.length > 1 && (
-                        <div className="arc-model-popup-list" role="listbox" aria-label={t('Model')}>
-                            {groups.map(group => (
-                                <div key={group.harness.id} role="group"
-                                    aria-label={groups.length > 1 ? getHarnessName(group.harness) : undefined}>
-                                    {groups.length > 1 && (
-                                        <div className="arc-model-popup-group" aria-hidden="true">
-                                            {getHarnessName(group.harness)}
-                                        </div>
-                                    )}
-                                    {group.choices.map(choice => renderOption(choice.key, choice.label,
-                                        choice.key === currentKey,
-                                        () => controller.setModel(choice.model, choice.harness.id)))}
-                                </div>
-                            ))}
+                    {harnesses.length > 1 && (
+                        <div className="arc-model-popup-list arc-model-popup-harnesses" role="listbox"
+                            aria-label={t('Harness')}>
+                            {harnesses.map(harness => renderOption(harness.id,
+                                <HarnessIcon harness={harness} />, harness === controller.harness,
+                                () => chooseHarness(harness), getHarnessName(harness)))}
                         </div>
                     )}
-                    {efforts.length > 0 && (
-                        <div className="arc-model-popup-list" role="listbox" aria-label={t('Effort')}>
+                    {choices.length > 1 && (
+                        <div className="arc-model-popup-list arc-model-popup-models" role="listbox"
+                            aria-label={t('Model')}>
+                            {choices.filter(choice => choice.harness === controller.harness).map(choice => (
+                                renderOption(choice.key, choice.label, choice.key === currentKey,
+                                    () => controller.setModel(choice.model, choice.harness.id), choice.label)))}
+                        </div>
+                    )}
+                    {efforts.length > 0 ? (
+                        <div className="arc-model-popup-list arc-model-popup-efforts" role="listbox"
+                            aria-label={t('Effort')}>
                             {efforts.map(effort => renderOption(effort ?? '', getEffortLabel(effort),
                                 effort === controller.effort, () => {
                                     controller.setEffort(effort);
                                     close();
                                 }))}
                         </div>
-                    )}
+                    ) : choices.length > 1 && <div className="arc-model-popup-list arc-model-popup-efforts" />}
                 </div>
             )}
         </div>
     );
 
-    function renderOption(key: string, text: string, selected: boolean, choose: () => void) {
+    function renderOption(key: string, content: ReactNode, selected: boolean, choose: () => void, title?: string) {
         return (
-            <div key={key} role="option" aria-selected={selected} tabIndex={selected ? 0 : -1}
-                className="arc-model-popup-option" onClick={choose}>
-                {text}
+            <div key={key} role="option" aria-selected={selected} tabIndex={selected ? 0 : -1} title={title}
+                aria-label={title} className="arc-model-popup-option" onClick={choose}>
+                {content}
             </div>
         );
+    }
+
+    function chooseHarness(harness: AgentHarness) {
+        if (harness !== controller.harness) {
+            controller.setModel(controller.getDefaultModel(harness.id), harness.id);
+        }
     }
 
     function close() {
@@ -104,7 +111,7 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     }
 
     /** Escape closes the popup; in it, Up and Down move within a list, Left and Right move to the
-     *  chosen option of the other list, and Enter or Space chooses. */
+     *  chosen option of the adjacent list, and Enter or Space chooses. */
     function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
         const option = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[role=option]') : null;
         const list = option?.closest('[role=listbox]');
@@ -127,6 +134,18 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
         e.preventDefault();
     }
 });
+
+/** Shows `AgentHarness.icon`, or else the initials of the harness's name. */
+export function HarnessIcon(p: { harness: AgentHarness }) {
+    const icon = p.harness.icon;
+    return icon?.trimStart().startsWith('<svg')
+        ? <span className="arc-harness-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon }} />
+        : icon
+        ? <img className="arc-harness-icon" src={icon} alt="" />
+        : <span className="arc-harness-icon arc-harness-initials" aria-hidden="true">
+            {getInitials(getHarnessName(p.harness))}
+        </span>;
+}
 
 /** Gets the display name of an effort level (`undefined`: the model's default). */
 export function getEffortLabel(effort: EffortLevel | undefined): string {
@@ -182,6 +201,11 @@ function listModelChoices(controller: ChatController): ModelChoice[] {
         return choices.filter(choice => controller.isModelShown(harness.id, choice.model)
             || (harness === controller.harness && choice.model === controller.model));
     });
+}
+
+/** Gets the first letters of the first two words of `name`, e.g. "CC" for "Claude Code". */
+function getInitials(name: string): string {
+    return name.split(/[\s_-]+/).filter(Boolean).slice(0, 2).map(word => word[0]!.toUpperCase()).join('');
 }
 
 function makeChoiceKey(harnessId: string, model: string | undefined): string {

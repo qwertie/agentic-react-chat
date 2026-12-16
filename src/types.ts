@@ -353,6 +353,9 @@ export interface AgentHarness {
     readonly id: string;
     /** Display name (default: `id`). */
     readonly name?: string;
+    /** Icon in the model picker: an image URL, or SVG markup (`<svg ...>`, inserted as HTML, so
+     *  only from a trusted source) that may use `currentColor`, e.g. `CODEX_ICON`. */
+    readonly icon?: string;
     /** Static or dynamic getter for model capabilities (vision, maxContext, concurrency). */
     getCapabilities?(): ProviderCapabilities;
     /** Lists the models `AgentRunRequest.model` may name. */

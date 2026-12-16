@@ -341,7 +341,7 @@ export class ChatController extends WatchableBase {
 
     /** The chosen model, or else the harness's default model (if it lists any). */
     get model(): string | undefined {
-        return this._model ?? this.findDefaultModel(this._harnessId);
+        return this._model ?? this.getDefaultModel(this._harnessId);
     }
 
     /** The `ModelInfo` of `model`. */
@@ -381,6 +381,19 @@ export class ChatController extends WatchableBase {
      *  the model's own default). */
     setDefaultEffort(harnessId: string, model: string | undefined, effort: EffortLevel | undefined): void {
         this.setSetting(makeModelSettingKey('defaultEffort', harnessId, model), effort ?? '');
+    }
+
+    /** Gets the model that a harness starts with when the user switches to it: the one chosen with
+     *  `setDefaultModel` if the harness lists it, or else the harness's own default. */
+    getDefaultModel(harnessId: string): string | undefined {
+        const listed = this._models.filter(model => model.harnessId === harnessId);
+        const chosen = this.getSetting(makeModelSettingKey('defaultModel', harnessId, undefined), '');
+        return (listed.find(model => model.id === chosen) ?? listed.find(model => model.isDefault) ?? listed[0])?.id;
+    }
+
+    /** Sets the model that a harness starts with (`undefined`: the harness's own default). */
+    setDefaultModel(harnessId: string, model: string | undefined): void {
+        this.setSetting(makeModelSettingKey('defaultModel', harnessId, undefined), model ?? '');
     }
 
     /** Whether the model picker offers a model; the user can hide models in Settings. */
@@ -1312,7 +1325,7 @@ export class ChatController extends WatchableBase {
     private captureRunSettings(overrides?: SendOverrides): CapturedRunSettings {
         const harness = overrides?.harness ?? this._harnessId;
         const isChosenHarness = harness === this._harnessId;
-        const model = overrides?.model ?? (isChosenHarness ? this.model : this.findDefaultModel(harness));
+        const model = overrides?.model ?? (isChosenHarness ? this.model : this.getDefaultModel(harness));
         const isChosenModel = isChosenHarness && model === this.model;
         return {
             harness,
@@ -1846,11 +1859,6 @@ export class ChatController extends WatchableBase {
     private findRunningSubagents(): string[] {
         const subagents = this._activeThreadId === undefined ? [] : this.getSubagents(this._activeThreadId);
         return subagents.flatMap(meta => (meta.agent?.status === 'running' ? [meta.agent.id] : []));
-    }
-
-    private findDefaultModel(harnessId: string): string | undefined {
-        const listed = this._models.filter(model => model.harnessId === harnessId);
-        return (listed.find(model => model.isDefault) ?? listed[0])?.id;
     }
 
     private findHarness(id: string): AgentHarness {
