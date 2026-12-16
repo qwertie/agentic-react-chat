@@ -572,13 +572,36 @@
     min-width: 0;
 }
 
+/* The header of a section, e.g. Settled, which collapses or expands it */
 .arc-thread-divider {
-    margin: 6px 4px 4px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 6px 0 4px;
+    padding: 1px 4px;
+    border: 0;
+    border-radius: var(--arc-radius-sm);
+    background: transparent;
+    font-family: inherit;
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.04em;
+    text-align: start;
     text-transform: uppercase;
     color: var(--arc-text-muted);
+    cursor: pointer;
+}
+
+.arc-thread-divider:not(:disabled):hover {
+    background: var(--arc-surface-subtle);
+}
+
+.arc-thread-divider:disabled {
+    cursor: default;
+}
+
+.arc-thread-divider-count {
+    font-weight: 400;
 }
 
 .arc-thread-list-foot {

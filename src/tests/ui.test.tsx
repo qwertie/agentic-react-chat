@@ -930,6 +930,42 @@ describe('ThreadList rows', () => {
         ]));
     });
 
+    it('collapse and expand a section by clicking its header, which counts its threads', async () => {
+        const controller = await makeControllerWithThreads([
+            { title: 'main' }, { title: 'a', settled: true }, { title: 'b', settled: true },
+        ]);
+        const { container, unmount } = render(<ThreadList controller={controller} />);
+        const header = screen.getByRole('button', { name: /Settled \(2\)/ });
+        expect(header).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(header);
+        expect(header).toHaveAttribute('aria-expanded', 'false');
+        expect(getSectionsAndTitles(container)).toEqual(['main', 'Settled']);
+        unmount();
+
+        const { container: remounted } = render(<ThreadList controller={controller} />);
+        expect(getSectionsAndTitles(remounted)).toEqual(['main', 'Settled']);
+        fireEvent.click(screen.getByRole('button', { name: /Settled \(2\)/ }));
+        expect(getSectionsAndTitles(remounted)).toEqual(['main', 'Settled', 'a', 'b']);
+    });
+
+    it('Regression_2026_12_search_collapse: shows counted hits without changing section collapse', async () => {
+        const controller = await makeControllerWithThreads([
+            { title: 'main' }, { title: 'match', settled: true }, { title: 'other', settled: true },
+        ]);
+        const { container } = render(<ThreadList controller={controller} />);
+        fireEvent.click(screen.getByRole('button', { name: /Settled \(2\)/ }));
+
+        await act(() => controller.setSearchQuery('match'));
+        const header = screen.getByRole('button', { name: /Settled \(1\)/ });
+        expect(header).toHaveAttribute('aria-expanded', 'true');
+        expect(header).toBeDisabled();
+        expect(getSectionsAndTitles(container)).toEqual(['Settled', 'match']);
+
+        await act(() => controller.setSearchQuery(''));
+        expect(getSectionsAndTitles(container)).toEqual(['main', 'Settled']);
+        expect(screen.getByRole('button', { name: /Settled \(2\)/ })).toBeEnabled();
+    });
+
     it('snooze a thread from the menu until it wakes, showing Woke until it is opened', async () => {
         const controller = await makeControllerWithThreads([{ title: 'later' }, { title: 'open' }]);
         const { container } = render(<ThreadList controller={controller} />);
@@ -1015,7 +1051,7 @@ describe('ThreadList rows', () => {
 
     /** Gets the section dividers and thread titles of `container`, from the top. */
     function getSectionsAndTitles(container: HTMLElement): string[] {
-        const elements = container.querySelectorAll('.arc-thread-divider, .arc-thread-item .arc-thread-title');
+        const elements = container.querySelectorAll('.arc-thread-divider-label, .arc-thread-item .arc-thread-title');
         return [...elements].map(element => element.textContent ?? '');
     }
 

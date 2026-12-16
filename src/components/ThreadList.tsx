@@ -71,7 +71,8 @@ interface TipState {
 
 /** Sidebar listing threads with full-conversation search, inline rename, a right-click context
  *  menu (Mark as unread, plugins' items, Rename, Delete) and a Back button. Threads go in the
- *  main section or the sections of `plugins`, each a `TreeList` that groups them under working
+ *  main section or the sections of `plugins` (under headers that show their thread counts and
+ *  collapse them when clicked), each a `TreeList` that groups them under working
  *  folders if `controller.groupByFolder`, and which share one selection: the active thread (none
  *  if it is unlisted). Each thread row shows its working folder (unless grouped), status, title,
  *  preview and harness (just the title and status in a compact section, e.g. Settled), and is
@@ -124,7 +125,10 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     );
     const sectionNodes = sections.map(section => {
         const threads = visibleThreads.filter(thread => findSection(thread) === section);
-        return { section, nodes: makeThreadNodes(threads, controller.groupByFolder, section.id) };
+        // A search shows its hits in collapsed sections too
+        const isCollapsed = !hasSearch && controller.getSetting(makeCollapsedSettingKey(section), false);
+        const nodes = isCollapsed ? [] : makeThreadNodes(threads, controller.groupByFolder, section.id);
+        return { section, count: threads.length, isCollapsed, nodes };
     });
     // One set for the TreeLists' lifetime, since a new one would remount all their rows
     const [expandedKeys] = useState(() => new Set<string>());
@@ -283,13 +287,13 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                         {hasSearch ? t('No matching chats') : t('No chats yet')}
                     </div>
                 ) : (
-                    sectionNodes.map(({ section, nodes }) => {
+                    sectionNodes.map(({ section, count, isCollapsed, nodes }) => {
                         const isMain = section === MAIN_SECTION;
                         const list: ThreadNode[] = isMain ? [...draftNodes, ...nodes] : nodes;
-                        return list.length > 0 && (
+                        return (list.length > 0 || count > 0) && (
                             <React.Fragment key={section.id}>
-                                {!isMain && <div className="arc-thread-divider">{t(section.label)}</div>}
-                                {renderTree(list)}
+                                {!isMain && renderSectionHeader(section, count, isCollapsed)}
+                                {list.length > 0 && renderTree(list)}
                             </React.Fragment>
                         );
                     })
@@ -314,6 +318,20 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
             {tipThread && renderThreadTip(tipThread)}
         </aside>
     );
+
+    /** Renders the header of `section`, which shows its label and its `count` of threads, and
+     *  collapses or expands it when clicked. */
+    function renderSectionHeader(section: ThreadSection, count: number, isCollapsed: boolean) {
+        return (
+            <button type="button" className="arc-thread-divider" aria-expanded={!isCollapsed} disabled={hasSearch}
+                onClick={() => controller.setSetting(makeCollapsedSettingKey(section), !isCollapsed)}>
+                <span className="arc-thread-folder-arrow" aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
+                <span className="arc-thread-divider-label">{t(section.label)}</span>
+                {' '}
+                <span className="arc-thread-divider-count">({count})</span>
+            </button>
+        );
+    }
 
     /** Finds the section that `thread` goes in: the one with the highest priority that includes
      *  it. */
@@ -726,6 +744,11 @@ function makeThreadNodes(threads: readonly ThreadMeta[], groupByFolder: boolean,
         }
     }
     return [...folders].map(([path, list]) => ({ kind: 'folder', path, sectionId, threads: list }));
+}
+
+/** Gets the key of the setting that collapses `section` in `ThreadList`. */
+function makeCollapsedSettingKey(section: ThreadSection): string {
+    return `collapsed:${section.id}`;
 }
 
 /** Gets the IDs of the first threads shown in `nodes`, which Ctrl+1, Ctrl+2... open. */
