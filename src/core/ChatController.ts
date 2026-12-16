@@ -1851,7 +1851,7 @@ function applyAgentEvent(turn: ChatTurn, event: AgentEvent): void {
     } else if (event.kind === 'tool_discard') {
         removeToolCall(turn, event.id);
     } else if (event.kind === 'metrics') {
-        turn.metrics = event.metrics;
+        turn.metrics = addResponseMetrics(turn.metrics, event.metrics);
     } else if (event.kind === 'notice') {
         turn.notice = event.text;
     }
@@ -1974,7 +1974,7 @@ function findFirstWorkspace(plugins: readonly ToolPlugin[]): WorkspaceAdapter | 
 function deriveContextUsage(turns: readonly ChatTurn[], maxContext: number | undefined): ContextUsage {
     for (let i = turns.length - 1; i >= 0; i -= 1) {
         const metrics = turns[i].metrics;
-        if (metrics && (metrics.promptTokens !== undefined || metrics.outputTokens !== undefined)) {
+        if (metrics && getContextTokens(metrics) !== undefined) {
             return deriveContextUsageFromMetrics(metrics, maxContext, 0);
         }
     }
@@ -1986,11 +1986,46 @@ function deriveContextUsageFromMetrics(
     maxContext: number | undefined,
     fallbackUsed: number,
 ): ContextUsage {
+    return { usedTokens: getContextTokens(metrics) ?? fallbackUsed, maxTokens: maxContext };
+}
+
+/** Adds the metrics of one model response to the totals of the turn it belongs to. */
+function addResponseMetrics(turnMetrics: TurnMetrics | undefined, response: TurnMetrics): TurnMetrics {
+    const contextTokens = getContextTokens(response) ?? turnMetrics?.contextTokens;
+    if (!turnMetrics) {
+        return { ...response, contextTokens };
+    }
+    const outputTokens = addIfDefined(turnMetrics.outputTokens, response.outputTokens);
+    // Decode time is only known for the turn if it's known for every token
+    const decodeMs = isDecodeTimed(turnMetrics) && isDecodeTimed(response)
+        ? addIfDefined(turnMetrics.decodeMs, response.decodeMs)
+        : undefined;
+    return {
+        ...response,
+        outputTokens,
+        promptMs: addIfDefined(turnMetrics.promptMs, response.promptMs),
+        decodeMs,
+        tokensPerSecond: decodeMs && outputTokens !== undefined
+            ? outputTokens / (decodeMs / 1000)
+            : response.tokensPerSecond,
+        contextTokens,
+    };
+}
+
+function isDecodeTimed(metrics: TurnMetrics): boolean {
+    return metrics.outputTokens !== undefined && metrics.decodeMs !== undefined;
+}
+
+function getContextTokens(metrics: TurnMetrics): number | undefined {
+    if (metrics.contextTokens !== undefined) {
+        return metrics.contextTokens;
+    }
     const hasTokens = metrics.promptTokens !== undefined || metrics.outputTokens !== undefined;
-    const usedTokens = hasTokens
-        ? (metrics.promptTokens ?? 0) + (metrics.outputTokens ?? 0)
-        : fallbackUsed;
-    return { usedTokens, maxTokens: maxContext };
+    return hasTokens ? (metrics.promptTokens ?? 0) + (metrics.outputTokens ?? 0) : undefined;
+}
+
+function addIfDefined(a: number | undefined, b: number | undefined): number | undefined {
+    return a === undefined ? b : a + (b ?? 0);
 }
 
 function cleanGeneratedTitle(raw: string): string {

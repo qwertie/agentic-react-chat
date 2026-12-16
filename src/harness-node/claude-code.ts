@@ -327,7 +327,9 @@ async function* readTurn(
             if (usage) {
                 const promptTokens = usage.input_tokens + (usage.cache_read_input_tokens ?? 0)
                     + (usage.cache_creation_input_tokens ?? 0);
-                yield { kind: 'metrics', metrics: { promptTokens, outputTokens: usage.output_tokens } };
+                const contextTokens = promptTokens + usage.output_tokens;
+                const metrics = { promptTokens, outputTokens: message.usage.output_tokens, contextTokens };
+                yield { kind: 'metrics', metrics };
             }
             if (backgroundAgents.size > 0 && !signal.aborted && message.subtype === 'success') {
                 yield { kind: 'step_end' };

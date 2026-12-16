@@ -24,6 +24,7 @@ import type {
     ThreadStore,
     ToolDefinition,
     ToolPlugin,
+    TurnMetrics,
     WorkspaceAdapter,
 } from '../types.js';
 
@@ -644,6 +645,32 @@ describe('ChatController', () => {
         expect(ctrl.turns[1].content).toBe('The sum is 5.');
         expect(ctrl.turns[3].content).toBe('Doubled is 10.');
         expect(ctrl.contextUsage).toEqual({ usedTokens: 107, maxTokens: 8192 });
+    });
+
+    it('Bug_2026_12_A: totals token metrics over every response of a tool loop', async () => {
+        const ctrl = await runToolLoopWithMetrics([
+            { promptTokens: 50, outputTokens: 10, decodeMs: 500, promptMs: 100 },
+            { promptTokens: 70, outputTokens: 30, decodeMs: 1500, promptMs: 50 },
+        ]);
+        expect(ctrl.turns[1].metrics).toMatchObject({
+            promptTokens: 70, outputTokens: 40, decodeMs: 2000, promptMs: 150, tokensPerSecond: 20,
+        });
+        const threadId = ctrl.activeThreadId!;
+        await ctrl.newThread();
+        await ctrl.selectThread(threadId);
+        expect(ctrl.contextUsage.usedTokens).toBe(100);
+    });
+
+    it('Bug_2026_12_A: keeps only last-response sizes, and only measures speed over timed responses', async () => {
+        const ctrl = await runToolLoopWithMetrics([
+            { promptTokens: 50, cachedTokens: 40, outputTokens: 10, decodeMs: 1000 },
+            { outputTokens: 30, tokensPerSecond: 7 },
+        ]);
+        const metrics = ctrl.turns[1].metrics!;
+        expect(metrics).toMatchObject({ outputTokens: 40, tokensPerSecond: 7 });
+        expect(metrics.promptTokens).toBeUndefined();
+        expect(metrics.cachedTokens).toBeUndefined();
+        expect(metrics.decodeMs).toBeUndefined();
     });
 
     it('generates titles by default, even when the provider is not concurrent', () => {
@@ -2172,6 +2199,30 @@ async function sendAndFail(scripts: Array<() => AsyncGenerator<InferenceEvent>>,
     const ctrl = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false, plugins });
     await ctrl.send('go');
     return { ctrl, calls };
+}
+
+/** Sends 'Go' to a provider that calls a tool in each response but the last, ending each response
+ *  with the next of `responseMetrics`. */
+async function runToolLoopWithMetrics(responseMetrics: TurnMetrics[]) {
+    const { provider } = makeScriptedProvider(async function* (_request, call) {
+        const isLast = call === responseMetrics.length;
+        if (!isLast) {
+            yield { kind: 'tool_call', id: `c${call}`, name: 'noop', arguments: {} };
+        }
+        yield { kind: 'done', metrics: responseMetrics[call - 1], finish: isLast ? 'stop' : 'tool_calls' };
+    });
+    const plugin: ToolPlugin = {
+        id: 'noop',
+        tools: [{
+            name: 'noop',
+            description: 'Does nothing',
+            parameters: { type: 'object' },
+            execute: async () => ({ ok: true, text: '' }),
+        }],
+    };
+    const ctrl = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false, plugins: [plugin] });
+    await ctrl.send('Go');
+    return ctrl;
 }
 
 function makeScriptedProvider(

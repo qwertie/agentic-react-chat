@@ -91,7 +91,9 @@ export interface QuestionRecord {
     answeredAt?: number;
 }
 
-/** Measured token & speed statistics for an assistant response. */
+/** Measured token & speed statistics for one model response or, on a `ChatTurn`, for all the
+ *  responses of the turn: the turn's tokens and times are totals while its prompt and cache
+ *  sizes are the last response's. */
 export interface TurnMetrics {
     promptTokens?: number;
     outputTokens?: number;
@@ -99,6 +101,8 @@ export interface TurnMetrics {
     tokensPerSecond?: number;
     promptMs?: number;
     decodeMs?: number;
+    /** On a `ChatTurn`, the context size after it: the last response's prompt plus output. */
+    contextTokens?: number;
 }
 
 /** Position of streamed text or a generated item within an assistant turn. */

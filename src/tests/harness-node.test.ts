@@ -275,7 +275,7 @@ describe('makeClaudeCodeHarness', () => {
             yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
                 type: 'content_block_delta', index: 1,
                 delta: { type: 'text_delta', text: `Allowed: ${permission?.behavior}` } } });
-            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+            yield sdk({ type: 'result', subtype: 'success', errors: [], usage: { output_tokens: 25 } });
         });
         const probe: ToolPlugin = {
             id: 'probe',
@@ -302,7 +302,7 @@ describe('makeClaudeCodeHarness', () => {
             reasoning: 'Hmm',
             content: 'Allowed: allow',
             toolCalls: [{ id: 't1', name: 'probe', running: false, result: { ok: true, text: 'probed 1' } }],
-            metrics: { promptTokens: 110, outputTokens: 5 },
+            metrics: { promptTokens: 110, outputTokens: 25, contextTokens: 115 },
         });
     });
 
@@ -371,7 +371,7 @@ describe('Claude Code subagents', () => {
                 status: 'stopped' });
             yield sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [
                 { type: 'tool_result', tool_use_id: 'task1', content: 'Stopped' } ] } });
-            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+            yield sdk({ type: 'result', subtype: 'success', errors: [], usage: { output_tokens: 1 } });
         });
         const ctrl = new ChatController({
             harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
