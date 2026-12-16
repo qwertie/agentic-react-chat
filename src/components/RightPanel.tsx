@@ -9,6 +9,7 @@ import type { FileContextAction, PanelTab, PanelTabBarProps } from '../types.js'
 import { FileEditorTab } from './FileEditorTab.js';
 import { HtmlSidebar } from './HtmlSidebar.js';
 import { SearchTab } from './SearchTab.js';
+import { SubagentTab } from './SubagentTab.js';
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel.js';
 
 /** Props for `RightPanel`. */
@@ -98,6 +99,8 @@ export const RightPanel = reactive(function RightPanel(p: RightPanelProps) {
                         onOpenHtml={handleOpenHtml}
                     />
                 );
+            case 'subagent':
+                return <SubagentTab key={tab.id} controller={controller} threadId={getSubagentThreadId(tab)} />;
             default:
                 return p.renderTabContent?.(tab) ?? null;
         }
@@ -168,6 +171,12 @@ function DefaultPanelTabBar(p: PanelTabBarProps): React.ReactNode {
 const panelErrorStyle: React.CSSProperties = {
     margin: 10,
 };
+
+/** Reads the thread id that `ChatController.openSubagent` put in a subagent tab's `data`. */
+function getSubagentThreadId(tab: PanelTab): string {
+    const data = tab.data;
+    return data && typeof data === 'object' && 'threadId' in data ? String(data.threadId) : '';
+}
 
 function getBaseName(path: string): string {
     const normalized = path.replace(/\\/g, '/');

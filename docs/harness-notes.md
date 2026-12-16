@@ -177,3 +177,37 @@ entries last within each step.
   failure. A finished subagent's (and the main turn's) tool cards that never got a result end
   with "Ended without a result." The composer's Stop confirmation resets when the conversation
   changes or the run ends.
+
+## Subagents as conversations, and turns the agent starts on its own
+
+- **Bug.** The Claude Code adapter read Claude Code's messages only during a run, up to the next
+  `result`. When a background subagent finished, Claude Code started a turn on its own; its
+  messages waited unread, so every later run showed the previous reply (off by one). SendMessage
+  resumes weren't recognized, and subagents' text (sent whole in `assistant` messages, not
+  streamed) was dropped.
+- **Subagents are conversations.** A subagent's conversation is a thread like any other, with
+  `ThreadMeta.parentId` and `ThreadMeta.agent` (id, name, status). Its id derives from the
+  parent's id and the agent id, so SendMessage resumes add runs to the same conversation (a user
+  turn with the prompt, then an assistant turn). `SubagentRecord` on a tool call only links to
+  it. `ChatController.threads` leaves these threads out (`getSubagents`).
+- **UI.** Every subagent, foreground or background, is a chip under its tool card; Open shows its
+  conversation read-only in a right-panel tab. The selected conversation lists its subagents as
+  indented rows in `ThreadList`; clicking one selects the parent and opens that tab. Asked
+  whether a subagent row should open in the right panel or as the main conversation:
+  > OK
+  (the right panel). Asked whether foreground subagents should still show inline:
+  > if it's simpler, omit this (foreground => sidebar too)
+- **Between runs.** `AgentSessionOptions.onEvent` gets subagents' events between runs, and
+  `onWake` gets turns the agent starts on its own. The notice that woke it is shown as a user turn
+  with `sender: 'harness'`, since the model sees it. A wake makes the conversation busy like a
+  send (messages sent meanwhile queue), and a wake that arrives while busy runs after the current
+  turn. The Claude adapter reads each process's messages for its whole life (`startMessagePump`),
+  and a run ends at its own `result`, so the composer is free while background subagents work.
+- **Notice text.** Claude Code doesn't emit the text it injects; the adapter uses a
+  `task-notification` user message if one comes, or else `Background agent "<name>" <status>:
+  <summary>` from `task_notification`.
+- **Remote.** The host sends `sessionEvent` and `wake` to the browser of the session's latest run,
+  or keeps them until the session's next run if that browser left. **Limitation:** a wake
+  delivered that way is shown after that run's turn, though Claude Code did it earlier.
+- Smoke test (2026-12-15, real CLI, Haiku): a background subagent's reply, the self-started turn
+  and a SendMessage resume all landed in the right places.

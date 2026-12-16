@@ -28,12 +28,13 @@ export interface ThreadListProps {
     renderFooter?: (defaultItems: ReactNode) => ReactNode;
 }
 
-/** A row of a thread tree: an unsent new conversation, a working folder (when grouping) or a
- *  thread. */
+/** A row of a thread tree: an unsent new conversation, a working folder (when grouping), a
+ *  thread, or the conversation of a subagent of the selected thread. */
 type ThreadNode =
     | { kind: 'draft'; key: string }
     | { kind: 'folder'; path: string; sectionId: string; threads: ThreadMeta[] }
-    | { kind: 'thread'; thread: ThreadMeta };
+    | { kind: 'thread'; thread: ThreadMeta }
+    | { kind: 'subagent'; thread: ThreadMeta };
 
 const DEFAULT_PLUGINS = makeDefaultThreadListPlugins();
 /** The section of threads that no other section includes. */
@@ -105,13 +106,15 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         return { section, nodes: makeThreadNodes(threads, controller.groupByFolder, section.id) };
     });
     // One set for the TreeLists' lifetime, since a new one would remount all their rows
-    const [expandedFolders] = useState(() => new Set<string>());
-    expandedFolders.clear();
+    const [expandedKeys] = useState(() => new Set<string>());
+    expandedKeys.clear();
     for (const node of sectionNodes.flatMap(({ nodes }) => nodes)) {
-        if (!collapsedFolders.has(getNodeKey(node))) {
-            expandedFolders.add(getNodeKey(node));
+        if (node.kind === 'folder' && !collapsedFolders.has(getNodeKey(node))) {
+            expandedKeys.add(getNodeKey(node));
         }
     }
+    // The selected thread shows its subagents
+    expandedKeys.add(controller.activeKey);
 
     const nextChange = Math.min(...plugins.map(plugin => plugin.getNextChange?.(controller.threads, ctx) ?? Infinity));
     useEffect(() => {
@@ -137,7 +140,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
 
     const [isCtrlHeld, setCtrlHeld] = useState(false);
     const hotkeyNodes = sectionNodes.flatMap(({ section, nodes }) => (section.hasHotkeys ? nodes : []));
-    const hotkeyThreadIds = getHotkeyThreadIds(hotkeyNodes, expandedFolders);
+    const hotkeyThreadIds = getHotkeyThreadIds(hotkeyNodes, expandedKeys);
     const hotkeyThreadIdsRef = useRef(hotkeyThreadIds);
     hotkeyThreadIdsRef.current = hotkeyThreadIds;
 
@@ -346,7 +349,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 getSelKey={getNodeKey}
                 selection={selection}
                 selMode="noSelect"
-                expandedParents={expandedFolders}
+                expandedParents={expandedKeys}
                 renderTreeIndent={renderIndent}
                 onClickItem={node => handleClickNode(node.item)}
                 renderItem={(node, props) => renderNode(node.item, Boolean(props.isSelected))}
@@ -354,12 +357,23 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         );
     }
 
+    function getChildNodes(node: ThreadNode): ThreadNode[] | undefined {
+        if (node.kind === 'folder') {
+            return node.threads.map(thread => ({ kind: 'thread', thread }));
+        }
+        const subagents = node.kind === 'thread' ? controller.getSubagents(node.thread.id) : [];
+        return subagents.length > 0 ? subagents.map(thread => ({ kind: 'subagent', thread })) : undefined;
+    }
+
     function renderNode(node: ThreadNode, isSelected: boolean) {
         if (node.kind === 'thread') {
             return renderThreadRow(node.thread, isSelected);
         }
+        if (node.kind === 'subagent') {
+            return renderSubagentRow(node.thread);
+        }
         if (node.kind === 'folder') {
-            const isExpanded = expandedFolders.has(getNodeKey(node));
+            const isExpanded = expandedKeys.has(getNodeKey(node));
             return (
                 <button type="button" className="arc-thread-folder" title={node.path || undefined}
                     aria-expanded={isExpanded}>
@@ -405,9 +419,33 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 next.add(key);
             }
             setCollapsedFolders(next);
+        } else if (node.kind === 'subagent') {
+            void controller.openSubagent(node.thread.id);
         } else if (renamingId !== node.thread.id) {
             void controller.selectThread(node.thread.id);
         }
+    }
+
+    /** Renders the row of a subagent's conversation, which opens it in the right panel. */
+    function renderSubagentRow(thread: ThreadMeta) {
+        return (
+            <div
+                role="listitem"
+                tabIndex={0}
+                data-thread-id={thread.id}
+                className="arc-thread-item arc-thread-subagent"
+                onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        void controller.openSubagent(thread.id);
+                    }
+                }}
+            >
+                <div className="arc-thread-title">{thread.title}</div>
+                {thread.preview && <div className="arc-thread-meta"><span>{thread.preview}</span></div>}
+                {renderCorner(thread)}
+            </div>
+        );
     }
 
     function renderThreadRow(thread: ThreadMeta, isActive: boolean) {
@@ -554,29 +592,25 @@ function makeThreadNodes(threads: readonly ThreadMeta[], groupByFolder: boolean,
 }
 
 /** Gets the IDs of the first threads shown in `nodes`, which Ctrl+1, Ctrl+2... open. */
-function getHotkeyThreadIds(nodes: readonly ThreadNode[], expandedFolders: ReadonlySet<string>): string[] {
+function getHotkeyThreadIds(nodes: readonly ThreadNode[], expandedKeys: ReadonlySet<string>): string[] {
     const ids = nodes.flatMap(node => {
         if (node.kind === 'folder') {
-            return expandedFolders.has(getNodeKey(node)) ? node.threads.map(thread => thread.id) : [];
+            return expandedKeys.has(getNodeKey(node)) ? node.threads.map(thread => thread.id) : [];
         }
         return node.kind === 'thread' ? [node.thread.id] : [];
     });
     return ids.slice(0, HOTKEY_COUNT);
 }
 
-function getChildNodes(node: ThreadNode): ThreadNode[] | undefined {
-    return node.kind === 'folder' ? node.threads.map(thread => ({ kind: 'thread', thread })) : undefined;
-}
-
 function getNodeKey(node: ThreadNode): string {
     if (node.kind === 'folder') {
         return `${node.sectionId}-folder:${node.path}`;
     }
-    return node.kind === 'thread' ? node.thread.id : node.key;
+    return node.kind === 'draft' ? node.key : node.thread.id;
 }
 
-/** Indents threads inside folders, without leaving room for expander buttons (folder rows show
- *  their own arrows). */
+/** Indents threads inside folders and subagents under their threads, without leaving room for
+ *  expander buttons (folder rows show their own arrows). */
 function renderIndent(this: TreeItemProps<ThreadNode, string>) {
     return this.item.depth > 0 ? <span className="arc-thread-indent" /> : null;
 }

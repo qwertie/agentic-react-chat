@@ -41,6 +41,8 @@ export type HarnessClientMessage =
         tools: readonly ProviderToolSpec[];
         request: RemoteRunRequest;
     }
+    /** Starts streaming a turn the host offered with `wake` (see `AgentWake.run`). */
+    | { type: 'wakeRun'; runId: number; turnId: string; turnIds: readonly string[]; workingFolder?: string }
     /** `followup` marks a `FollowupInterrupt`. */
     | { type: 'abort'; runId: number; reason: string; followup: boolean }
     | { type: 'stopAgent'; harnessId: string; threadId: string; agentId: string }
@@ -54,6 +56,11 @@ export type HarnessServerMessage =
     | { type: 'text'; requestId: number; text: string }
     | { type: 'failed'; requestId: number; error: string }
     | { type: 'event'; runId: number; event: AgentEvent }
+    /** A subagent's event between runs (see `AgentSessionOptions.onEvent`). */
+    | { type: 'sessionEvent'; harnessId: string; threadId: string; event: AgentEvent }
+    /** Offers a turn the agent started on its own (see `AgentSessionOptions.onWake`) as the run
+     *  `runId`, which the host numbers below zero so it can't clash with the browser's runs. */
+    | { type: 'wake'; runId: number; harnessId: string; threadId: string; notice?: string }
     | { type: 'end'; runId: number; error?: string }
     /** `turnId` is a subagent's id when the call is a subagent's. */
     | {

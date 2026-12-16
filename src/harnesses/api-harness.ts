@@ -29,7 +29,8 @@ const SPAWN_AGENT_TOOL = {
 
 /** Options for `makeApiHarness`. */
 export interface ApiHarnessOptions {
-    /** Offers the model a `spawn_agent` tool that runs a task in a subagent, shown under the call. */
+    /** Offers the model a `spawn_agent` tool that runs a task in a subagent, which gets a conversation
+     *  of its own. */
     subagents?: boolean;
 }
 
@@ -205,7 +206,8 @@ function makeApiSession(
         const child = makeApiSession(provider, { ...options, threadId: `${options.threadId}/${agentId}` }, false);
         let report = '';
         let failure: unknown;
-        yield { kind: 'agent_start', agentId, parentToolCallId: call.id, name, model: request.model };
+        const { model } = request;
+        yield { kind: 'agent_start', agentId, parentToolCallId: call.id, name, model, prompt: task.content };
         try {
             const context = makeChildContext(request.context, stop.signal, agentId);
             for await (const event of child.run({ ...request, history: [task], context })) {

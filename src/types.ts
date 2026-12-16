@@ -36,18 +36,23 @@ export interface ToolCallRecord {
     result?: ToolCallResult;
     /** Set while the tool is still running. */
     running?: boolean;
-    /** The subagent this call started, if any. */
+    /** The subagent this call started or resumed, if any. */
     agent?: SubagentRecord;
 }
 
-/** A subagent started by a tool call. Only the call's result (its report) reaches the agent. */
+/** A run of a subagent, started (or resumed) by a tool call. The subagent's conversation is a
+ *  thread of its own; only what the harness reports back (e.g. the call's result) reaches the
+ *  agent. */
 export interface SubagentRecord {
+    /** The harness's id of the subagent, the same for each of its runs. */
     id: string;
+    /** `ThreadMeta.id` of the subagent's conversation. */
+    threadId: string;
     name?: string;
     model?: string;
     status: SubagentStatus;
-    /** What the subagent did, shown under the tool call. */
-    turn: ChatTurn;
+    /** The call returned at once while the subagent works in the background. */
+    background?: boolean;
 }
 
 /** Where a subagent is in its life; only `running` ones can be stopped. */
@@ -118,6 +123,9 @@ export type TurnPart = (
 export interface ChatTurn {
     id: string;
     role: 'user' | 'assistant';
+    /** Who wrote a user turn: the user (default), or the harness, e.g. a notice that a background
+     *  subagent finished, which woke the agent. */
+    sender?: 'user' | 'harness';
     /** Display order for turns recorded by timeline-aware clients. */
     parts?: TurnPart[];
     /** Raw text or Markdown content. */
@@ -213,6 +221,11 @@ export interface ThreadMeta {
     unread?: boolean;
     /** When a snoozed conversation wakes up (ms since the epoch). */
     snoozedUntil?: number;
+    /** The conversation whose agent started this one, a subagent's. `ChatController.threads`
+     *  leaves such threads out (see `ChatController.getSubagents`). */
+    parentId?: string;
+    /** The subagent whose conversation this is, and the status of its latest run. */
+    agent?: Pick<SubagentRecord, 'id' | 'name' | 'model' | 'status'>;
 }
 
 /** What a conversation is doing, shown in `ThreadList`: `working` while the agent runs,
@@ -351,6 +364,20 @@ export interface AgentSessionOptions {
     systemPrompt: string;
     /** Tools from `ToolPlugin`s, which the harness calls with `AgentRunRequest.context`. */
     tools: readonly ToolDefinition[];
+    /** Receives the events of subagents (with `agentId`) that arrive between runs, e.g. from a
+     *  background subagent. */
+    onEvent?(event: AgentEvent): void;
+    /** Called when the agent starts a turn on its own, e.g. after a background subagent finished. */
+    onWake?(wake: AgentWake): void;
+}
+
+/** A turn the agent started on its own (see `AgentSessionOptions.onWake`). */
+export interface AgentWake {
+    /** What woke the agent, which it sees as a message from the harness (`ChatTurn.sender`). */
+    notice?: string;
+    /** Streams the turn, which is buffered until this is called. `turnIds` names the turns added for
+     *  it: the notice's, if any, then the assistant turn (`context.turnId`). */
+    run(context: ToolExecutionContext, turnIds: readonly string[]): AsyncIterable<AgentEvent>;
 }
 
 /** One conversation as seen by an `AgentHarness`. */
@@ -358,7 +385,7 @@ export interface AgentSession {
     /** Runs one agent turn, from the user's message until the agent stops. Aborting the run's
      *  signal with a `FollowupInterrupt` lets running subagents finish first. */
     run(request: AgentRunRequest): AsyncIterable<AgentEvent>;
-    /** Stops one subagent of the run in progress. */
+    /** Stops one running subagent, even one working in the background between runs. */
     stopAgent?(agentId: string): void;
     close?(): void | Promise<void>;
 }
@@ -389,8 +416,17 @@ type AgentEventBody =
     | { kind: 'step_end' }
     /** Non-fatal notice shown on the turn. */
     | { kind: 'notice'; text: string }
-    /** Starts the subagent `agentId`, under the tool call that started it. */
-    | { kind: 'agent_start'; parentToolCallId: string; name?: string; model?: string }
+    /** Starts a run of the subagent `agentId` (again, if it ran before), from the tool call
+     *  `parentToolCallId`. `prompt` is what the subagent was asked; `background` says the call
+     *  returns at once. */
+    | {
+        kind: 'agent_start';
+        parentToolCallId: string;
+        name?: string;
+        model?: string;
+        prompt?: string;
+        background?: boolean;
+    }
     | { kind: 'agent_end'; status: Exclude<SubagentStatus, 'running'> };
 
 /** Parameters for `AgentHarness.generateText`. */

@@ -19,7 +19,9 @@ import { makeApiHarness } from '../harnesses/api-harness.js';
 import { makeRemoteHarnesses } from '../harnesses/remote-harness.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import type {
+    AgentHarness,
     AgentRunRequest,
+    AgentSessionOptions,
     ChatTurn,
     InferenceEvent,
     InferenceProvider,
@@ -105,6 +107,59 @@ describe('remote harnesses', () => {
         await run;
         expect(reasons).toEqual([new Error('the user stopped the agent')]);
         expect(ctrl.turns[1].error).toBeUndefined();
+    });
+});
+
+describe('remote sessions between runs', () => {
+    it('carries subagents\' events and the agent\'s own turns, and keeps them for the next browser', async () => {
+        const session: { options?: AgentSessionOptions } = {};
+        const harness: AgentHarness = {
+            id: 'remote',
+            openSession: options => {
+                session.options = options;
+                return {
+                    async *run() {
+                        yield { kind: 'tool_start', id: 'a1', name: 'Agent', arguments: {} };
+                        yield { kind: 'agent_start', agentId: 'b1', parentToolCallId: 'a1', name: 'Bg',
+                            background: true };
+                        yield { kind: 'tool_end', id: 'a1', result: { ok: true, text: 'Launched' } };
+                    },
+                };
+            },
+        };
+        const host = makeHarnessHost([harness]);
+        const store = makeMemoryStore();
+        const connectBrowser = () => {
+            const [client, server] = makeSocketPair();
+            host.serve(server);
+            const harnesses = makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] });
+            return { client, ctrl: new ChatController({ harnesses, store, autoTitle: false }) };
+        };
+        const wakeWith = (notice: string) => session.options!.onWake!({
+            notice,
+            async *run(_context, ids) {
+                yield { kind: 'content', text: `Woke with ${ids.length} turns` };
+            },
+        });
+
+        const first = connectBrowser();
+        await first.ctrl.send('go');
+        session.options!.onEvent!({ kind: 'agent_end', status: 'done', agentId: 'b1' });
+        wakeWith('Bg done');
+        await vi.waitFor(() => expect(summarizeTurns(first.ctrl.turns)).toEqual([
+            'go', 'A:', 'Bg done', 'A:Woke with 2 turns',
+        ]));
+        await vi.waitFor(() => expect(first.ctrl.turns[1].toolCalls![0].agent?.status).toBe('done'));
+
+        // A turn while no browser is connected waits for the conversation's next run
+        first.client.close();
+        wakeWith('Done while away');
+        const second = connectBrowser();
+        await second.ctrl.init();
+        await second.ctrl.send('back');
+        await vi.waitFor(() => expect(summarizeTurns(second.ctrl.turns).slice(4)).toEqual([
+            'back', 'A:', 'Done while away', 'A:Woke with 2 turns',
+        ]));
     });
 });
 
@@ -349,7 +404,7 @@ describe('makeClaudeCodeHarness', () => {
 });
 
 describe('Claude Code subagents', () => {
-    it('nests a Task subagent\'s messages under its tool call and stops it through stopTask', async () => {
+    it('puts a Task subagent\'s messages in its own conversation and stops it through stopTask', async () => {
         let release!: () => void;
         const gate = new Promise<void>(resolve => {
             release = resolve;
@@ -377,53 +432,137 @@ describe('Claude Code subagents', () => {
             harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
         });
         const run = ctrl.send('Search');
-        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.toolCalls?.[0]?.agent?.turn.toolCalls).toHaveLength(1));
-        expect(ctrl.runningSubagents).toBe(1);
-        ctrl.stopAgent('task1');
+        await vi.waitFor(() => expect(ctrl.runningSubagents).toBe(1));
+        ctrl.stopAgent('tk1');
         expect(fake.stopTask).toHaveBeenCalledWith('tk1');
         release();
         await run;
 
         expect(ctrl.turns[1].toolCalls).toMatchObject([{
-            id: 'task1',
-            result: { text: 'Stopped' },
-            agent: { name: 'Explore', status: 'stopped', turn: {
-                content: 'sub text', toolCalls: [{ id: 'g1', name: 'Grep', result: { text: 'found' } }] } },
+            id: 'task1', result: { text: 'Stopped' }, agent: { id: 'tk1', name: 'Search', status: 'stopped' },
         }]);
+        const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
+        await ctrl.loadSubagentTurns(threadId);
+        expect(ctrl.getSubagentTurns(threadId)).toMatchObject([{ role: 'assistant', content: 'sub text',
+            toolCalls: [{ id: 'g1', name: 'Grep', result: { text: 'found' } }] }]);
     });
 });
 
 describe('Claude Code background subagents', () => {
-    it('Bug_2026_12_claudeBackgroundAgent keeps the turn going until a background subagent finishes', async () => {
+    it('Bug_2026_12_idleClaudeExit fails promptly after an idle process exits and then starts over', async () => {
         const fake = makeFakeClaude(async function* () {
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+        });
+        const exited = vi.fn();
+        const ctrl = new ChatController({
+            harnesses: [makeClaudeCodeHarness({
+                query: params => {
+                    const query = fake.query(params);
+                    return {
+                        ...query,
+                        async *[Symbol.asyncIterator]() {
+                            for await (const message of query) {
+                                yield message;
+                                if (message.type === 'result') {
+                                    exited();
+                                    return;
+                                }
+                            }
+                        },
+                    };
+                },
+            })],
+            store: makeMemoryStore(), autoTitle: false,
+        });
+        await ctrl.send('first');
+        await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
+        const next = ctrl.send('second');
+        await vi.waitFor(() => expect(ctrl.busy).toBe(false));
+        await next;
+        expect(ctrl.turns.at(-1)?.error).toBe('Claude Code stopped unexpectedly.');
+        await ctrl.send('third');
+        expect(fake.options).toHaveLength(2);
+        expect(ctrl.turns.at(-1)?.error).toBeUndefined();
+    });
+
+    it('Bug_2026_12_claudeLateReply shows a reply made between runs, not as the reply to the next message', async () => {
+        let call = 0;
+        const fake = makeFakeClaude(async function* () {
+            call += 1;
+            if (call > 1) {
+                yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
+                    type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Reply to next' } } });
+                yield sdk({ type: 'result', subtype: 'success', errors: [] });
+                return;
+            }
             yield sdk({ type: 'assistant', parent_tool_use_id: null, message: {
-                content: [{ type: 'tool_use', id: 'a1', name: 'Agent', input: { run_in_background: true } }] } });
+                content: [{ type: 'tool_use', id: 'a1', name: 'Agent', input: { prompt: 'Color?' } }] } });
             yield sdk({ type: 'system', subtype: 'task_started', task_id: 'k1', tool_use_id: 'a1',
-                description: 'Sleep', is_backgrounded: true });
+                description: 'Ask color', is_backgrounded: true });
             yield sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [
                 { type: 'tool_result', tool_use_id: 'a1', content: 'Async agent launched' } ] } });
             yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
                 type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'launched' } } });
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
+            // What Claude Code does on its own once the background subagent finishes (subagents' text
+            // isn't streamed)
             yield sdk({ type: 'assistant', parent_tool_use_id: 'a1', message: {
-                content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'sleep 8' } }] } });
-            yield sdk({ type: 'system', subtype: 'task_started', task_id: 'k2', tool_use_id: 'b1',
-                description: 'sleep 8' });
+                content: [{ type: 'thinking', thinking: 'Hmm' }, { type: 'text', text: 'Blue' }] } });
             yield sdk({ type: 'system', subtype: 'task_notification', task_id: 'k1', tool_use_id: 'a1',
-                status: 'completed' });
+                status: 'completed', summary: 'Blue it is' });
             yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
-                type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'It finished.' } } });
+                type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'It said blue.' } } });
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
         const ctrl = new ChatController({
             harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
         });
         await ctrl.send('Start it');
-        expect(ctrl.turns[1]).toMatchObject({
-            content: 'launched\n\nIt finished.',
-            toolCalls: [{ id: 'a1', result: { text: 'Async agent launched' }, agent: { status: 'done' } }],
+        await vi.waitFor(() => expect(ctrl.turns).toHaveLength(4));
+        await vi.waitFor(() => expect(ctrl.busy).toBe(false));
+        await ctrl.send('next');
+
+        expect(summarizeTurns(ctrl.turns)).toEqual([
+            'Start it', 'A:launched', 'Background agent "Ask color" completed: Blue it is', 'A:It said blue.',
+            'next', 'A:Reply to next',
+        ]);
+        expect(ctrl.turns[2].sender).toBe('harness');
+        // The session saw the turns of the wake, so it continues rather than starting over
+        expect(fake.options).toHaveLength(1);
+        expect(fake.received.at(-1)!.message.content).toEqual([{ type: 'text', text: 'next' }]);
+        const agent = ctrl.turns[1].toolCalls![0].agent!;
+        expect(agent).toMatchObject({ id: 'k1', status: 'done', background: true });
+        await ctrl.loadSubagentTurns(agent.threadId);
+        expect(summarizeTurns(ctrl.getSubagentTurns(agent.threadId)!)).toEqual(['Color?', 'A:Blue']);
+        expect(ctrl.getSubagentTurns(agent.threadId)![1].reasoning).toBe('Hmm');
+    });
+
+    it('adds a SendMessage resume to the subagent\'s conversation', async () => {
+        const fake = makeFakeClaude(async function* (message) {
+            const text = (message.message.content as { text: string }[])[0].text;
+            const id = text === 'first' ? 'a1' : 'm1';
+            const input = text === 'first' ? { prompt: 'Hello' } : { to: 'k1', message: 'Again' };
+            yield sdk({ type: 'assistant', parent_tool_use_id: null, message: {
+                content: [{ type: 'tool_use', id, name: text === 'first' ? 'Agent' : 'SendMessage', input }] } });
+            yield sdk({ type: 'system', subtype: 'task_started', task_id: 'k1', tool_use_id: id,
+                description: 'Helper', task_type: 'local_agent' });
+            yield sdk({ type: 'assistant', parent_tool_use_id: id, message: {
+                content: [{ type: 'tool_use', id: `${id}-g`, name: 'Grep', input: {} }] } });
+            yield sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [
+                { type: 'tool_result', tool_use_id: id, content: 'ok' } ] } });
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
-        expect(ctrl.turns[1].toolCalls![0].agent!.turn.toolCalls?.[0].agent).toBeUndefined();
+        const ctrl = new ChatController({
+            harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
+        });
+        await ctrl.send('first');
+        await ctrl.send('second');
+        const [first, second] = [ctrl.turns[1], ctrl.turns[3]].map(turn => turn.toolCalls![0].agent!);
+        expect(second).toMatchObject({ id: 'k1', threadId: first.threadId, status: 'done' });
+        await ctrl.loadSubagentTurns(first.threadId);
+        expect(ctrl.getSubagentTurns(first.threadId)).toMatchObject([
+            { content: 'Hello' }, { toolCalls: [{ id: 'a1-g' }] }, { content: 'Again' }, { toolCalls: [{ id: 'm1-g' }] },
+        ]);
     });
 
     it('Bug_2026_12_claudeSetterFailure replaces a query whose model change failed', async () => {

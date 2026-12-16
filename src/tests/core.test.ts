@@ -1841,7 +1841,7 @@ describe('subagents', () => {
         });
     }
 
-    it('runs a spawned subagent in a fresh session and nests its transcript under the call', async () => {
+    it('runs a spawned subagent in a fresh session, in a conversation of its own', async () => {
         const { provider, calls } = makeSpawningProvider(() => reply('Report'));
         const ctrl = makeController(provider);
         await ctrl.send('go');
@@ -1854,9 +1854,16 @@ describe('subagents', () => {
             content: 'Final',
             toolCalls: [{
                 id: 's1', result: { ok: true, text: 'Report' },
-                agent: { id: 's1', name: 'helper', status: 'done', turn: { content: 'Report' } },
+                agent: { id: 's1', name: 'helper', status: 'done' },
             }],
         });
+        const parentId = ctrl.activeThreadId!;
+        const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
+        expect(ctrl.threads.map(thread => thread.id)).toEqual([parentId]);
+        expect(ctrl.getSubagents(parentId)).toMatchObject([
+            { id: threadId, title: 'helper', parentId, agent: { id: 's1', status: 'done' } },
+        ]);
+        expect(await summarizeSubagent(ctrl, threadId)).toEqual(['Find x', 'A:Report']);
     });
 
     it('lets an Interrupt wait for the subagent, while Stop stops it', async () => {
@@ -1948,13 +1955,16 @@ describe('subagents', () => {
         const store = makeMemoryStore();
         const ctrl = new ChatController({ harnesses: [harness], store, autoTitle: false });
         await ctrl.send('go');
-        expect(ctrl.turns[1].toolCalls?.[0].agent?.turn.toolCalls).toMatchObject([
+        const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
+        await ctrl.loadSubagentTurns(threadId);
+        expect(ctrl.getSubagentTurns(threadId)?.[0].toolCalls).toMatchObject([
             { id: 'c1', running: false, result: { ok: false, text: 'Ended without a result.' } },
         ]);
 
         const reloaded = new ChatController({ harnesses: [harness], store, autoTitle: false });
         await reloaded.init();
         expect(reloaded.turns[1].toolCalls?.[0].agent).toMatchObject({ id: 't1', status: 'stopped' });
+        expect(reloaded.getSubagent(threadId)?.agent?.status).toBe('stopped');
     });
 
     it('stops one subagent and lets the main agent continue', async () => {
@@ -1965,7 +1975,10 @@ describe('subagents', () => {
         });
         const ctrl = makeController(provider);
         const run = ctrl.send('go');
-        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.toolCalls?.[0]?.agent?.turn.content).toBe('Half'));
+        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.toolCalls?.[0]?.agent).toBeDefined());
+        const { threadId } = ctrl.turns.at(-1)!.toolCalls![0].agent!;
+        await ctrl.loadSubagentTurns(threadId);
+        await vi.waitFor(() => expect(ctrl.getSubagentTurns(threadId)?.at(-1)?.content).toBe('Half'));
         ctrl.stopAgent('s1');
         await run;
         expect(ctrl.turns[1]).toMatchObject({
@@ -1974,6 +1987,143 @@ describe('subagents', () => {
                 result: { text: 'The subagent stopped: the user stopped this subagent. Its partial report: Half' },
             }],
         });
+    });
+});
+
+describe('subagents in the background and turns the agent starts on its own', () => {
+    /** A controller whose harness's first run starts the background subagent 'b1' and whose later
+     *  runs reply 'Later'. The test drives what happens between runs through `session`. */
+    function makeBackgroundController(store = makeMemoryStore(), startWithSubagent = true) {
+        const session: { options?: AgentSessionOptions } = {};
+        let runs = 0;
+        const harness: AgentHarness = {
+            id: 'bg',
+            openSession: options => {
+                session.options = options;
+                return {
+                    async *run() {
+                        runs += 1;
+                        if (runs > 1 || !startWithSubagent) {
+                            yield { kind: 'content', text: 'Later' };
+                            return;
+                        }
+                        yield { kind: 'tool_start', id: 'a1', name: 'Agent', arguments: {} };
+                        yield { kind: 'agent_start', agentId: 'b1', parentToolCallId: 'a1', name: 'Color',
+                            prompt: 'Favorite color?', background: true };
+                        yield { kind: 'tool_end', id: 'a1', result: { ok: true, text: 'Launched' } };
+                        yield { kind: 'content', text: 'Launched it' };
+                    },
+                };
+            },
+        };
+        const ctrl = new ChatController({ harnesses: [harness], store, autoTitle: false });
+        return { ctrl, session };
+    }
+
+    it('Bug_2026_12_agentWake shows a turn the agent started on its own after the notice that woke it', async () => {
+        const { ctrl, session } = makeBackgroundController();
+        await ctrl.send('go');
+        const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
+        expect(ctrl.turns[1].toolCalls![0].agent).toMatchObject({ status: 'running', background: true });
+        expect(ctrl.getThreadStatus(threadId)).toBe('working');
+
+        session.options!.onEvent!({ kind: 'content', text: 'Blue', agentId: 'b1' });
+        session.options!.onEvent!({ kind: 'agent_end', status: 'done', agentId: 'b1' });
+        const gate = makeGate();
+        const turnIds: string[][] = [];
+        session.options!.onWake!({
+            notice: 'Agent "Color" completed',
+            async *run(_context, ids) {
+                turnIds.push([...ids]);
+                await gate.promise;
+                yield { kind: 'content', text: 'It says blue' };
+            },
+        });
+        expect(ctrl.busy).toBe(true);
+        await ctrl.send('Did you see?');
+        expect(ctrl.followups.map(followup => followup.text)).toEqual(['Did you see?']);
+        gate.open();
+        await vi.waitFor(() => expect(ctrl.busy).toBe(false));
+
+        expect(summarizeTurns(ctrl.turns)).toEqual([
+            'go', 'A:Launched it', 'Agent "Color" completed', 'A:It says blue', 'Did you see?', 'A:Later',
+        ]);
+        expect(ctrl.turns[2].sender).toBe('harness');
+        expect(turnIds).toEqual([[ctrl.turns[2].id, ctrl.turns[3].id]]);
+        await vi.waitFor(() => expect(ctrl.turns[1].toolCalls![0].agent?.status).toBe('done'));
+        expect(await summarizeSubagent(ctrl, threadId)).toEqual(['Favorite color?', 'A:Blue']);
+        expect(ctrl.getSubagent(threadId)).toMatchObject({ agent: { status: 'done' }, preview: 'Blue' });
+    });
+
+    it('adds a resumed subagent\'s runs to the same conversation and opens it in the right panel', async () => {
+        const { ctrl, session } = makeBackgroundController();
+        await ctrl.send('go');
+        session.options!.onEvent!({ kind: 'agent_end', status: 'done', agentId: 'b1' });
+        session.options!.onWake!({
+            async *run() {
+                yield { kind: 'tool_start', id: 'm1', name: 'SendMessage', arguments: {} };
+                yield { kind: 'agent_start', agentId: 'b1', parentToolCallId: 'm1', prompt: 'And why?',
+                    background: true };
+                yield { kind: 'tool_end', id: 'm1', result: { ok: true, text: 'Sent' } };
+                yield { kind: 'content', text: 'Asked why', agentId: 'b1' };
+                yield { kind: 'agent_end', status: 'done', agentId: 'b1' };
+            },
+        });
+        await vi.waitFor(() => expect(ctrl.busy).toBe(false));
+
+        const first = ctrl.turns[1].toolCalls![0].agent!;
+        expect(ctrl.turns[2].toolCalls![0].agent).toMatchObject({ threadId: first.threadId, status: 'done' });
+        expect(ctrl.getSubagents(ctrl.activeThreadId!)).toHaveLength(1);
+        expect(await summarizeSubagent(ctrl, first.threadId)).toEqual([
+            'Favorite color?', 'A:', 'And why?', 'A:Asked why',
+        ]);
+        await ctrl.openSubagent(first.threadId);
+        expect(ctrl.panelTabs).toMatchObject([{ kind: 'subagent', title: 'Color', data: { threadId: first.threadId } }]);
+    });
+
+    it('deletes a conversation\'s subagents with it', async () => {
+        const store = makeMemoryStore();
+        const { ctrl } = makeBackgroundController(store);
+        await ctrl.send('go');
+        const parentId = ctrl.activeThreadId!;
+        await ctrl.deleteThread(parentId);
+        expect(ctrl.getSubagents(parentId)).toEqual([]);
+        expect(await store.listThreads()).toEqual([]);
+    });
+
+    it('Bug_2026_12_lateChildStatus persists a completion during the parent\'s final metadata write', async () => {
+        const store = makeMemoryStore();
+        const { ctrl, session } = makeBackgroundController(store);
+        const saveMeta = store.saveThreadMeta.bind(store);
+        let finished = false;
+        store.saveThreadMeta = async meta => {
+            if (!meta.parentId && meta.turnCount === 2 && !finished) {
+                finished = true;
+                session.options!.onEvent!({ kind: 'agent_end', status: 'done', agentId: 'b1' });
+            }
+            await saveMeta(meta);
+        };
+        await ctrl.send('go');
+        const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
+        await ctrl.loadSubagentTurns(threadId);
+        expect((await store.loadAllTurns(ctrl.activeThreadId!))[1].toolCalls![0].agent?.status).toBe('done');
+    });
+
+    it('Bug_2026_12_reloadedChildTranscript records a running subagent\'s events after reloading', async () => {
+        const store = makeMemoryStore();
+        const first = makeBackgroundController(store);
+        await first.ctrl.send('go');
+        const parentId = first.ctrl.activeThreadId!;
+        const { threadId } = first.ctrl.turns[1].toolCalls![0].agent!;
+        await first.ctrl.loadSubagentTurns(threadId);
+        const second = makeBackgroundController(store, false);
+        await second.ctrl.init();
+        await second.ctrl.selectThread(parentId);
+        // Open the replacement browser's session without starting the same subagent again.
+        await second.ctrl.send('back');
+        second.session.options!.onEvent!({ kind: 'content', text: 'Blue', agentId: 'b1' });
+        second.session.options!.onEvent!({ kind: 'agent_end', status: 'done', agentId: 'b1' });
+        expect(await summarizeSubagent(second.ctrl, threadId)).toEqual(['Favorite color?', 'A:Blue']);
     });
 });
 
@@ -2373,6 +2523,12 @@ function makeGate(): { promise: Promise<void>; open(): void } {
         open = resolve;
     });
     return { promise, open };
+}
+
+/** Loads and summarizes the conversation of a subagent. */
+async function summarizeSubagent(ctrl: ChatController, threadId: string): Promise<string[]> {
+    await ctrl.loadSubagentTurns(threadId);
+    return summarizeTurns(ctrl.getSubagentTurns(threadId) ?? []);
 }
 
 function summarizeTurns(turns: readonly ChatTurn[]): string[] {

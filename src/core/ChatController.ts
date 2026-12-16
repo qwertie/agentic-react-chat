@@ -9,6 +9,7 @@ import type {
     AgentEvent,
     AgentHarness,
     AgentSession,
+    AgentWake,
     BlockAnnotation,
     ChatTurn,
     ContextUsage,
@@ -28,8 +29,8 @@ import type {
     ThreadSearchHit,
     ThreadStatus,
     ThreadStore,
+    ToolCallRecord,
     ToolExecutionContext,
-    SubagentRecord,
     SubagentStatus,
     ToolPlugin,
     TurnMetrics,
@@ -148,7 +149,12 @@ interface PendingQuestionEntry {
     cleanupAbort?: () => void;
 }
 
-type UserInput = Pick<QueuedFollowup, 'text' | 'pictures'>;
+type UserInput = Pick<QueuedFollowup, 'text' | 'pictures'> & Pick<ChatTurn, 'sender'>;
+/** A turn an agent started on its own, waiting for its conversation to be idle. */
+interface PendingWake {
+    harnessId: string;
+    wake: AgentWake;
+}
 /** A queued follow-up with the settings captured when it was sent. */
 interface FollowupEntry extends QueuedFollowup {
     captured: CapturedRunSettings;
@@ -184,6 +190,13 @@ export class ChatController extends WatchableBase {
     private readonly _workspace: WorkspaceAdapter | undefined;
 
     private _threads: ThreadMeta[] = [];
+    /** Subagent metadata updated in memory before asynchronous writes reach the store. */
+    private readonly subagentMetas = new Map<string, ThreadMeta>();
+    /** The turns of subagents' conversations loaded for display. */
+    private readonly subagentTurns = new Map<string, readonly ChatTurn[]>();
+    /** Orders the writes of each subagent's conversation. */
+    private readonly subagentWrites = new Map<string, Promise<void>>();
+    private readonly pendingWakes = new Map<string, PendingWake[]>();
     private _activeThreadId: string | undefined;
     private _turns: ChatTurn[] = [];
     private _windowStartIndex = 0;
@@ -302,6 +315,9 @@ export class ChatController extends WatchableBase {
         if (this.isThreadBusy(id)) {
             const isToolRunning = this.liveTurns.get(id)?.toolCalls?.some(call => call.running && !call.agent);
             return isToolRunning ? 'waiting' : 'working';
+        }
+        if (this.subagentMetas.get(id)?.agent?.status === 'running') {
+            return 'working';
         }
         return this._threads.find(thread => thread.id === id)?.unread ? 'done' : undefined;
     }
@@ -871,6 +887,12 @@ export class ChatController extends WatchableBase {
 
         await Promise.allSettled([this.annotationWrites.get(id), this.metaWrites.get(id)]);
         await this.store.deleteThread(id);
+        for (const subagent of this.getSubagents(id)) {
+            this.subagentMetas.delete(subagent.id);
+            this.subagentTurns.delete(subagent.id);
+            this.liveTurns.delete(subagent.id);
+            await queueWrite(this.subagentWrites, subagent.id, () => this.store.deleteThread(subagent.id));
+        }
         await this.refreshThreads();
         if (this._activeThreadId === id) {
             if (this._threads.length > 0) {
@@ -900,6 +922,47 @@ export class ChatController extends WatchableBase {
     /** Number of subagents running in the selected conversation, which `stop` also stops. */
     get runningSubagents(): number {
         return this.findRunningSubagents().length;
+    }
+
+    /** Gets the subagents' conversations for `parentId`, oldest first. */
+    getSubagents(parentId: string): readonly ThreadMeta[] {
+        return [...this.subagentMetas.values()]
+            .filter(meta => meta.parentId === parentId)
+            .sort((a, b) => a.createdAt - b.createdAt);
+    }
+
+    /** Gets a subagent's conversation by `SubagentRecord.threadId`. */
+    getSubagent(threadId: string): ThreadMeta | undefined {
+        return this.subagentMetas.get(threadId);
+    }
+
+    /** Gets a subagent's turns after `loadSubagentTurns` has loaded them. */
+    getSubagentTurns(threadId: string): readonly ChatTurn[] | undefined {
+        return this.subagentTurns.get(threadId);
+    }
+
+    /** Loads the turns of a subagent's conversation for `getSubagentTurns`, which then follows it. */
+    async loadSubagentTurns(threadId: string): Promise<void> {
+        await queueWrite(this.subagentWrites, threadId, async () => {
+            const turns = await this.store.loadAllTurns(threadId);
+            const live = this.liveTurns.get(threadId);
+            this.subagentTurns.set(threadId, live ? replaceTurn(turns, live) : turns);
+        });
+        this.notify();
+    }
+
+    /** Shows a subagent's conversation in a tab of its parent conversation's right panel, selecting
+     *  the parent first. */
+    async openSubagent(threadId: string): Promise<void> {
+        const meta = this.subagentMetas.get(threadId);
+        if (!meta?.parentId) {
+            return;
+        }
+        if (this._activeThreadId !== meta.parentId) {
+            await this.selectThread(meta.parentId);
+        }
+        this.openPanelTab({ id: `subagent:${threadId}`, kind: 'subagent', title: meta.title, data: { threadId } },
+            meta.parentId);
     }
 
     /** Stops one running subagent (`SubagentRecord.id`) in the selected conversation. */
@@ -1348,12 +1411,14 @@ export class ChatController extends WatchableBase {
         }
     }
 
-    /** Appends `inputs` as user turns and runs agent turns until no follow-up is due. */
+    /** Appends `inputs` and runs turns, draining pending wakes before queued follow-ups.
+     *  `wake`, when given, supplies the first assistant turn. */
     private async sendOnThread(
         threadId: string,
         inputs: readonly UserInput[],
         captured: CapturedRunSettings,
         run = new AbortController(),
+        wake?: AgentWake,
     ): Promise<void> {
         this.runs.set(threadId, run);
         this.notify();
@@ -1362,17 +1427,26 @@ export class ChatController extends WatchableBase {
                 const allTurns = inputs.length > 0
                     ? await this.appendUserTurns(threadId, inputs, captured)
                     : await this.store.loadAllTurns(threadId);
-                const outcome = await this.runAgentTurn(threadId, allTurns, captured, run);
-                if (outcome === 'interrupted') {
+                const outcome = await this.runAgentTurn(threadId, allTurns, captured, run, wake);
+                const next = this.pendingWakes.get(threadId)?.shift();
+                if (outcome === 'interrupted' || (next && run.signal.aborted)) {
                     run = new AbortController();
                     this.runs.set(threadId, run);
                 }
+                // The agent's own turns already happened, so they come first, even after a Stop
+                if (next) {
+                    wake = next.wake;
+                    inputs = makeNoticeInputs(wake);
+                    captured = await this.captureThreadSettings(threadId, next.harnessId);
+                    continue;
+                }
+                wake = undefined;
                 const due = outcome === 'done' || outcome === 'interrupted'
                     ? this.takeFollowups(threadId, outcome === 'interrupted')
                     : [];
                 inputs = due;
                 captured = due[due.length - 1]?.captured ?? captured;
-            } while (inputs.length > 0);
+            } while (wake || inputs.length > 0);
         } finally {
             this.runs.delete(threadId);
             this.liveTurns.delete(threadId);
@@ -1394,6 +1468,7 @@ export class ChatController extends WatchableBase {
         const userTurns = inputs.map((input): ChatTurn => ({
             id: makeId('turn'),
             role: 'user',
+            sender: input.sender,
             content: input.text,
             pictures: input.pictures,
             harness: captured.harness,
@@ -1416,7 +1491,7 @@ export class ChatController extends WatchableBase {
         this.notify();
 
         const text = inputs[0].text;
-        if (isFirstUserPrompt && this._autoTitleEnabled && text.trim().length > 0) {
+        if (isFirstUserPrompt && this._autoTitleEnabled && text.trim().length > 0 && !inputs[0].sender) {
             void this.runAutoTitle(threadId, text);
         }
         return allTurns;
@@ -1427,6 +1502,7 @@ export class ChatController extends WatchableBase {
         priorTurns: readonly ChatTurn[],
         captured: CapturedRunSettings,
         abortController: AbortController,
+        wake?: AgentWake,
     ): Promise<AgentTurnOutcome> {
         const assistantTurn: ChatTurn = {
             id: makeId('turn'),
@@ -1451,19 +1527,21 @@ export class ChatController extends WatchableBase {
         let stepStartedAt = performance.now();
         let isNewStep = false;
         try {
-            const events = this.getSession(threadId, captured.harness).run({
-                history: priorTurns,
-                model: captured.model,
-                effort: captured.effort,
-                temperature: captured.temperature,
-                maxTokens: captured.maxTokens,
-                context: this.makeToolExecutionContext(threadId, assistantTurn, captured, abortController.signal),
-            });
+            const context = this.makeToolExecutionContext(threadId, assistantTurn, captured, abortController.signal);
+            const notice = wake?.notice ? [priorTurns[priorTurns.length - 1].id] : [];
+            const events = wake
+                ? wake.run(context, [...notice, assistantTurn.id])
+                : this.getSession(threadId, captured.harness).run({
+                    history: priorTurns,
+                    model: captured.model,
+                    effort: captured.effort,
+                    temperature: captured.temperature,
+                    maxTokens: captured.maxTokens,
+                    context,
+                });
             for await (const event of events) {
                 if (event.agentId !== undefined) {
-                    applySubagentEvent(assistantTurn, event.agentId, event);
-                    this.syncTurnInWindow(threadId, assistantTurn);
-                    this.notify();
+                    this.applySubagentEvent(threadId, { ...event, agentId: event.agentId }, assistantTurn);
                     continue;
                 }
                 if (event.kind === 'step_end') {
@@ -1501,7 +1579,13 @@ export class ChatController extends WatchableBase {
             }
         } finally {
             assistantTurn.completedAt = Date.now();
-            stopSubagents(assistantTurn);
+            // Subagents in the background outlive the turn
+            for (const call of assistantTurn.toolCalls ?? []) {
+                if (call.agent?.status === 'running' && !call.agent.background) {
+                    this.applySubagentEvent(threadId, { kind: 'agent_end', agentId: call.agent.id, status: 'stopped' },
+                        assistantTurn);
+                }
+            }
             finishRunningTools(assistantTurn);
             await this.store.saveTurns(threadId, [assistantTurn]);
             const updatedTurns = [...priorTurns, assistantTurn];
@@ -1527,15 +1611,183 @@ export class ChatController extends WatchableBase {
                 threadId,
                 systemPrompt: buildSystemPrompt(this._systemPrompt, this._plugins, this._workspace),
                 tools: this._plugins.flatMap(plugin => plugin.tools),
+                onEvent: event => {
+                    if (event.agentId !== undefined) {
+                        this.applySubagentEvent(threadId, { ...event, agentId: event.agentId },
+                            this.liveTurns.get(threadId));
+                    }
+                },
+                onWake: wake => this.acceptWake(threadId, harnessId, wake),
             });
             this.sessions.set(key, session);
         }
         return session;
     }
 
+    /** Runs a turn the agent of `threadId` started on its own, once the conversation is idle. */
+    private acceptWake(threadId: string, harnessId: string, wake: AgentWake): void {
+        if (this.isThreadBusy(threadId)) {
+            this.pendingWakes.set(threadId, [...this.pendingWakes.get(threadId) ?? [], { harnessId, wake }]);
+            return;
+        }
+        // Busy at once, so that messages sent meanwhile wait for the turn
+        const run = new AbortController();
+        this.runs.set(threadId, run);
+        const inputs = makeNoticeInputs(wake);
+        void this.captureThreadSettings(threadId, harnessId)
+            .then(captured => this.sendOnThread(threadId, inputs, captured, run, wake))
+            .catch(() => {
+                this.runs.delete(threadId);
+                this.notify();
+            });
+    }
+
+    /** Captures run settings from the thread's own harness, model, effort and folder, not those of
+     *  the selected conversation, optionally with another harness. */
+    private async captureThreadSettings(threadId: string, harnessId?: string): Promise<CapturedRunSettings> {
+        const meta = await this.store.getThreadMeta(threadId);
+        const harness = harnessId ?? meta?.harness;
+        const isSameHarness = harness === meta?.harness;
+        return {
+            ...this.captureRunSettings(harness ? { harness } : undefined),
+            ...isSameHarness && meta?.harness && { model: meta.model, effort: meta.effort },
+            workingFolder: meta?.workingFolder,
+        };
+    }
+
+    /** Records an event of a subagent of the conversation `parentId` in the subagent's own
+     *  conversation, and its status on the tool call that started its run: in `parentTurn`, the
+     *  parent's turn in progress, or else in a stored turn. */
+    private applySubagentEvent(
+        parentId: string,
+        event: AgentEvent & { agentId: string },
+        parentTurn: ChatTurn | undefined,
+    ): void {
+        const threadId = makeSubagentThreadId(parentId, event.agentId);
+        if (event.kind === 'agent_start') {
+            this.startSubagentRun(parentId, threadId, event, parentTurn);
+        } else if (event.kind === 'agent_end') {
+            const turn = this.liveTurns.get(threadId);
+            if (turn) {
+                this.liveTurns.delete(threadId);
+                turn.completedAt = Date.now();
+                finishRunningTools(turn);
+                this.syncSubagentTurn(threadId, turn);
+            }
+            this.finishSubagentRun(parentId, threadId, event.status, parentTurn, turn);
+        } else if (event.kind !== 'step_end') {
+            const turn = this.liveTurns.get(threadId);
+            if (turn) {
+                applyAgentEvent(turn, event);
+                this.syncSubagentTurn(threadId, turn);
+            }
+        }
+        this.notify();
+    }
+
+    private startSubagentRun(
+        parentId: string,
+        threadId: string,
+        event: Extract<AgentEvent, { kind: 'agent_start' }> & { agentId: string },
+        parentTurn: ChatTurn | undefined,
+    ): void {
+        const { agentId, name, model, prompt, background } = event;
+        const now = Date.now();
+        const userTurn: ChatTurn | undefined = prompt === undefined
+            ? undefined
+            : { id: makeId('turn'), role: 'user', content: prompt, model, createdAt: now };
+        const turn: ChatTurn = { id: makeId('turn'), role: 'assistant', parts: [], content: '', model, createdAt: now };
+        const added = userTurn ? [userTurn, turn] : [turn];
+        const previous = this.subagentMetas.get(threadId);
+        const meta: ThreadMeta = {
+            ...previous ?? this.makeMeta(threadId, name ?? t('Subagent'), undefined),
+            parentId,
+            agent: { id: agentId, name: name ?? previous?.agent?.name, model, status: 'running' },
+            updatedAt: now,
+            turnCount: (previous?.turnCount ?? 0) + added.length,
+        };
+        this.subagentMetas.set(threadId, meta);
+        this.liveTurns.set(threadId, turn);
+        const loaded = this.subagentTurns.get(threadId);
+        if (loaded) {
+            this.subagentTurns.set(threadId, [...loaded, ...added]);
+        }
+        void queueWrite(this.subagentWrites, threadId, async () => {
+            await this.store.saveThreadMeta(meta);
+            await this.store.saveTurns(threadId, added);
+        }).catch(() => undefined);
+        if (parentTurn) {
+            const record = { id: agentId, threadId, name: meta.agent?.name, model, status: 'running' as const,
+                background };
+            parentTurn.toolCalls = parentTurn.toolCalls?.map(call => (call.id === event.parentToolCallId
+                ? { ...call, agent: record }
+                : call));
+            this.syncTurnInWindow(parentId, parentTurn);
+        }
+    }
+
+    /** Saves the subagent's status and its finished `turn`, and sets the status on the parent's
+     *  tool call of its run. */
+    private finishSubagentRun(
+        parentId: string,
+        threadId: string,
+        status: SubagentStatus,
+        parentTurn: ChatTurn | undefined,
+        turn: ChatTurn | undefined,
+    ): void {
+        const previous = this.subagentMetas.get(threadId);
+        if (!previous?.agent) {
+            return;
+        }
+        const meta: ThreadMeta = {
+            ...previous,
+            agent: { ...previous.agent, status },
+            updatedAt: Date.now(),
+            preview: turn?.content ? derivePreviewFromTurns([turn]) : previous.preview,
+        };
+        this.subagentMetas.set(threadId, meta);
+        const isRunOf = (call: ToolCallRecord) => call.agent?.threadId === threadId && call.agent.status === 'running';
+        const setStatus = (call: ToolCallRecord): ToolCallRecord => (isRunOf(call) && call.agent
+            ? { ...call, agent: { ...call.agent, status } }
+            : call);
+        const isInParentTurn = parentTurn?.toolCalls?.some(isRunOf);
+        if (parentTurn && isInParentTurn) {
+            parentTurn.toolCalls = parentTurn.toolCalls?.map(setStatus);
+            this.syncTurnInWindow(parentId, parentTurn);
+        }
+        void queueWrite(this.subagentWrites, threadId, async () => {
+            await this.store.saveThreadMeta(meta);
+            if (turn) {
+                await this.store.saveTurns(threadId, [turn]);
+            }
+            if (isInParentTurn && parentTurn?.completedAt !== undefined) {
+                // A completion can arrive after the parent's final turn save, during its metadata write.
+                await this.store.saveTurns(parentId, [parentTurn]);
+            } else if (!isInParentTurn) {
+                // The call is in an earlier turn of the parent, e.g. a background subagent's
+                const changed = (await this.store.loadAllTurns(parentId))
+                    .filter(item => item.toolCalls?.some(isRunOf))
+                    .map(item => ({ ...item, toolCalls: item.toolCalls?.map(setStatus) }));
+                await this.store.saveTurns(parentId, changed);
+                if (this._activeThreadId === parentId) {
+                    this._turns = this._turns.map(item => changed.find(next => next.id === item.id) ?? item);
+                    this.notify();
+                }
+            }
+        }).catch(() => undefined);
+    }
+
+    private syncSubagentTurn(threadId: string, turn: ChatTurn): void {
+        // TODO: Persist live snapshots so a replacement browser retains events from before it connected.
+        const loaded = this.subagentTurns.get(threadId);
+        if (loaded) {
+            this.subagentTurns.set(threadId, replaceTurn(loaded, turn));
+        }
+    }
+
     private findRunningSubagents(): string[] {
-        const live = this._activeThreadId === undefined ? undefined : this.liveTurns.get(this._activeThreadId);
-        return (live?.toolCalls ?? []).flatMap(call => (call.agent?.status === 'running' ? [call.agent.id] : []));
+        const subagents = this._activeThreadId === undefined ? [] : this.getSubagents(this._activeThreadId);
+        return subagents.flatMap(meta => (meta.agent?.status === 'running' ? [meta.agent.id] : []));
     }
 
     private findDefaultModel(harnessId: string): string | undefined {
@@ -1693,13 +1945,10 @@ export class ChatController extends WatchableBase {
     /** Sends the outcome of a non-blocking question as a user message, as Send soon does when
      *  the agent is busy. */
     private async deliverAsyncQuestionOutcome(threadId: string, deliveryText: string): Promise<void> {
-        const meta = await this.store.getThreadMeta(threadId);
-        if (!meta) {
+        if (!await this.store.getThreadMeta(threadId)) {
             return;
         }
-        // Answer with the thread's own settings, not those of the selected conversation
-        const threadSettings = meta.harness ? { harness: meta.harness, model: meta.model, effort: meta.effort } : {};
-        const captured = { ...this.captureRunSettings(), ...threadSettings, workingFolder: meta.workingFolder };
+        const captured = await this.captureThreadSettings(threadId);
         if (this.isThreadBusy(threadId)) {
             const followup: FollowupEntry = { id: makeId('followup'), text: deliveryText, soon: true, captured };
             this.setFollowups(threadId, [...this.getFollowups(threadId), followup]);
@@ -1784,21 +2033,27 @@ export class ChatController extends WatchableBase {
     }
 
     private syncTurnInWindow(threadId: string, turn: ChatTurn): void {
-        if (this._activeThreadId !== threadId) {
-            return;
-        }
-        const idx = this._turns.findIndex(item => item.id === turn.id);
-        if (idx === -1) {
-            this._turns = [...this._turns, { ...turn }];
-        } else {
-            const next = [...this._turns];
-            next[idx] = { ...turn };
-            this._turns = next;
+        if (this._activeThreadId === threadId) {
+            this._turns = replaceTurn(this._turns, turn);
         }
     }
 
     private async refreshThreads(): Promise<void> {
-        this._threads = await this.store.listThreads({ includeArchived: this._showArchived });
+        const threads = await this.store.listThreads({ includeArchived: this._showArchived });
+        this._threads = threads.filter(thread => thread.parentId === undefined);
+        for (const thread of threads) {
+            if (thread.parentId !== undefined && !this.subagentMetas.has(thread.id)) {
+                this.subagentMetas.set(thread.id, thread);
+                if (thread.agent?.status === 'running') {
+                    const turns = await this.store.loadAllTurns(thread.id);
+                    const turn = turns[turns.length - 1];
+                    if (turn?.role === 'assistant' && turn.completedAt === undefined
+                        && this.subagentMetas.get(thread.id) === thread) {
+                        this.liveTurns.set(thread.id, turn);
+                    }
+                }
+            }
+        }
     }
 
     private async persistActiveAnnotations(): Promise<void> {
@@ -1911,36 +2166,6 @@ function applyAgentEvent(turn: ChatTurn, event: AgentEvent): void {
     }
 }
 
-/** Records an event of the subagent `agentId` under the tool call in `turn` that started it. */
-function applySubagentEvent(turn: ChatTurn, agentId: string, event: AgentEvent): void {
-    if (event.kind === 'agent_start') {
-        const { name, model } = event;
-        const agentTurn: ChatTurn = { id: agentId, role: 'assistant', parts: [], content: '', createdAt: Date.now() };
-        turn.toolCalls = turn.toolCalls?.map(call => (call.id === event.parentToolCallId
-            ? { ...call, agent: { id: agentId, name, model, status: 'running', turn: agentTurn } }
-            : call));
-    } else if (event.kind === 'agent_end') {
-        updateSubagents(turn, agent => agent.id === agentId, agent => finishSubagent(agent, event.status));
-    } else if (event.kind !== 'step_end') {
-        updateSubagents(turn, agent => agent.id === agentId, agent => {
-            const agentTurn = { ...agent.turn };
-            applyAgentEvent(agentTurn, event);
-            return { ...agent, turn: agentTurn };
-        });
-    }
-}
-
-/** Marks the subagents of `turn` that are still running as stopped. */
-function stopSubagents(turn: ChatTurn): void {
-    updateSubagents(turn, agent => agent.status === 'running', agent => finishSubagent(agent, 'stopped'));
-}
-
-function finishSubagent(agent: SubagentRecord, status: SubagentStatus): SubagentRecord {
-    const turn = { ...agent.turn, completedAt: Date.now() };
-    finishRunningTools(turn);
-    return { ...agent, status, turn };
-}
-
 /** Ends the tool calls of a finished `turn` that never reported a result. */
 function finishRunningTools(turn: ChatTurn): void {
     turn.toolCalls = turn.toolCalls?.map(call => (call.running
@@ -1948,14 +2173,23 @@ function finishRunningTools(turn: ChatTurn): void {
         : call));
 }
 
-function updateSubagents(
-    turn: ChatTurn,
-    matches: (agent: SubagentRecord) => boolean,
-    update: (agent: SubagentRecord) => SubagentRecord,
-): void {
-    turn.toolCalls = turn.toolCalls?.map(call => (call.agent && matches(call.agent)
-        ? { ...call, agent: update(call.agent) }
-        : call));
+/** The user turn that says what woke the agent for `wake`, if anything. */
+function makeNoticeInputs(wake: AgentWake): UserInput[] {
+    return wake.notice ? [{ text: wake.notice, sender: 'harness' }] : [];
+}
+
+/** Gets the id of the conversation of the subagent `agentId` of the conversation `parentId`, which
+ *  stays the same across the subagent's runs. */
+function makeSubagentThreadId(parentId: string, agentId: string): string {
+    return `${parentId}--${agentId.replace(/[^\w-]/g, '_')}`;
+}
+
+/** Copies `turns` with `turn` in place of the turn of the same id, or else at the end. */
+function replaceTurn(turns: readonly ChatTurn[], turn: ChatTurn): ChatTurn[] {
+    const copy = { ...turn };
+    return turns.some(item => item.id === turn.id)
+        ? turns.map(item => (item.id === turn.id ? copy : item))
+        : [...turns, copy];
 }
 
 function pushPart(turn: ChatTurn, part: TurnPart): void {

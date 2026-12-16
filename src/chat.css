@@ -687,17 +687,66 @@
 }
 
 .arc-subagent {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin-left: var(--arc-gutter-width);
-    padding: 6px 0 6px 12px;
+    padding: 4px 0 4px 12px;
     border-left: 2px solid var(--arc-border-strong);
 }
 
 .arc-subagent-header {
     display: flex;
+    flex: 1;
+    min-width: 0;
     align-items: center;
     gap: 8px;
     color: var(--arc-text-muted);
     font-size: 0.85em;
+}
+
+.arc-subagent-tab {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.arc-subagent-tab-header {
+    display: flex;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--arc-border);
+}
+
+/* A message from the harness, such as a notice that woke the agent */
+.arc-harness-notice {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-left: var(--arc-gutter-width);
+    padding: 4px 10px;
+    border-left: 2px solid var(--arc-border-strong);
+    color: var(--arc-text-muted);
+    font-size: 0.85em;
+    white-space: pre-wrap;
+}
+
+.arc-harness-notice-label {
+    flex: none;
+    font-weight: 600;
+}
+
+.arc-harness-notice-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.arc-harness-notice-time {
+    flex: none;
+}
+
+.arc-thread-item.arc-thread-subagent {
+    font-size: 0.9em;
 }
 
 .arc-subagent-name {

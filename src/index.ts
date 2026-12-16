@@ -36,6 +36,7 @@ export * from './output/MarkdownView.js';
 export * from './output/MarkdownTable.js';
 export * from './output/ToolCallCard.js';
 export * from './output/QuestionCard.js';
+export * from './output/SubagentHeader.js';
 export * from './output/work-groups.js';
 
 export * from './plugins/question-plugin.js';
@@ -56,6 +57,7 @@ export * from './components/MessageList.js';
 export * from './components/HtmlSidebar.js';
 export * from './components/FileEditorTab.js';
 export * from './components/SearchTab.js';
+export * from './components/SubagentTab.js';
 export * from './components/WorkspaceFilesPanel.js';
 export * from './components/RightPanel.js';
 export * from './components/AgentChat.js';

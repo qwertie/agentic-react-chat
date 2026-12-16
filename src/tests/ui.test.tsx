@@ -321,7 +321,8 @@ describe('AgentChat end-to-end UI', () => {
         await waitFor(() => expect(container.querySelector('.arc-handoff')).toHaveTextContent('Thinker → Mock'));
     });
 
-    it('shows a subagent under its tool call and confirms before Stop stops it too', async () => {
+    it('opens a subagent from its tool call or its row in the right panel, and confirms before Stop stops it too',
+        async () => {
         const stopped: string[] = [];
         const harness: AgentHarness = {
             id: 'fake',
@@ -338,11 +339,19 @@ describe('AgentChat end-to-end UI', () => {
         const controller = new ChatController({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false });
         const run = controller.send('go');
         const { container } = render(<AgentChat controller={controller} />);
-        await waitFor(() => expect(container.querySelector('.arc-subagent')).toHaveTextContent('Subagent at work'));
+        await waitFor(() => expect(container.querySelector('.arc-subagent')).toHaveTextContent('helperRunning'));
         const subagent = container.querySelector<HTMLElement>('.arc-subagent')!;
-        expect(within(subagent).getByText('helper')).toBeInTheDocument();
+        fireEvent.click(within(subagent).getByRole('button', { name: 'Open' }));
+        await waitFor(() => expect(container.querySelector('.arc-subagent-tab')).toHaveTextContent('Subagent at work'));
+        expect(container.querySelector('.arc-subagent-tab .arc-composer')).toBeNull();
         fireEvent.click(within(subagent).getByRole('button', { name: 'Stop' }));
         expect(stopped).toEqual(['t1']);
+
+        act(() => controller.closePanelTab(controller.panelTabs[0].id));
+        const row = container.querySelector<HTMLElement>('.arc-thread-subagent')!;
+        expect(row).toHaveTextContent('helperWorking');
+        fireEvent.click(row);
+        await waitFor(() => expect(container.querySelector('.arc-subagent-tab')).toHaveTextContent('Subagent at work'));
 
         const getComposer = () => container.querySelector<HTMLElement>('.arc-composer')!;
         fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop' }));
@@ -352,6 +361,7 @@ describe('AgentChat end-to-end UI', () => {
         // Bug_2026_12_stopConfirmReset: the confirmation doesn't follow the user to another conversation
         const threadId = controller.activeThreadId!;
         act(() => controller.startNewConversation());
+        expect(container.querySelector('.arc-thread-subagent')).toBeNull();
         await act(() => controller.selectThread(threadId));
         expect(getComposer()).not.toHaveTextContent('Also stop');
         fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop' }));
