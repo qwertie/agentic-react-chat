@@ -23,6 +23,7 @@ export type { HarnessSocket } from './harnesses/remote-protocol.js';
 
 export * from './store/memory-store.js';
 export * from './store/indexeddb-store.js';
+export * from './store/remote-store.js';
 
 export * from './core/system-prompt.js';
 export * from './core/ChatController.js';

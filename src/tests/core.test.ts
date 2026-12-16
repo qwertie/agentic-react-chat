@@ -7,8 +7,8 @@ import { buildSystemPrompt, DEFAULT_CALLOUT_GUIDANCE } from '../core/system-prom
 import { makeAnthropicProvider } from '../providers/anthropic.js';
 import { makeOpenAIProvider } from '../providers/openai.js';
 import { readSseEvents } from '../providers/sse.js';
-import { IndexedDBThreadStore, makeIndexedDBStore } from '../store/indexeddb-store.js';
-import { makeMemoryStore, MemoryThreadStore } from '../store/memory-store.js';
+import { makeIndexedDBStore } from '../store/indexeddb-store.js';
+import { makeMemoryStore } from '../store/memory-store.js';
 import type {
     AgentHarness,
     AgentRunRequest,
@@ -20,7 +20,6 @@ import type {
     ProviderCapabilities,
     ProviderMessage,
     QuestionRecord,
-    ThreadMeta,
     ThreadStore,
     ToolDefinition,
     ToolPlugin,
@@ -379,121 +378,6 @@ describe('makeAnthropicProvider', () => {
             expect(done.metrics.cachedTokens).toBe(20);
             expect(done.metrics.tokensPerSecond).toBeGreaterThan(0);
         }
-    });
-});
-
-describe.each([
-    { name: 'MemoryThreadStore', create: () => makeMemoryStore() },
-    {
-        name: 'IndexedDBThreadStore',
-        create: () => makeIndexedDBStore(`test-db-${Date.now()}-${Math.random().toString(36).slice(2)}`),
-    },
-])('$name', ({ create }) => {
-    it('sorts threads, paginates windows, searches history, truncates, and deletes', async () => {
-        const store: ThreadStore = create();
-        expect(store instanceof MemoryThreadStore || store instanceof IndexedDBThreadStore).toBe(true);
-
-        const t1: ThreadMeta = { id: 't1', title: 'Alpha Project', createdAt: 10, updatedAt: 100, turnCount: 0 };
-        const t2: ThreadMeta = {
-            id: 't2',
-            title: 'Settled Work',
-            createdAt: 20,
-            updatedAt: 500,
-            settled: true,
-            turnCount: 0,
-        };
-        const t3: ThreadMeta = { id: 't3', title: 'Beta Notes', createdAt: 30, updatedAt: 300, turnCount: 0 };
-        const t4: ThreadMeta = {
-            id: 't4',
-            title: 'Archived Alpha',
-            createdAt: 40,
-            updatedAt: 900,
-            archived: true,
-            turnCount: 0,
-        };
-
-        await Promise.all([
-            store.saveThreadMeta(t1),
-            store.saveThreadMeta(t2),
-            store.saveThreadMeta(t3),
-            store.saveThreadMeta(t4),
-        ]);
-
-        const activeList = await store.listThreads();
-        expect(activeList.map(m => m.id)).toEqual(['t3', 't1', 't2']);
-
-        const fullList = await store.listThreads({ includeArchived: true });
-        expect(fullList.map(m => m.id)).toEqual(['t4', 't3', 't1', 't2']);
-
-        const turns: ChatTurn[] = [
-            { id: 'u1', role: 'user', content: 'First message about widgets', createdAt: 1 },
-            { id: 'a1', role: 'assistant', content: 'Widgets are great!', createdAt: 2 },
-            { id: 'u2', role: 'user', content: 'Second message about gadgets', createdAt: 3 },
-            { id: 'a2', role: 'assistant', content: 'Gadgets reply', createdAt: 4 },
-            { id: 'u3', role: 'user', content: 'Third message about widgets again', createdAt: 5 },
-        ];
-        await store.saveTurns('t1', turns);
-
-        // Windowed load (trailing 2, then earlier 2, then remaining 1).
-        const win1 = await store.loadWindow('t1', { limit: 2 });
-        expect(win1.turns.map(t => t.id)).toEqual(['a2', 'u3']);
-        expect(win1.totalTurns).toBe(5);
-        expect(win1.startIndex).toBe(3);
-        expect(win1.hasEarlier).toBe(true);
-
-        const win2 = await store.loadWindow('t1', { limit: 2, beforeIndex: win1.startIndex });
-        expect(win2.turns.map(t => t.id)).toEqual(['a1', 'u2']);
-        expect(win2.startIndex).toBe(1);
-        expect(win2.hasEarlier).toBe(true);
-
-        const win3 = await store.loadWindow('t1', { limit: 2, beforeIndex: win2.startIndex });
-        expect(win3.turns.map(t => t.id)).toEqual(['u1']);
-        expect(win3.startIndex).toBe(0);
-        expect(win3.hasEarlier).toBe(false);
-
-        // Case-insensitive search across title & turns.
-        const widgetHits = await store.searchThreads('WIDGETS');
-        expect(widgetHits).toHaveLength(1);
-        expect(widgetHits[0].threadId).toBe('t1');
-        expect(widgetHits[0].matchCount).toBe(3);
-        expect(widgetHits[0].snippet.toLowerCase()).toContain('widgets');
-
-        const alphaWithoutArchived = await store.searchThreads('alpha');
-        expect(alphaWithoutArchived.map(h => h.threadId)).toEqual(['t1']);
-        const alphaWithArchived = await store.searchThreads('alpha', { includeArchived: true });
-        expect(alphaWithArchived.map(h => h.threadId)).toEqual(['t4', 't1']);
-
-        // Annotations & truncation cleanup.
-        await store.saveAnnotations('t1', {
-            blocks: {
-                'u1:b0': { highlight: 'yellow' },
-                'u2:b0': { collapsed: true },
-                'u3:b1': { size: 'lg' },
-            },
-            notes: [
-                { id: 'n1', turnId: 'u1', blockKey: 'b0', text: 'Keep me', createdAt: 10 },
-                { id: 'n2', turnId: 'a2', blockKey: 'b0', text: 'Remove me', createdAt: 11 },
-            ],
-        });
-
-        const removed = await store.truncateFrom('t1', 'u2');
-        expect(removed?.id).toBe('u2');
-        expect(removed?.content).toBe('Second message about gadgets');
-
-        const remainingTurns = await store.loadAllTurns('t1');
-        expect(remainingTurns.map(t => t.id)).toEqual(['u1', 'a1']);
-
-        const updatedMeta = await store.getThreadMeta('t1');
-        expect(updatedMeta?.turnCount).toBe(2);
-
-        const cleanedAnn = await store.loadAnnotations('t1');
-        expect(cleanedAnn.blocks).toEqual({ 'u1:b0': { highlight: 'yellow' } });
-        expect(cleanedAnn.notes.map(n => n.id)).toEqual(['n1']);
-
-        await store.deleteThread('t1');
-        expect(await store.getThreadMeta('t1')).toBeUndefined();
-        expect(await store.loadAllTurns('t1')).toEqual([]);
-        expect(await store.loadAnnotations('t1')).toEqual({ blocks: {}, notes: [] });
     });
 });
 

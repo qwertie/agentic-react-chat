@@ -120,6 +120,34 @@ const harnesses = makeRemoteHarnesses({
 > authentication. Listen only on localhost, or check a token or the `Origin` header before passing
 > a connection to `serve`.
 
+## Storing conversations on a server
+
+Conversations are kept in the browser's IndexedDB by default. To keep them on a server instead,
+give `AgentChat` a `makeRemoteStore`, and serve its requests from any `ThreadStore` on the server,
+such as `makeFileStore`, which keeps one folder of JSON files per conversation:
+
+```ts
+// Node server (here with Express)
+import { makeFileStore } from 'agentic-react-chat/harness-node';
+import { serveThreadStore } from 'agentic-react-chat';
+
+const store = makeFileStore('./conversations');
+app.post('/store', express.json({ limit: '50mb' }), async (req, res) => {
+    try {
+        res.json(await serveThreadStore(store, req.body));
+    } catch (error) {
+        res.status(400).send(String(error));
+    }
+});
+```
+
+```tsx
+// Browser
+<AgentChat provider={provider} store={makeRemoteStore({ url: 'http://127.0.0.1:8787/store' })} />;
+```
+
+`serveThreadStore` does no authentication either: check a token before calling it.
+
 ## Subpath exports
 
 | Import path | Purpose |
@@ -129,7 +157,7 @@ const harnesses = makeRemoteHarnesses({
 | `agentic-react-chat/web-sandbox` | `makeBrowserWorkspacePlugin` (IndexedDB VFS + lazy QuickJS worker) |
 | `agentic-react-chat/legend` | `legendReactivityAdapter` for `@legendapp/state` |
 | `agentic-react-chat/mobx` | `mobxReactivityAdapter` for `mobx` + `mobx-react` |
-| `agentic-react-chat/harness-node` | Node only: Claude Code and Codex harnesses, `makeHarnessHost` |
+| `agentic-react-chat/harness-node` | Node only: Claude Code and Codex harnesses, `makeHarnessHost`, `makeFileStore` |
 
 ## Developing
 
