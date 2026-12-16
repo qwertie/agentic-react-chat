@@ -1669,6 +1669,30 @@ describe('thread metadata', () => {
         expect(ctrl.threads[0].lastKnownBranch).toBeUndefined();
     });
 
+    it('finds the favicon of a working folder once, as a data URL', async () => {
+        const readFiles = vi.fn(async (paths: readonly string[], folder?: string) => Object.fromEntries(paths.map(path => [
+            path,
+            folder === '/w' && path === 'public/favicon.png' ? { content: 'iVBO', encoding: 'base64' as const }
+                : folder === '/w' && path === 'app/icon.svg' ? { content: '<svg/>', encoding: 'utf8' as const }
+                    : { content: '', error: 'File not found' },
+        ])));
+        const workspace: WorkspaceAdapter = {
+            mode: 'folder', listFiles: async () => [], readFiles, writeFiles: async () => ({}),
+        };
+        const ctrl = new ChatController({
+            provider: makeSimpleProvider({}, () => 'Hi'), store: makeMemoryStore(),
+            plugins: [{ id: 'ws', tools: [], workspace }],
+        });
+        const notified = new Promise<void>(resolve => ctrl.subscribe(resolve));
+
+        expect(ctrl.getFolderIconUrl('/w')).toBeUndefined();
+        expect(ctrl.getFolderIconUrl('/none')).toBeUndefined();
+        await notified;
+        expect(ctrl.getFolderIconUrl('/w')).toBe('data:image/png;base64,iVBO');
+        expect(ctrl.getFolderIconUrl('/none')).toBeUndefined();
+        expect(readFiles).toHaveBeenCalledTimes(2);
+    });
+
     it('renames a thread without changing when it was last active', async () => {
         const store = makeMemoryStore();
         await store.saveThreadMeta({ id: 't', title: 'T', createdAt: 0, updatedAt: 5, turnCount: 1 });

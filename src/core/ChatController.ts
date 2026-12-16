@@ -2,6 +2,7 @@ import { FollowupInterrupt, makeApiHarness } from '../harnesses/api-harness.js';
 import { t } from '../i18n.js';
 import { WatchableBase } from '../reactivity.js';
 import { makeIndexedDBStore } from '../store/indexeddb-store.js';
+import { findFolderIconUrl } from './folder-icon.js';
 import {
     derivePreviewFromTurns, makeEmptyAnnotations, makeMemoryStore, makeUnlistedOverlay,
 } from '../store/memory-store.js';
@@ -210,6 +211,8 @@ export class ChatController extends WatchableBase {
     private readonly annotationWrites = new Map<string, Promise<void>>();
     private readonly metaWrites = new Map<string, Promise<void>>();
     private readonly liveTurns = new Map<string, ChatTurn>();
+    /** Icons found by `getFolderIconUrl`, by folder; `null` while looking or if there is none. */
+    private readonly folderIcons = new Map<string, string | null>();
     private _models: readonly HarnessModel[] = [];
     private _harnessId: string;
     private _model: string | undefined;
@@ -891,6 +894,26 @@ export class ChatController extends WatchableBase {
                 // The branch is a nicety, e.g. for a tooltip, so failures to find it are ignored
             }
         }
+    }
+
+    /** Gets the URL of the icon of working folder `folder` (its favicon, as a data URL), or
+     *  `undefined` if it has none or none is known yet. The first call for a folder looks for
+     *  one, and notifies watchers if it finds one. */
+    getFolderIconUrl(folder: string): string | undefined {
+        if (!this.folderIcons.has(folder)) {
+            this.folderIcons.set(folder, null);
+            if (this._workspace?.mode === 'folder') {
+                findFolderIconUrl(this._workspace, folder).then(url => {
+                    if (url) {
+                        this.folderIcons.set(folder, url);
+                        this.notify();
+                    }
+                }, () => {
+                    // The icon is a nicety, so failures to find it are ignored
+                });
+            }
+        }
+        return this.folderIcons.get(folder) ?? undefined;
     }
 
     /** Marks a thread as settled or active. */

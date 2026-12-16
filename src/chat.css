@@ -572,6 +572,31 @@
     min-width: 0;
 }
 
+/* A folder's favicon, or a tile with its initials in a color made from its path */
+.arc-folder-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    object-fit: contain;
+}
+
+.arc-folder-monogram {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: hsl(var(--arc-folder-hue)
+        var(--arc-folder-icon-saturation, 45%) var(--arc-folder-icon-lightness, 40%));
+    color: #fff;
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.arc-folder-monogram::before {
+    content: attr(data-initials);
+}
+
 /* The header of a section, e.g. Settled, which collapses or expands it */
 .arc-thread-divider {
     display: flex;

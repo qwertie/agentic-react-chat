@@ -792,6 +792,40 @@ describe('ThreadList rows', () => {
         expect(screen.queryByRole('tooltip')).toBeNull();
     });
 
+    it('shows folder favicons, or else initials, beside folder names', async () => {
+        const readFiles = async (paths: readonly string[], folder?: string) => Object.fromEntries(paths.map(path => [
+            path, folder === '/w/site' && path === 'favicon.svg' ? { content: '<svg/>' } : { content: '', error: 'No' },
+        ]));
+        const controller = await makeControllerWithThreads([
+            { title: 'a', workingFolder: '/w/agentic-react-chat' },
+            { title: 'b', workingFolder: '/w/site' },
+            { title: 'c', workingFolder: '/w/myProject' },
+            { title: 'd', workingFolder: '/w/demo' },
+        ], undefined, [{
+            id: 'workspace', tools: [], workspace: {
+                mode: 'folder', listFiles: async () => [], readFiles, writeFiles: async () => ({}),
+            },
+        }]);
+        controller.setGroupByFolder(true);
+        const { container } = render(<ThreadList controller={controller} />);
+        const getIcons = () => [...container.querySelectorAll('.arc-thread-folder .arc-folder-icon')]
+            .map(icon => icon.getAttribute('data-initials') ?? icon.getAttribute('src'));
+        expect(getIcons()).toEqual(['AC', 'S', 'MP', 'D']);
+        await waitFor(() => expect(getIcons()).toEqual([
+            'AC', 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E', 'MP', 'D',
+        ]));
+
+        fireEvent.error(container.querySelector('img.arc-folder-icon')!);
+        expect(getIcons()).toEqual(['AC', 'S', 'MP', 'D']);
+    });
+
+    it('Regression_2026_12_folder_initials: preserves letters outside the BMP', async () => {
+        const controller = await makeControllerWithThreads([{ title: 'a', workingFolder: '/w/𐐀-project' }]);
+        controller.setGroupByFolder(true);
+        const { container } = render(<ThreadList controller={controller} />);
+        expect(container.querySelector('.arc-folder-monogram')).toHaveAttribute('data-initials', '𐐀P');
+    });
+
     it('Regression_2026_12_corner: honors a plugin corner action being disabled', async () => {
         const controller = await makeControllerWithThreads([{ title: 'a' }]);
         const onSelect = vi.fn();

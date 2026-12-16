@@ -423,6 +423,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 <button type="button" className="arc-thread-folder" title={node.path || undefined}
                     aria-expanded={isExpanded}>
                     <span className="arc-thread-folder-arrow">{isExpanded ? '▾' : '▸'}</span>
+                    {node.path && <FolderIcon path={node.path} url={controller.getFolderIconUrl(node.path)} />}
                     <span className="arc-thread-title">{getBaseName(node.path) || t('No folder')}</span>
                     <span className="arc-thread-meta">{node.threads.length}</span>
                 </button>
@@ -782,6 +783,31 @@ function hasSubmenu(item: ThreadMenuItem): item is ThreadMenuItem & { submenu: r
 
 function isCtrlOnly(event: KeyboardEvent): boolean {
     return event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+}
+
+/** Shows a ThreadList folder row's favicon, falling back to a tile with the first and last
+ *  words' initials and a color based on the folder path. */
+function FolderIcon({ path, url }: { path: string; url: string | undefined }) {
+    const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
+    if (url && url !== failedUrl) {
+        return <img className="arc-folder-icon" src={url} alt="" onError={() => setFailedUrl(url)} />;
+    }
+    const letters = getBaseName(path).split(/[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u)
+        .filter(Boolean).map(word => [...word][0]);
+    const initials = letters.length > 1 ? letters[0] + letters[letters.length - 1] : (letters[0] ?? '');
+    const style = { '--arc-folder-hue': getStringHash(path) % 360 } as React.CSSProperties;
+    // The initials are drawn by CSS so that they stay out of the row's text
+    return <span className="arc-folder-icon arc-folder-monogram" data-initials={initials.toUpperCase()}
+        style={style} aria-hidden="true" />;
+}
+
+/** Hashes folder paths so ThreadList can assign stable monogram colors. */
+function getStringHash(text: string): number {
+    let hash = 0;
+    for (const char of text) {
+        hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+    }
+    return hash;
 }
 
 function getBaseName(path: string): string {
