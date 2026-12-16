@@ -50,45 +50,13 @@ needs to if you're unsure how to generalize it; then add a comment like
 
 ## The Programming Process (TPP)
 
-FOLLOW THIS PROCESS for all coding unless asked to "bypass" it or "prototype".
-
-### Planning phase
-
-Gather info as usual. When not asked to plan, do some planning anyway:
-
-- After researching, if the user's request still seems ambiguous/confusing/vague, STOP and ask user
-  to clarify.
-- Look for multiple ways to fulfill the user's request; if no single approach is clearly best,
-  outline options and ask for guidance.
-- Write out a plan, including tests to be written, and confirm before major unexpected changes.
-
-### Testing
-
-Do TDD with vitest tests (can skip for cosmetic changes & pure refactors):
-
-- Make helper functions to avoid code duplication or verbose tests.
-- Bug fix tests are named `Bug_YYYY_MM_X` or `Regression_YYYY_MM_X`.
-- Verify that new tests fail unless already sure.
-- Keep `npm test`, `npm run typecheck`, `npm run build`, and `npm run testpack` green.
-
-### Implementation phase
-
-- "When in Rome": mimic existing patterns.
-- Reuse shared functions/types (`reactive`, `makePartProps`, `t`, `Watchable`, `holders`).
-- Do not make major assumptions without confirmation.
-
-### Second pass
-
-Use a subagent to review each completed series of changes with minimal initial context, checking:
-1. Conciseness / DRY / avoiding repetition.
-2. Prime and style directives below.
-3. Naming accuracy and bugs.
-4. Doc comments on exported symbols; delete redundant implementation comments ("when in doubt, delete").
-
-### Debugging
-
-- Run tests and fix problems.
-- Prefix temporary debug console logs with `???`.
+Follow the skill `the-programming-process`
+([SKILL.md](.agents/skills/the-programming-process/SKILL.md)) on every task that writes code,
+unless asked to "bypass" it or to "prototype". It covers planning, tests, the second pass (another
+agent reviews the code; `SKILL.second-pass.md` tells it how) and commit messages
+(`SKILL.commit-messages.md`). By default, commit after completing a feature or bug fix, and offer
+to push it. If your tool does not list the skill, find it with a Grep for `^description:` in
+`.agents/skills`.
 
 ## Directives
 
@@ -114,16 +82,11 @@ Use a subagent to review each completed series of changes with minimal initial c
 - Avoid one-liner loops/flow: spread `if (x) continue` and `for (const x of list) write(x)` over two lines.
 - Prefer nesting over early exit where clear.
 
-### Commit messages
+### Other
 
-- Subject line <= 79 chars: `<area>: <action-phrase summary>`.
-- Wrap commit body lines at <= 79 characters.
-- Describe *the goal* and *the reasons why*, using action phrases.
-- When the user's prompt lists the changes to make, start the body from the user's own wording
-  (nearly verbatim, recast as changes made, e.g. "should live inside" -> "now lives inside"), and
-  add at least one internal symbol or file to each bullet to show what was edited. Write the
-  subject line yourself.
-- Release commits are the exception: subject `⬤ Version X.Y.Z`, body summarizing what's new.
+- Prefix temporary debug console logs with `???`.
+- Unless you're on a dedicated worktree, other agents may be working in the same tree, so prefer
+  not to stash, and never switch branches unless the user asks.
 
 ## Releasing
 
@@ -131,7 +94,8 @@ Use a subagent to review each completed series of changes with minimal initial c
    `npm run testpack` all pass.
 2. Bump with `npm version <minor|patch> --no-git-tag-version` (while 0.x: minor for new
    features, patch for fixes only).
-3. Commit `package.json` and `package-lock.json` as `⬤ Version X.Y.Z` (see Commit messages).
+3. Commit `package.json` and `package-lock.json` as `⬤ Version X.Y.Z` (see the TPP skill's
+   `SKILL.commit-messages.md`).
 4. Publish with `npm run safePublish`. npm 2FA uses a security key in the browser, which an
    agent's non-interactive shell can't complete: after testpack passes, ask the user to run
    `npm publish` (and `npm login` first if `npm whoami` fails) in their own terminal.
