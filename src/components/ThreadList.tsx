@@ -28,13 +28,13 @@ export interface ThreadListProps {
     renderFooter?: (defaultItems: ReactNode) => ReactNode;
 }
 
-/** A row of a thread tree: the unsent draft, a working folder (when grouping) or a thread. */
+/** A row of a thread tree: an unsent new conversation, a working folder (when grouping) or a
+ *  thread. */
 type ThreadNode =
-    | { kind: 'draft' }
+    | { kind: 'draft'; key: string }
     | { kind: 'folder'; path: string; sectionId: string; threads: ThreadMeta[] }
     | { kind: 'thread'; thread: ThreadMeta };
 
-const DRAFT_KEY = '__new__';
 const DEFAULT_PLUGINS = makeDefaultThreadListPlugins();
 /** The section of threads that no other section includes. */
 const MAIN_SECTION: ThreadSection = {
@@ -132,7 +132,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         }
     }, [controller.activeThreadId, timeTick]);
 
-    const selectedKey = controller.activeThreadId ?? DRAFT_KEY;
+    const selectedKey = controller.activeKey;
     const selection = useMemo(() => new Set([selectedKey]), [selectedKey]);
 
     const [isCtrlHeld, setCtrlHeld] = useState(false);
@@ -207,10 +207,12 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     }, [renamingId]);
 
     const menuThread = controller.threads.find(thread => thread.id === menu?.threadId);
-    const menuItems = menu?.threadId === DRAFT_KEY
-        ? [{ label: t('Discard draft'), isDangerous: true, onSelect: () => controller.discardNewConversationDraft() }]
+    const draftNodes = controller.newConversationDrafts.map(key => ({ kind: 'draft', key }) as const);
+    const menuDraftKey = draftNodes.find(node => node.key === menu?.threadId)?.key;
+    const menuItems = menuDraftKey !== undefined
+        ? [{ label: t('Discard draft'), isDangerous: true,
+            onSelect: () => controller.discardNewConversationDraft(menuDraftKey) }]
         : menuThread && getMenuItems(menuThread);
-    const showDraftRow = controller.hasNewConversationDraft;
     const backButton = (
         <button
             type="button"
@@ -247,14 +249,14 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
             </div>
 
             <div className="arc-thread-items" role="list">
-                {visibleThreads.length === 0 && !showDraftRow ? (
+                {visibleThreads.length === 0 && draftNodes.length === 0 ? (
                     <div className="arc-thread-meta" style={{ padding: '12px 8px' }}>
                         {hasSearch ? t('No matching chats') : t('No chats yet')}
                     </div>
                 ) : (
                     sectionNodes.map(({ section, nodes }) => {
                         const isMain = section === MAIN_SECTION;
-                        const list: ThreadNode[] = isMain && showDraftRow ? [{ kind: 'draft' }, ...nodes] : nodes;
+                        const list: ThreadNode[] = isMain ? [...draftNodes, ...nodes] : nodes;
                         return list.length > 0 && (
                             <React.Fragment key={section.id}>
                                 {!isMain && <div className="arc-thread-divider">{t(section.label)}</div>}
@@ -373,21 +375,21 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 tabIndex={0}
                 aria-current={isSelected ? 'true' : undefined}
                 className={cx('arc-thread-item arc-thread-draft', isSelected && 'arc-active')}
-                data-thread-id={DRAFT_KEY}
+                data-thread-id={node.key}
                 onKeyDown={e => {
                     if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        controller.startNewConversation();
+                        controller.startNewConversation(node.key);
                     }
                 }}
                 onContextMenu={e => {
                     e.preventDefault();
-                    setMenu({ threadId: DRAFT_KEY, x: e.clientX, y: e.clientY });
+                    setMenu({ threadId: node.key, x: e.clientX, y: e.clientY });
                 }}
             >
                 <div className="arc-thread-title">{t('New conversation')}</div>
                 <div className="arc-thread-meta">
-                    <span>{controller.newConversationDraftPreview || t('Unsent draft')}</span>
+                    <span>{controller.getDraftPreview(node.key) || t('Unsent draft')}</span>
                 </div>
             </div>
         );
@@ -395,7 +397,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
 
     function handleClickNode(node: ThreadNode) {
         if (node.kind === 'draft') {
-            controller.startNewConversation();
+            controller.startNewConversation(node.key);
         } else if (node.kind === 'folder') {
             const key = getNodeKey(node);
             const next = new Set(collapsedFolders);
@@ -570,7 +572,7 @@ function getNodeKey(node: ThreadNode): string {
     if (node.kind === 'folder') {
         return `${node.sectionId}-folder:${node.path}`;
     }
-    return node.kind === 'thread' ? node.thread.id : DRAFT_KEY;
+    return node.kind === 'thread' ? node.thread.id : node.key;
 }
 
 /** Indents threads inside folders, without leaving room for expander buttons (folder rows show

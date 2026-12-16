@@ -1665,6 +1665,85 @@ describe('navigation', () => {
     }
 });
 
+describe('unsent new conversations', () => {
+    it('start blank beside ones with drafts, which each keep their draft until cleared', async () => {
+        const ctrl = await makeDraftController();
+        ctrl.startNewConversation();
+        const blank = ctrl.activeKey;
+        ctrl.startNewConversation();
+        expect(ctrl.activeKey).toBe(blank);
+
+        ctrl.setComposerDraft('first');
+        ctrl.startNewConversation();
+        expect(ctrl.composerDraft).toBe('');
+        expect(getDraftPreviews(ctrl)).toEqual(['first']);
+        ctrl.setComposerDraft('second');
+        ctrl.startNewConversation();
+        ctrl.setComposerDraft('third');
+        expect(getDraftPreviews(ctrl)).toEqual(['third', 'second', 'first']);
+
+        const [third, second, first] = ctrl.newConversationDrafts;
+        ctrl.startNewConversation(first);
+        expect(ctrl.composerDraft).toBe('first');
+        ctrl.setComposerDraft('');
+        expect(ctrl.newConversationDrafts).toEqual([third, second]);
+        ctrl.discardNewConversationDraft(second);
+        expect(ctrl.newConversationDrafts).toEqual([third]);
+        await ctrl.goBack();
+        expect(ctrl.activeKey).toBe(third);
+        expect(ctrl.composerDraft).toBe('third');
+    });
+
+    it('send one, leaving the others', async () => {
+        const ctrl = await makeDraftController();
+        ctrl.setComposerDraft('first');
+        ctrl.startNewConversation();
+        ctrl.setComposerDraft('second');
+        await ctrl.send('second');
+        expect(ctrl.threads.map(thread => thread.title)).toEqual(['second']);
+        expect(getDraftPreviews(ctrl)).toEqual(['first']);
+    });
+
+    it('are restored after a reload, with the selected one', async () => {
+        const ctrl = await makeDraftController();
+        ctrl.setComposerDraft('first');
+        ctrl.startNewConversation();
+        ctrl.setComposerDraft('second');
+        const reloaded = await makeDraftController();
+        expect(getDraftPreviews(reloaded)).toEqual(['second', 'first']);
+        expect(reloaded.composerDraft).toBe('second');
+    });
+
+    it('Regression_2026_12_D forget a draft sent while the user opened another', async () => {
+        const store = makeMemoryStore();
+        const gate = makeGate();
+        const save = store.saveThreadMeta.bind(store);
+        store.saveThreadMeta = async meta => {
+            await gate.promise;
+            return save(meta);
+        };
+        const ctrl = await makeDraftController(store);
+        ctrl.setComposerDraft('first');
+        const sending = ctrl.send('first');
+        ctrl.startNewConversation();
+        ctrl.setComposerDraft('second');
+        gate.open();
+        await sending;
+        expect(getDraftPreviews(await makeDraftController())).toEqual(['second']);
+    });
+
+    async function makeDraftController(store = makeMemoryStore()): Promise<ChatController> {
+        const provider: InferenceProvider = { id: 'idle', async *streamChat() {} };
+        const ctrl = new ChatController({ provider, store, autoTitle: false });
+        await ctrl.init();
+        return ctrl;
+    }
+
+    function getDraftPreviews(ctrl: ChatController): string[] {
+        return ctrl.newConversationDrafts.map(key => ctrl.getDraftPreview(key));
+    }
+});
+
 describe('model selection', () => {
     it('sends the chosen model, records it, and restores it with its thread', async () => {
         const { provider, calls } = makeScriptedProvider(() => reply('OK'));

@@ -580,7 +580,7 @@ describe('AgentChat end-to-end UI', () => {
             draftStorageKey: 'test.arc.drafts',
         });
         await controller2.init();
-        expect(controller2.hasNewConversationDraft).toBe(true);
+        expect(controller2.newConversationDrafts).toHaveLength(1);
         expect(controller2.composerDraft).toBe('Unsent prompt I do not want to lose');
     });
 });
@@ -622,6 +622,34 @@ describe('ThreadList rows', () => {
         act(() => controller.setComposerDraft('Unsent'));
         expect(getThreadRow(container, 'First prompt')).toHaveClass('arc-has-draft');
         expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-status')).toBeNull();
+    });
+
+    it('show each unsent new conversation, which opens on click and can be discarded', async () => {
+        const controller = new ChatController({
+            provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false, draftStorageKey: false,
+        });
+        await controller.init();
+        const { container } = render(<ThreadList controller={controller} />);
+        act(() => controller.setComposerDraft('first'));
+        fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
+        expect(getDraftPreviews()).toEqual(['first']);
+        act(() => controller.setComposerDraft('second'));
+        expect(getDraftPreviews()).toEqual(['second', 'first']);
+
+        fireEvent.click(getDraftRows()[1]);
+        expect(controller.composerDraft).toBe('first');
+        expect(getDraftRows()[1]).toHaveClass('arc-active');
+        fireEvent.contextMenu(getDraftRows()[0]);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Discard draft' }));
+        expect(getDraftPreviews()).toEqual(['first']);
+
+        function getDraftRows(): Element[] {
+            return [...container.querySelectorAll('.arc-thread-draft')];
+        }
+
+        function getDraftPreviews(): Array<string | null> {
+            return getDraftRows().map(row => row.querySelector('.arc-thread-meta')!.textContent);
+        }
     });
 
     it('show Ctrl+N on unsettled threads while Ctrl is held, and Ctrl+N opens one', async () => {

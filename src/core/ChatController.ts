@@ -222,6 +222,8 @@ export class ChatController extends WatchableBase {
     private readonly unlistedIds = new Set<string>();
     /** Keys of the conversations the user navigated away from, most recent last. */
     private history: string[] = [];
+    /** Key of the unsent new conversation shown when no thread is active. */
+    private _newConversationKey = NEW_CONVERSATION_KEY;
     private preferNewOnInit = false;
 
     constructor(options: ChatControllerOptions) {
@@ -250,11 +252,7 @@ export class ChatController extends WatchableBase {
         this._showArchived = this.getSetting('showArchived', false);
         this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
         this.loadPersistedDrafts();
-        const initialNew = this.drafts.get(NEW_CONVERSATION_KEY);
-        if (initialNew) {
-            this._composerDraft = initialNew.text;
-            this._composerPictures = [...initialNew.pictures];
-        }
+        this.loadDraftIntoComposer(this._newConversationKey);
     }
 
     get threads(): readonly ThreadMeta[] {
@@ -277,8 +275,14 @@ export class ChatController extends WatchableBase {
         return this._totalTurns;
     }
 
+    /** Key of the selected conversation: its thread ID, or else the key of the unsent new
+     *  conversation (see `newConversationDrafts`). */
+    get activeKey(): string {
+        return this._activeThreadId ?? this._newConversationKey;
+    }
+
     get busy(): boolean {
-        return this.isThreadBusy(this.currentDraftKey());
+        return this.isThreadBusy(this.activeKey);
     }
 
     get busyThreadId(): string | undefined {
@@ -348,9 +352,9 @@ export class ChatController extends WatchableBase {
         return this._composerPictures;
     }
 
-    /** True when the user has unsent text or pictures in the special "new conversation" draft. */
-    get hasNewConversationDraft(): boolean {
-        return this.hasDraft(NEW_CONVERSATION_KEY);
+    /** Keys of the unsent new conversations that have text or pictures, newest first. */
+    get newConversationDrafts(): readonly string[] {
+        return [...this.drafts.keys()].filter(key => isNewConversationKey(key) && this.hasDraft(key)).reverse();
     }
 
     /** True when the conversation `id` has unsent text or pictures in its composer. */
@@ -359,9 +363,9 @@ export class ChatController extends WatchableBase {
         return Boolean(entry && (entry.text.trim().length > 0 || entry.pictures.length > 0));
     }
 
-    /** Short preview line for the unsent "new conversation" draft shown at the top of `ThreadList`. */
-    get newConversationDraftPreview(): string {
-        const entry = this.drafts.get(NEW_CONVERSATION_KEY);
+    /** Short preview line for the unsent draft of conversation `key`, e.g. for `ThreadList`. */
+    getDraftPreview(key: string): string {
+        const entry = this.drafts.get(key);
         if (!entry) {
             return '';
         }
@@ -420,7 +424,7 @@ export class ChatController extends WatchableBase {
 
     /** Whether `goBack` has a conversation to return to. */
     get canGoBack(): boolean {
-        return this.history.some(key => key !== this.currentDraftKey());
+        return this.history.some(key => key !== this.activeKey);
     }
 
     /** How `send` delivers messages while the agent works in the selected conversation. */
@@ -430,7 +434,7 @@ export class ChatController extends WatchableBase {
 
     /** Messages sent while the agent worked in the selected conversation, awaiting delivery. */
     get followups(): readonly QueuedFollowup[] {
-        return this.getFollowups(this.currentDraftKey());
+        return this.getFollowups(this.activeKey);
     }
 
     get workspace(): WorkspaceAdapter | undefined {
@@ -453,39 +457,42 @@ export class ChatController extends WatchableBase {
         }));
         await this.refreshThreads();
         this._models = (await models).flat();
-        if (this.preferNewOnInit && this.hasNewConversationDraft) {
-            this.startNewConversation();
+        if (this.preferNewOnInit && this.hasDraft(this._newConversationKey)) {
+            this.startNewConversation(this._newConversationKey);
             return;
         }
         if (this._threads.length > 0) {
             await this.selectThreadCore(this._threads[0].id);
         } else {
             this.resetActiveThreadState();
-            this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
             this.notify();
         }
     }
 
-    /** Switches to the unsent "new conversation" state, preserving any existing draft text/pictures. */
-    startNewConversation(): void {
-        this.recordHistory(NEW_CONVERSATION_KEY);
-        this.startNewConversationCore();
+    /** Switches to the unsent new conversation `key` (from `newConversationDrafts`), or else to a
+     *  blank one, keeping the drafts of the others. */
+    startNewConversation(key?: string): void {
+        const nextKey = key ?? (this.drafts.has(this._newConversationKey)
+            ? `${NEW_CONVERSATION_KEY}:${makeId('new')}`
+            : this._newConversationKey);
+        this.recordHistory(nextKey);
+        this.startNewConversationCore(nextKey);
     }
 
-    private startNewConversationCore(): void {
+    private startNewConversationCore(key: string): void {
+        this._newConversationKey = key;
         this.resetActiveThreadState();
-        this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
-        this.persistDrafts(NEW_CONVERSATION_KEY);
+        this.persistDrafts(key);
         this.notify();
     }
 
-    /** Clears the unsent "new conversation" draft from memory and storage. */
-    discardNewConversationDraft(): void {
-        this.panels.delete(NEW_CONVERSATION_KEY);
-        this.drafts.delete(NEW_CONVERSATION_KEY);
-        if (this._activeThreadId === undefined) {
-            this._composerDraft = '';
-            this._composerPictures = [];
+    /** Clears the draft of the unsent new conversation `key` from memory and storage. */
+    discardNewConversationDraft(key: string): void {
+        this.panels.delete(key);
+        this.drafts.delete(key);
+        this.history = this.history.filter(entry => entry !== key);
+        if (key === this.activeKey) {
+            this.loadDraftIntoComposer(key);
         }
         this.persistDrafts();
         this.notify();
@@ -509,11 +516,11 @@ export class ChatController extends WatchableBase {
     /** Returns to the conversation the user was in before, skipping deleted ones. */
     async goBack(): Promise<void> {
         let key = this.history.pop();
-        while (key === this.currentDraftKey()) {
+        while (key === this.activeKey) {
             key = this.history.pop();
         }
-        if (key === NEW_CONVERSATION_KEY) {
-            this.startNewConversationCore();
+        if (key !== undefined && isNewConversationKey(key)) {
+            this.startNewConversationCore(key);
         } else if (key !== undefined) {
             await this.selectThreadCore(key);
         }
@@ -521,14 +528,15 @@ export class ChatController extends WatchableBase {
 
     private async makeThread(run?: AbortController, type?: string, title = t('New chat')): Promise<ThreadMeta> {
         const seq = ++this.selectSeq;
+        const fromKey = this.activeKey;
         const meta = this.makeMeta(makeId('thr'), title, type);
         await this.store.saveThreadMeta(meta);
         await this.refreshThreads();
         if (run) {
             this.runs.set(meta.id, run);
-            moveEntry(this.panels, NEW_CONVERSATION_KEY, meta.id);
-            moveEntry(this.followupQueues, NEW_CONVERSATION_KEY, meta.id);
-            this.history = this.history.map(key => (key === NEW_CONVERSATION_KEY ? meta.id : key));
+            moveEntry(this.panels, fromKey, meta.id);
+            moveEntry(this.followupQueues, fromKey, meta.id);
+            this.history = this.history.map(key => (key === fromKey ? meta.id : key));
         }
         if (seq !== this.selectSeq) {
             return meta;
@@ -635,7 +643,7 @@ export class ChatController extends WatchableBase {
             return;
         }
 
-        const key = this.currentDraftKey();
+        const key = this.activeKey;
         const run = new AbortController();
         this.runs.set(key, run);
         this.notify();
@@ -648,6 +656,8 @@ export class ChatController extends WatchableBase {
             this.drafts.delete(key);
             if (threadId === this._activeThreadId) {
                 this.clearComposer();
+            } else {
+                this.persistDrafts();
             }
             await this.sendOnThread(threadId, [{ text, pictures: pics }], captured, run);
         } finally {
@@ -661,7 +671,7 @@ export class ChatController extends WatchableBase {
     /** Aborts generation in the selected conversation and its subagents, leaving queued follow-ups
      *  unsent. */
     stop(): void {
-        const run = this.runs.get(this.currentDraftKey());
+        const run = this.runs.get(this.activeKey);
         if (run) {
             this.stoppedRuns.add(run);
             run.abort(USER_STOP);
@@ -681,7 +691,7 @@ export class ChatController extends WatchableBase {
     /** Marks a queued follow-up for delivery at the next safe point (at once if the agent is
      *  idle), or back to waiting until the agent stops. */
     setFollowupSoon(id: string, soon: boolean): void {
-        const key = this.currentDraftKey();
+        const key = this.activeKey;
         this.setFollowups(key, this.getFollowups(key).map(f => (f.id === id ? { ...f, soon } : f)));
         const threadId = this._activeThreadId;
         if (soon && threadId && !this.isThreadBusy(threadId)) {
@@ -692,7 +702,7 @@ export class ChatController extends WatchableBase {
 
     /** Delivers a queued follow-up at once, cutting short the response or tool calls in progress. */
     interruptWithFollowup(id: string): void {
-        const key = this.currentDraftKey();
+        const key = this.activeKey;
         if (this.getFollowups(key).some(f => f.id === id)) {
             this.runs.get(key)?.abort(FOLLOWUP_INTERRUPT);
             this.setFollowupSoon(id, true);
@@ -701,7 +711,7 @@ export class ChatController extends WatchableBase {
 
     /** Removes a queued follow-up and puts it back in the composer, before any text there. */
     editFollowup(id: string): void {
-        const key = this.currentDraftKey();
+        const key = this.activeKey;
         const queue = this.getFollowups(key);
         const followup = queue.find(f => f.id === id);
         if (!followup) {
@@ -1028,7 +1038,7 @@ export class ChatController extends WatchableBase {
         await this.deliverAsyncQuestionOutcome(entry.threadId, delivery);
     }
 
-    private getPanel(id = this.currentDraftKey()) {
+    private getPanel(id = this.activeKey) {
         let panel = this.panels.get(id);
         if (!panel) {
             panel = { tabs: [], open: false };
@@ -1038,7 +1048,7 @@ export class ChatController extends WatchableBase {
     }
 
     /** Opens or focuses a tab in the conversation that owns it. */
-    openPanelTab(tab: PanelTab, threadId = this.currentDraftKey()): void {
+    openPanelTab(tab: PanelTab, threadId = this.activeKey): void {
         const panel = this.getPanel(threadId);
         const existing = panel.tabs.some(item => item.id === tab.id);
         panel.tabs = existing ? panel.tabs.map(item => item.id === tab.id ? tab : item) : [...panel.tabs, tab];
@@ -1165,14 +1175,10 @@ export class ChatController extends WatchableBase {
         this.notify();
     }
 
-    private currentDraftKey(): string {
-        return this._activeThreadId ?? NEW_CONVERSATION_KEY;
-    }
-
     /** Remembers the selected conversation for `goBack`, unless `nextKey` selects it again. */
     private recordHistory(nextKey?: string): void {
-        if (nextKey !== this.currentDraftKey()) {
-            this.history.push(this.currentDraftKey());
+        if (nextKey !== this.activeKey) {
+            this.history.push(this.activeKey);
         }
     }
 
@@ -1208,7 +1214,7 @@ export class ChatController extends WatchableBase {
         pictures: ImageAttachment[] | undefined,
         captured: CapturedRunSettings,
     ): void {
-        const key = this.currentDraftKey();
+        const key = this.activeKey;
         const soon = this._followupMode !== 'queue';
         const followup: FollowupEntry = { id: makeId('followup'), text, pictures, soon, captured };
         this.setFollowups(key, [...this.getFollowups(key), followup]);
@@ -1250,7 +1256,7 @@ export class ChatController extends WatchableBase {
     }
 
     private saveCurrentDraftToMap(): void {
-        const key = this.currentDraftKey();
+        const key = this.activeKey;
         if (this._composerDraft.length > 0 || this._composerPictures.length > 0) {
             this.drafts.set(key, {
                 text: this._composerDraft,
@@ -1279,7 +1285,8 @@ export class ChatController extends WatchableBase {
                 activeKey?: string;
                 entries?: Record<string, { text?: string; pictures?: ImageAttachment[] }>;
             };
-            if (parsed.activeKey === NEW_CONVERSATION_KEY) {
+            if (parsed.activeKey && isNewConversationKey(parsed.activeKey)) {
+                this._newConversationKey = parsed.activeKey;
                 this.preferNewOnInit = true;
             }
             if (parsed.entries && typeof parsed.entries === 'object') {
@@ -1302,7 +1309,7 @@ export class ChatController extends WatchableBase {
         for (const [key, val] of this.drafts.entries()) {
             entries[key] = val;
         }
-        const payload = { activeKey: activeKey ?? this.currentDraftKey(), entries };
+        const payload = { activeKey: activeKey ?? this.activeKey, entries };
         try {
             localStorage.setItem(this.draftStorageKey, JSON.stringify(payload));
         } catch {
@@ -1814,7 +1821,7 @@ export class ChatController extends WatchableBase {
         this.selectSeq += 1;
         this._activeThreadId = undefined;
         this._activeType = DEFAULT_TYPE;
-        this.loadDraftIntoComposer(NEW_CONVERSATION_KEY);
+        this.loadDraftIntoComposer(this._newConversationKey);
         this._turns = [];
         this._windowStartIndex = 0;
         this._hasEarlierTurns = false;
@@ -1856,6 +1863,11 @@ export function isDefaultFollowupPoint(ctx: FollowupPointContext): boolean {
     const { event } = ctx;
     return ctx.elapsedMs >= ctx.delayMs
         && (event.kind === 'reasoning_end' || (event.kind === 'content' && event.text.includes('\n')));
+}
+
+/** Whether `key` names an unsent new conversation rather than a thread. */
+function isNewConversationKey(key: string): boolean {
+    return key.startsWith(NEW_CONVERSATION_KEY);
 }
 
 function moveEntry<T>(map: Map<string, T>, from: string, to: string): void {
