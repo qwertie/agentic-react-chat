@@ -7,7 +7,9 @@ import { reactive, useWatched } from '../reactivity.js';
 import { cx } from '../styles.js';
 import type { FileContextAction, PanelTab, PanelTabBarProps } from '../types.js';
 import { FileEditorTab } from './FileEditorTab.js';
+import { TerminalView } from '../widgets/TerminalView.js';
 import { HtmlSidebar } from './HtmlSidebar.js';
+import { PanelMenu } from './PanelMenu.js';
 import { SearchTab } from './SearchTab.js';
 import { SubagentTab } from './SubagentTab.js';
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel.js';
@@ -23,7 +25,8 @@ export interface RightPanelProps {
     style?: React.CSSProperties;
 }
 
-/** Tabbed right panel hosting HTML previews, file editors, workspace search, and file manager. */
+/** Tabbed right panel hosting HTML previews, file editors, workspace search, file manager,
+ *  subagents and terminals; with no tabs, it shows a `PanelMenu`. */
 export const RightPanel = reactive(function RightPanel(p: RightPanelProps) {
     const controller = useWatched(p.controller);
     const config = useChatConfig();
@@ -42,7 +45,7 @@ export const RightPanel = reactive(function RightPanel(p: RightPanelProps) {
             })}
 
             <div className="arc-right-panel-body">
-                {activeTab ? renderActiveTab(activeTab) : null}
+                {activeTab ? renderActiveTab(activeTab) : <PanelMenu controller={controller} />}
             </div>
         </div>
     );
@@ -101,6 +104,11 @@ export const RightPanel = reactive(function RightPanel(p: RightPanelProps) {
                 );
             case 'subagent':
                 return <SubagentTab key={tab.id} controller={controller} threadId={getSubagentThreadId(tab)} />;
+            case 'terminal':
+                return controller.terminals && (
+                    <TerminalView key={tab.id} backend={controller.terminals} terminalId={tab.id} cwd={workingFolder}
+                        takeInitialInput={() => controller.takeTerminalInput(tab.id)} />
+                );
             default:
                 return p.renderTabContent?.(tab) ?? null;
         }

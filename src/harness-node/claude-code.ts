@@ -35,6 +35,7 @@ const CLAUDE_EFFORTS: readonly ClaudeEffort[] = ['low', 'medium', 'high', 'xhigh
 /** Claude Code's tools that start or resume subagents (it also reports long-running commands as
  *  tasks). */
 const AGENT_TOOLS = ['Agent', 'Task', 'SendMessage'];
+const CLAUDE_SIGN_IN = 'claude auth login';
 /** Variables that make Claude Code bill an API key instead of the signed-in subscription. */
 const API_KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
 const CLOUD_NAMES: Partial<Record<NonNullable<AccountInfo['apiProvider']>, string>> = {
@@ -83,6 +84,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
     return {
         id: options.id ?? 'claude-code',
         name,
+        signInCommand: CLAUDE_SIGN_IN,
         async listModels(): Promise<ModelInfo[]> {
             const { models: listed } = await probeClaude();
             return listed.map((model, index) => ({
@@ -221,7 +223,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             if (options.requireSubscription) {
                 try {
                     const { account } = await query.initializationResult();
-                    assertSubscription(toClaudeBilling(account), name, 'claude auth login');
+                    assertSubscription(toClaudeBilling(account), name, CLAUDE_SIGN_IN);
                 } catch (error) {
                     query.close();
                     throw error;

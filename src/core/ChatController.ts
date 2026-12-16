@@ -39,6 +39,7 @@ import type {
     TurnPart,
     WorkspaceAdapter,
 } from '../types.js';
+import type { TerminalBackend } from '../terminals/terminal-types.js';
 import { buildSystemPrompt } from './system-prompt.js';
 
 const DEFAULT_WINDOW_SIZE = 20;
@@ -89,6 +90,19 @@ export interface ChatControllerOptions {
     /** Decides whether a Send soon message may cut the streaming response short after `ctx.event`
      *  (default `isDefaultFollowupPoint`). Messages always go after the tool results of a round. */
     isFollowupPoint?(ctx: FollowupPointContext): boolean;
+    /** Opens shells for the user, in the BottomTray and in right-panel tabs. */
+    terminals?: TerminalBackend;
+}
+
+/** What a conversation shows beside its transcript. */
+interface PanelState {
+    /** The right panel's tabs. */
+    tabs: PanelTab[];
+    active?: string;
+    open: boolean;
+    trayOpen?: boolean;
+    /** Names the BottomTray's terminal once it has opened. */
+    trayTerminalId?: string;
 }
 
 /** Fields to change in a `ThreadMeta`, or a function of it that gets them (`undefined` changes
@@ -192,6 +206,9 @@ export class ChatController extends WatchableBase {
     private readonly _plugins: readonly ToolPlugin[];
     private readonly _systemPrompt: SystemPromptConfig | undefined;
     private readonly _workspace: WorkspaceAdapter | undefined;
+    private readonly _terminals: TerminalBackend | undefined;
+    /** What `openTerminalTab` types into new terminals, by terminal id. */
+    private readonly terminalInputs = new Map<string, string>();
 
     private _threads: ThreadMeta[] = [];
     /** Subagent metadata updated in memory before asynchronous writes reach the store. */
@@ -226,7 +243,7 @@ export class ChatController extends WatchableBase {
     private _composerDraft = '';
     private _composerPictures: ImageAttachment[] = [];
     private _annotations: ThreadAnnotations = makeEmptyAnnotations();
-    private readonly panels = new Map<string, { tabs: PanelTab[]; active?: string; open: boolean }>();
+    private readonly panels = new Map<string, PanelState>();
     private _contextUsage: ContextUsage = { usedTokens: 0 };
     private _searchQuery = '';
     private _searchHits: ThreadSearchHit[] = [];
@@ -255,6 +272,7 @@ export class ChatController extends WatchableBase {
         this._plugins = options.plugins ? [...options.plugins] : [];
         this._systemPrompt = options.systemPrompt;
         this._workspace = findFirstWorkspace(this._plugins);
+        this._terminals = options.terminals;
         const store = options.store ?? (typeof indexedDB !== 'undefined' ? makeIndexedDBStore() : makeMemoryStore());
         this.store = makeUnlistedOverlay(store, this.unlistedIds);
         this.windowSize = options.windowSize ?? DEFAULT_WINDOW_SIZE;
@@ -526,6 +544,11 @@ export class ChatController extends WatchableBase {
         return this._workspace;
     }
 
+    /** Opens shells for the user (`ChatControllerOptions.terminals`). */
+    get terminals(): TerminalBackend | undefined {
+        return this._terminals;
+    }
+
     get plugins(): readonly ToolPlugin[] {
         return this._plugins;
     }
@@ -586,6 +609,7 @@ export class ChatController extends WatchableBase {
 
     /** Clears the draft of the unsent new conversation `key` from memory and storage. */
     discardNewConversationDraft(key: string): void {
+        this.killTerminals(key);
         this.panels.delete(key);
         this.drafts.delete(key);
         this.history = this.history.filter(entry => entry !== key);
@@ -1002,6 +1026,7 @@ export class ChatController extends WatchableBase {
             void this.sessions.get(key)?.close?.();
             this.sessions.delete(key);
         }
+        this.killTerminals(id);
         this.panels.delete(id);
         this.followupQueues.delete(id);
         this.drafts.delete(id);
@@ -1223,7 +1248,19 @@ export class ChatController extends WatchableBase {
         await this.deliverAsyncQuestionOutcome(entry.threadId, delivery);
     }
 
-    private getPanel(id = this.activeKey) {
+    /** Ends the terminals of conversation `key`, which is going away. */
+    private killTerminals(key: string): void {
+        const panel = this.panels.get(key);
+        const ids = panel?.tabs.filter(tab => tab.kind === 'terminal').map(tab => tab.id) ?? [];
+        // A saved conversation's tray terminal may still run even if this page has never shown it
+        const trayId = panel?.trayTerminalId ?? (isNewConversationKey(key) ? undefined : `${key}:terminal`);
+        for (const id of trayId ? [...ids, trayId] : ids) {
+            this.terminalInputs.delete(id);
+            this._terminals?.kill(id);
+        }
+    }
+
+    private getPanel(id = this.activeKey): PanelState {
         let panel = this.panels.get(id);
         if (!panel) {
             panel = { tabs: [], open: false };
@@ -1244,6 +1281,10 @@ export class ChatController extends WatchableBase {
 
     /** Closes a tab in the right panel. */
     closePanelTab(tabId: string): void {
+        this.terminalInputs.delete(tabId);
+        if (this.getPanel().tabs.some(tab => tab.id === tabId && tab.kind === 'terminal')) {
+            this._terminals?.kill(tabId);
+        }
         const next = this.getPanel().tabs.filter(tab => tab.id !== tabId);
         this.getPanel().tabs = next;
         if (this.getPanel().active === tabId) {
@@ -1269,6 +1310,42 @@ export class ChatController extends WatchableBase {
     setRightPanelOpen(open: boolean): void {
         this.getPanel().open = open;
         this.notify();
+    }
+
+    /** Whether the selected conversation's BottomTray, which holds its terminal, is open. */
+    get bottomTrayOpen(): boolean {
+        return !!this.getPanel().trayOpen;
+    }
+
+    /** Opens or hides the BottomTray; its terminal keeps running while hidden. */
+    setBottomTrayOpen(open: boolean): void {
+        this.getPanel().trayOpen = open;
+        this.notify();
+    }
+
+    /** Gets a stable id for the selected conversation's BottomTray terminal, allocating it if needed. */
+    get trayTerminalId(): string {
+        const panel = this.getPanel();
+        // Unsent conversations reuse their draft key after sending, so their shells need unique ids
+        panel.trayTerminalId ??= this._activeThreadId ? `${this._activeThreadId}:terminal` : makeId('terminal');
+        return panel.trayTerminalId;
+    }
+
+    /** Opens a new terminal in a right-panel tab (whose id names the terminal), and types `input`
+     *  into it once it starts, e.g. `"codex login\r"`. */
+    openTerminalTab(title = t('Terminal'), input?: string): void {
+        const id = makeId('terminal');
+        if (input) {
+            this.terminalInputs.set(id, input);
+        }
+        this.openPanelTab({ id, kind: 'terminal', title, workingFolder: this.workingFolder });
+    }
+
+    /** Gets and forgets what `openTerminalTab` would type into terminal `id`. */
+    takeTerminalInput(id: string): string | undefined {
+        const input = this.terminalInputs.get(id);
+        this.terminalInputs.delete(id);
+        return input;
     }
 
     /** Updates out-of-band styling for a rendered block on the active thread. */

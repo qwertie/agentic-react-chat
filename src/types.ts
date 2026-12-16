@@ -364,6 +364,9 @@ export interface AgentHarness {
     /** Icon in the model picker: an image URL, or SVG markup (`<svg ...>`, inserted as HTML, so
      *  only from a trusted source) that may use `currentColor`, e.g. `CODEX_ICON`. */
     readonly icon?: string;
+    /** A command that signs the user in to the harness in a terminal, e.g. `claude auth login`,
+     *  which the model picker offers when `getBilling` says the user isn't using a subscription. */
+    readonly signInCommand?: string;
     /** Static or dynamic getter for model capabilities (vision, maxContext, concurrency). */
     getCapabilities?(): ProviderCapabilities;
     /** Lists the models `AgentRunRequest.model` may name. */

@@ -120,6 +120,30 @@ const harnesses = makeRemoteHarnesses({
 > authentication. Listen only on localhost, or check a token or the `Origin` header before passing
 > a connection to `serve`.
 
+The model picker shows how the chosen harness is billed (`AgentHarness.getBilling`): a
+subscription such as Claude Max, an API key, or free local inference. `requireSubscription: true`
+makes the Claude Code and Codex harnesses refuse to bill an API key.
+
+## Terminals
+
+Give `AgentChat` a `terminals` backend, and the user can open a terminal below the conversation
+(the BottomTray) or in a right-panel tab; the model picker then also offers to sign in to Claude
+Code or Codex in one. `makeTerminalHost` runs shells on a Node server (with the optional peer
+dependency `node-pty`), and the page shows them with xterm.js (the optional peer dependencies
+`@xterm/xterm` and `@xterm/addon-fit`):
+
+```ts
+// Node server: same as the harness host, and with the same warning
+const terminals = makeTerminalHost({ cwd: '/my/project' });
+new WebSocketServer({ host: '127.0.0.1', port: 8788 }).on('connection', socket => terminals.serve(socket));
+```
+
+```tsx
+// Browser
+import '@xterm/xterm/css/xterm.css';
+<AgentChat harnesses={harnesses} terminals={makeRemoteTerminals({ url: 'ws://127.0.0.1:8788' })} />;
+```
+
 ## Storing conversations on a server
 
 Conversations are kept in the browser's IndexedDB by default. To keep them on a server instead,
@@ -157,7 +181,7 @@ app.post('/store', express.json({ limit: '50mb' }), async (req, res) => {
 | `agentic-react-chat/web-sandbox` | `makeBrowserWorkspacePlugin` (IndexedDB VFS + lazy QuickJS worker) |
 | `agentic-react-chat/legend` | `legendReactivityAdapter` for `@legendapp/state` |
 | `agentic-react-chat/mobx` | `mobxReactivityAdapter` for `mobx` + `mobx-react` |
-| `agentic-react-chat/harness-node` | Node only: Claude Code and Codex harnesses, `makeHarnessHost`, `makeFileStore` |
+| `agentic-react-chat/harness-node` | Node only: Claude Code and Codex harnesses, `makeHarnessHost`, `makeTerminalHost`, `makeFileStore` |
 
 ## Developing
 

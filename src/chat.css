@@ -1004,6 +1004,106 @@
     padding-top: 40px;
 }
 
+/* Floats at the top right of the conversation without taking up room: a zero-height sticky row
+   (its gap cancelled) whose buttons hang into the right gutter */
+.arc-message-list > .arc-chat-toolbar {
+    position: sticky;
+    top: 4px;
+    z-index: 2;
+    flex-shrink: 0;
+    height: 0;
+    margin: -12px calc(4px - var(--arc-right-gutter-width, 40px)) calc(-1 * var(--arc-message-gap)) 0;
+    pointer-events: none;
+}
+
+.arc-chat-toolbar-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 2px;
+}
+
+.arc-chat-toolbar-buttons > * {
+    pointer-events: auto;
+    background: var(--arc-bg);
+}
+
+.arc-chat-toolbar .arc-icon-btn[aria-pressed='true'] {
+    color: var(--arc-text);
+}
+
+.arc-bottom-tray {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--arc-code-bg);
+}
+
+.arc-bottom-tray-header {
+    display: flex;
+    align-items: center;
+    padding: 0 4px 0 10px;
+    color: var(--arc-text-muted);
+    font-size: 12px;
+}
+
+.arc-bottom-tray-title {
+    flex: 1;
+}
+
+/* xterm.js fits the terminal to this box */
+.arc-terminal {
+    flex: 1;
+    min-height: 0;
+    padding: 4px 0 0 8px;
+    background: var(--arc-code-bg);
+    overflow: hidden;
+}
+
+.arc-terminal.arc-error {
+    padding: 10px;
+}
+
+.arc-panel-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+}
+
+.arc-panel-menu-group {
+    display: flex;
+    flex-direction: column;
+}
+
+.arc-panel-menu-heading {
+    margin-bottom: 4px;
+    color: var(--arc-text-muted);
+    font-size: 12px;
+}
+
+.arc-panel-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: none;
+    border-radius: var(--arc-radius-sm);
+    background: transparent;
+    color: var(--arc-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.arc-panel-menu-item:hover {
+    background: var(--arc-surface-subtle);
+}
+
+.arc-panel-menu-empty {
+    color: var(--arc-text-muted);
+}
+
 /* Message List */
 .arc-message-list {
     flex: 1;
@@ -2061,9 +2161,20 @@
 /* How the chosen harness is billed */
 .arc-model-popup-billing {
     padding: 4px 8px;
-    border-top: 1px solid var(--arc-border);
+    border-bottom: 1px solid var(--arc-border);
     color: var(--arc-text-muted);
     font-size: 11.5px;
+}
+
+.arc-model-popup-sign-in {
+    margin-left: 8px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--arc-accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
 }
 
 .arc-model-popup-billing.arc-billing-metered,

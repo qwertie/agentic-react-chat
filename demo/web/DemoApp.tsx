@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import {
     AgentChat, autoTheme, CLAUDE_CODE_ICON, CODEX_ICON, makeAnthropicProvider, makeApiHarness, makeHtmlPreviewPlugin,
-    makeOpenAIProvider, makeQuestionPlugin, makeRemoteHarnesses, makeRemoteStore, makeRemoteWorkspacePlugin,
-    type AgentHarness, type InferenceProvider,
+    makeOpenAIProvider, makeQuestionPlugin, makeRemoteHarnesses, makeRemoteStore, makeRemoteTerminals,
+    makeRemoteWorkspacePlugin, type AgentHarness, type HarnessBilling, type InferenceProvider,
 } from 'agentic-react-chat';
 
 import {
@@ -12,6 +12,7 @@ import {
 import { DemoSettingsNotes, makeDemoSettingsTabs } from './DemoSettingsTabs.js';
 
 const store = makeRemoteStore({ url: API_PATHS.threads });
+const terminals = makeRemoteTerminals({ url: getSocketUrl(API_PATHS.terminals) });
 const plugins = [makeRemoteWorkspacePlugin({ baseUrl: API_PATHS.workspace }), makeQuestionPlugin(),
     makeHtmlPreviewPlugin()];
 
@@ -28,6 +29,7 @@ export function DemoApp(p: { initialSettings: DemoSettings }) {
             harnesses={harnesses}
             store={store}
             plugins={plugins}
+            terminals={terminals}
             theme={autoTheme}
             renderSettings={items => (
                 <>
@@ -88,16 +90,30 @@ const HOSTED_ICONS: Record<typeof HOSTED_HARNESSES[number]['id'], string> = {
  *  of them if `settings` offer none, since a chat needs at least one). */
 function makeHarnesses(settings: DemoSettings): AgentHarness[] {
     const apis = API_HARNESSES.filter(api => settings.harnesses.includes(api.id)).map(api => makeApiHarness(
-        makeProvider(api.id, settings), { name: api.name, subagents: settings[api.id].subagents }));
+        makeProvider(api.id, settings),
+        { name: api.name, subagents: settings[api.id].subagents, billing: guessBilling(settings[api.id].baseUrl) },
+    ));
     const hosted = HOSTED_HARNESSES.filter(harness => settings.harnesses.includes(harness.id));
     return [
         ...apis,
         ...makeRemoteHarnesses({
-            url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${API_PATHS.harnesses}`,
+            url: getSocketUrl(API_PATHS.harnesses),
             harnesses: (hosted.length || apis.length ? hosted : HOSTED_HARNESSES)
                 .map(harness => ({ ...harness, icon: HOSTED_ICONS[harness.id] })),
         }),
     ];
+}
+
+/** Guesses that an API on this computer (e.g. llama.cpp) is free, and any other one isn't. */
+function guessBilling(baseUrl: string): HarnessBilling {
+    const host = URL.parse(baseUrl)?.hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
+        ? { kind: 'unmetered', label: baseUrl }
+        : { kind: 'metered' };
+}
+
+function getSocketUrl(path: string): string {
+    return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`;
 }
 
 function makeProvider(id: ApiHarnessId, settings: DemoSettings): InferenceProvider {

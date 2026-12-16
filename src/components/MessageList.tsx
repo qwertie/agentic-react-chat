@@ -42,6 +42,8 @@ export interface MessageListProps {
     /** Shows the conversation of this subagent of the selected conversation (read-only) instead of
      *  the selected conversation. */
     subagentThreadId?: string;
+    /** Content before the transcript, e.g. a `ChatToolbar` that pins itself to the scroll area's top. */
+    header?: ReactNode;
     /** Content pinned to the bottom of the scroll area (e.g. the `Composer`), sharing the
      *  transcript's margins so a scrollbar never overlaps it. */
     footer?: ReactNode;
@@ -189,6 +191,7 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
             {...makePartProps(p, 'arc-message-list')}
             onScroll={handleScroll}
         >
+            {p.header}
             {controller.hasEarlierTurns && subagentId === undefined && (
                 <button
                     type="button"

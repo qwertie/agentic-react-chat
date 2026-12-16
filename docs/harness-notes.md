@@ -242,7 +242,7 @@ entries last within each step.
 - **`AgentHarness.getBilling`** reports `subscription`, `metered` (API key or cloud), `unmetered`
   (e.g. local inference, set with `makeApiHarness`'s `billing` option), `signedOut` or `unknown`.
   Claude Code's comes from the account in its `initialize` reply (shared with `listModels`, one
-  probe); Codex's from `account/read`. The model picker shows it under the lists.
+  probe); Codex's from `account/read`. The model picker shows it above the lists.
 - **`requireSubscription`** (both CLI harnesses) hides the key variables from the CLI and refuses
   to start a session unless the account is a subscription. The check is needed because a key can
   come from places other than the environment. T3 has no such option: a desktop app's user owns
@@ -273,3 +273,22 @@ running sub-agents. [Switch and send] [Soft folder change and send] [Cancel]". C
 time, not when the folder is picked, avoids a race with subagents the agent starts in between.
 The composer's folder, context and attachment widgets would also take per-harness facts (e.g.
 attachment limits) from that shared code, with one shared component drawing them.
+
+## Terminals, the BottomTray and signing in
+
+- **Design.** `TerminalBackend` (level 1, `src/terminals/`) opens terminals by id.
+  `makeRemoteTerminals` connects to `makeTerminalHost` (node-pty, as T3 Code uses) over a
+  WebSocket, and `TerminalView` draws a terminal with xterm.js. The host keeps each shell and its
+  recent output while no browser is attached. Its messages name the attachment (`open`) they're
+  for, so React's quick detach and reattach in StrictMode can't double the replay.
+- **Sign-in.** `AgentHarness.signInCommand` (`claude auth login`, `codex login`). The model picker
+  offers "Sign in" when the billing is `signedOut` or `metered`; it opens a terminal tab that types
+  the command, and the picker checks the billing again whenever it opens.
+- Asked whether "Fork conversation" should be interactive in the right panel, and when:
+  > Interactive, later commit
+- Asked where terminals live (both the BottomTray and right-panel tabs, the tray spanning only the
+  chat column):
+  > Both, and my thinking was that the terminal would consume only space that the conversation
+  > now occupies, not also right-sidebar space
+- Asked about lifetime (per conversation, starting in its working folder, kept by the server
+  across reloads, vs. global): per conversation.

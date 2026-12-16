@@ -9,6 +9,10 @@ import type {
 /** Customizable SVG icons used throughout the chat UI. */
 export interface ChatIcons {
     sidebarToggle?: ReactNode;
+    /** Shows or hides the BottomTray (a terminal). */
+    bottomTray?: ReactNode;
+    /** Shows or hides the right panel. */
+    rightPanel?: ReactNode;
     newChat?: ReactNode;
     picture?: ReactNode;
     folder?: ReactNode;
@@ -104,10 +108,10 @@ export function useChatConfig(): Omit<ChatConfigValue, 'icons'> & { icons: Requi
     };
 }
 
-function svgIcon(paths: ReactNode, size = 16) {
+function svgIcon(paths: ReactNode, size = 16, viewSize = 24) {
     return (
-        <svg className="arc-icon" viewBox="0 0 24 24" width={size} height={size}
-            aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2"
+        <svg className="arc-icon" viewBox={`0 0 ${viewSize} ${viewSize}`} width={size} height={size}
+            aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={viewSize / 12}
             strokeLinecap="round" strokeLinejoin="round">
             {paths}
         </svg>
@@ -116,6 +120,12 @@ function svgIcon(paths: ReactNode, size = 16) {
 
 const defaultIcons: Required<ChatIcons> = {
     sidebarToggle: svgIcon(<><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></>),
+    bottomTray: svgIcon(<>
+        <rect x="1.5" y="2.5" width="13" height="11" rx="1"/><line x1="1.5" y1="10.5" x2="14.5" y2="10.5"/>
+    </>, 16, 16),
+    rightPanel: svgIcon(<>
+        <rect x="1.5" y="2.5" width="13" height="11" rx="1"/><line x1="10.5" y1="2.5" x2="10.5" y2="13.5"/>
+    </>, 16, 16),
     newChat: svgIcon(<><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>),
     picture: svgIcon(<>
         <rect x="3" y="5" width="18" height="14" rx="2"/>

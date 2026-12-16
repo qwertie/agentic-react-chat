@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AgentChat, autoTheme, makeApiHarness, makeIndexedDBStore } from 'agentic-react-chat';
 
+import { makeFakeTerminals } from './fake-terminals.js';
 import { makeTransformersProvider, type ModelStatus, type TransformersProvider } from './transformers-provider.js';
 
 const MODEL_NAME = 'Falcon-H1-Tiny-90M-Instruct';
@@ -38,6 +39,7 @@ export function LiveDemo() {
                     harnesses={harnesses}
                     store={store}
                     plugins={[]}
+                    terminals={terminals}
                     systemPrompt={SYSTEM_PROMPT}
                     autoTitle={false}
                     theme={autoTheme}
@@ -56,6 +58,7 @@ export function LiveDemo() {
 }
 
 const store = makeIndexedDBStore('arc-site-demo');
+const terminals = makeFakeTerminals(['README.md', 'package.json', 'src/']);
 
 /** Empty-conversation content: the Load button, then download progress, then a prompt idea. */
 function ModelGate(p: { status: ModelStatus; onLoad: () => void }) {

@@ -20,6 +20,7 @@ import { planHarnessInput } from './handoff.js';
 import { askPermission, assertSubscription, formatPlanName, getEnvWithout, toRecord } from './harness-utils.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const CODEX_SIGN_IN = 'codex login';
 /** Variables that can make Codex bill an API key instead of the signed-in ChatGPT plan. */
 const API_KEY_VARIABLES = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
 
@@ -160,6 +161,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
     return {
         id: options.id ?? 'codex',
         name,
+        signInCommand: CODEX_SIGN_IN,
         async listModels() {
             const { data } = await (await getClient()).request<{ data: CodexModel[] }>('model/list', {});
             return data.filter(model => !model.hidden).map((model): ModelInfo => ({
@@ -206,7 +208,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
             const { signal } = context;
             const codex = await getClient();
             if (options.requireSubscription) {
-                assertSubscription(await getBilling(), name, 'codex login');
+                assertSubscription(await getBilling(), name, CODEX_SIGN_IN);
             }
             const cwd = context.workingFolder ?? options.cwd ?? process.cwd();
             // A new Codex thread has seen nothing

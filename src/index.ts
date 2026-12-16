@@ -17,6 +17,12 @@ export * from './widgets/InfoTip.js';
 export * from './widgets/Tabs.js';
 export * from './widgets/Toggle.js';
 export * from './widgets/place-popover.js';
+export * from './widgets/TerminalView.js';
+
+export * from './socket.js';
+export * from './terminals/terminal-types.js';
+export * from './terminals/terminal-protocol.js';
+export * from './terminals/remote-terminals.js';
 
 export * from './providers/sse.js';
 export { listProviderModels, type ProviderModels } from './providers/models.js';
@@ -69,5 +75,8 @@ export * from './components/FileEditorTab.js';
 export * from './components/SearchTab.js';
 export * from './components/SubagentTab.js';
 export * from './components/WorkspaceFilesPanel.js';
+export * from './components/PanelMenu.js';
 export * from './components/RightPanel.js';
+export * from './components/ChatToolbar.js';
+export * from './components/BottomTray.js';
 export * from './components/AgentChat.js';

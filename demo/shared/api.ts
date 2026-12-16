@@ -8,14 +8,16 @@ export const API_PATHS = {
     settings: '/api/settings',
     /** WebSocket of the harness host (`makeRemoteHarnesses`). */
     harnesses: '/api/harnesses',
+    /** WebSocket of the terminal host (`makeRemoteTerminals`). */
+    terminals: '/api/terminals',
     /** Base of the remote workspace routes (`makeRemoteWorkspacePlugin`'s `baseUrl`). */
     workspace: '/api/agent',
 } as const;
 
-/** The harnesses that the demo server hosts, by id. */
+/** The harnesses that the demo server hosts, by id, with their `AgentHarness.signInCommand`. */
 export const HOSTED_HARNESSES = [
-    { id: 'claude-code', name: 'Claude Code' },
-    { id: 'codex', name: 'Codex' },
+    { id: 'claude-code', name: 'Claude Code', signInCommand: 'claude auth login' },
+    { id: 'codex', name: 'Codex', signInCommand: 'codex login' },
 ] as const;
 
 /** The inference APIs that the page can call, by the id of their harness. */

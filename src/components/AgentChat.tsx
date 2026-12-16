@@ -10,6 +10,7 @@ import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { cx } from '../styles.js';
+import type { TerminalBackend } from '../terminals/terminal-types.js';
 import { themeProps, type ChatTheme } from '../theme.js';
 import type {
     AgentHarness,
@@ -23,6 +24,8 @@ import type {
     ThreadStore,
     ToolPlugin,
 } from '../types.js';
+import { BottomTray } from './BottomTray.js';
+import { ChatToolbar } from './ChatToolbar.js';
 import { Composer } from './Composer.js';
 import { FollowupQueue } from './FollowupQueue.js';
 import { MessageList } from './MessageList.js';
@@ -41,6 +44,8 @@ export interface AgentChatProps {
     plugins?: readonly ToolPlugin[];
     systemPrompt?: SystemPromptConfig;
     autoTitle?: 'auto' | boolean;
+    /** Opens shells for the user when there is no `controller` (`ChatControllerOptions.terminals`). */
+    terminals?: TerminalBackend;
     theme?: ChatTheme | string;
     initialSidebarOpen?: boolean;
     leftWidth?: number;
@@ -100,14 +105,16 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
             plugins: p.plugins ?? [makeQuestionPlugin(), makeHtmlPreviewPlugin()],
             systemPrompt: p.systemPrompt,
             autoTitle: p.autoTitle,
+            terminals: p.terminals,
         });
-    }, [p.controller, p.harnesses, p.provider, p.store]);
+    }, [p.controller, p.harnesses, p.provider, p.store, p.terminals]);
 
     const controller = useWatched(p.controller ?? ownedController!);
     const defaultThreadListPlugins = useMemo(makeDefaultThreadListPlugins, []);
     const threadListPlugins = p.threadListPlugins ?? defaultThreadListPlugins;
     const config = useChatConfig();
     const [sidebarOpen, setSidebarOpen] = useState(p.initialSidebarOpen ?? true);
+    const [trayHeight, setTrayHeight] = useState(240);
 
     useEffect(() => {
         if (!ownedController) {
@@ -132,6 +139,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
                 enableRepeatDetector={p.enableRepeatDetector}
                 onClickPath={handleClickPath}
                 onClickSymbol={handleClickSymbol}
+                header={<ChatToolbar controller={controller} />}
                 footer={(
                     <div className="arc-composer-dock">
                         {p.renderFollowups ? p.renderFollowups(followupQueue) : followupQueue}
@@ -151,9 +159,17 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
         ...p.conversationViews,
     };
 
+    // The tray follows the conversation as a sibling, so opening it doesn't remount the conversation
     const chatColumn = (
         <div className={cx('arc-chat-column', !sidebarOpen && 'arc-sidebar-closed')}>
             {(views[controller.activeType] ?? views.chat)(controller)}
+            {controller.bottomTrayOpen && controller.terminals && (
+                <SplitPane primary="bottom" noContainer size={{ get: () => trayHeight, set: setTrayHeight }}
+                    minSize={80}>
+                    {null}
+                    <BottomTray controller={controller} />
+                </SplitPane>
+            )}
         </div>
     );
 

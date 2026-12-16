@@ -9,15 +9,12 @@ import type {
     TextRequest,
     ToolCallResult,
 } from '../types.js';
+import type { MessageSocket } from '../socket.js';
 
-/** The part of a WebSocket (browser `WebSocket`, or `WebSocket` from the `ws` package) that
- *  remote harnesses use. */
-export interface HarnessSocket {
-    send(data: string): void;
-    close(): void;
-    addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
-    addEventListener(type: 'close', listener: () => void): void;
-}
+export { parseSocketMessage } from '../socket.js';
+
+/** The socket that remote harnesses use. */
+export type HarnessSocket = MessageSocket;
 
 /** A question for the user, as passed to `ToolExecutionContext.askUser`. */
 export type AskUserInput = Omit<QuestionRecord, 'id' | 'createdAt' | 'status'>;
@@ -77,8 +74,3 @@ export type HarnessServerMessage =
     | { type: 'ask'; runId: number; callId: number; input: AskUserInput }
     /** Stops a `toolCall` or `ask`, e.g. because the subagent that made it was stopped. */
     | { type: 'cancelCall'; runId: number; callId: number; reason: string };
-
-/** Parses a socket message's JSON. */
-export function parseSocketMessage<T>(data: unknown): T {
-    return JSON.parse(typeof data === 'string' ? data : String(data)) as T;
-}

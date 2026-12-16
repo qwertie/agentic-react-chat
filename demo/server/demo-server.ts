@@ -3,8 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from 'node:path';
 
 import { serveThreadStore, type AgentHarness } from 'agentic-react-chat';
-import { makeFileStore, makeHarnessHost } from 'agentic-react-chat/harness-node';
-import { WebSocketServer } from 'ws';
+import { makeFileStore, makeHarnessHost, makeTerminalHost } from 'agentic-react-chat/harness-node';
+import { WebSocketServer, type WebSocket } from 'ws';
 
 import { API_PATHS } from '../shared/api.js';
 import { getUrl, HttpError, readJson, Router, sendHttpError, sendJson } from './http.js';
@@ -65,13 +65,19 @@ export function makeDemoServer(options: DemoServerOptions): DemoServer {
     addWorkspaceRoutes(router, { defaultFolder: options.defaultFolder, basePath: API_PATHS.workspace });
 
     const host = makeHarnessHost(options.harnesses);
+    const terminals = makeTerminalHost({ cwd: options.defaultFolder });
+    const socketHosts: Record<string, { serve(socket: WebSocket): void }> = {
+        [API_PATHS.harnesses]: host,
+        [API_PATHS.terminals]: terminals,
+    };
     const sockets = new WebSocketServer({ noServer: true });
     const server = createServer((req, res) => void handle(req, res));
     // Other upgrades (e.g. Vite's live reload) are left to their own listeners
     server.on('upgrade', (req, socket, head) => {
-        if (getUrl(req).pathname === API_PATHS.harnesses) {
+        const socketHost = socketHosts[getUrl(req).pathname];
+        if (socketHost) {
             if (isFromLocalPage(req)) {
-                sockets.handleUpgrade(req, socket, head, ws => host.serve(ws));
+                sockets.handleUpgrade(req, socket, head, ws => socketHost.serve(ws));
             } else {
                 socket.destroy();
             }
@@ -82,6 +88,7 @@ export function makeDemoServer(options: DemoServerOptions): DemoServer {
         server,
         async close() {
             await host.close();
+            terminals.close();
             for (const socket of sockets.clients) {
                 socket.terminate();
             }

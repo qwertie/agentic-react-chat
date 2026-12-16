@@ -5,6 +5,7 @@ import type {
     ProviderCapabilities,
     ToolExecutionContext,
 } from '../types.js';
+import { openWebSocket } from '../socket.js';
 import {
     describeStop,
     executeToolCall,
@@ -27,7 +28,12 @@ export interface RemoteHarnessOptions {
     /** Opens the socket, resolving once it is open (default: a `WebSocket` to `url`). */
     connect?: () => Promise<HarnessSocket>;
     /** The host's harnesses to offer, by `id`. */
-    harnesses: readonly { id: string; name?: string; icon?: string; capabilities?: ProviderCapabilities }[];
+    harnesses: readonly RemoteHarnessInfo[];
+}
+
+/** Describes a harness on a harness host to `makeRemoteHarnesses`. */
+export interface RemoteHarnessInfo extends Pick<AgentHarness, 'id' | 'name' | 'icon' | 'signInCommand'> {
+    capabilities?: ProviderCapabilities;
 }
 
 type RequestMessage = Extract<HarnessClientMessage, { requestId: number }>;
@@ -45,10 +51,11 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
     /** Open sessions, by harness and thread, which get what the host's sessions do between runs. */
     const sessions = new Map<string, AgentSessionOptions>();
 
-    return options.harnesses.map(({ id, name, icon, capabilities }): AgentHarness => ({
+    return options.harnesses.map(({ id, name, icon, signInCommand, capabilities }): AgentHarness => ({
         id,
         name,
         icon,
+        signInCommand,
         getCapabilities: () => capabilities ?? {},
         async listModels() {
             const reply = await request({ type: 'listModels', harnessId: id });
@@ -177,7 +184,7 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
     }
 
     function getSocket(): Promise<HarnessSocket> {
-        socket ??= (options.connect ?? (() => openWebSocket(options.url)))().then(opened => {
+        socket ??= (options.connect ?? connectToUrl)().then(opened => {
             opened.addEventListener('message', event => receive(parseSocketMessage<HarnessServerMessage>(event.data)));
             opened.addEventListener('close', disconnect);
             return opened;
@@ -223,19 +230,14 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
             handle({ type: 'end', runId, error });
         }
     }
+
+    function connectToUrl(): Promise<HarnessSocket> {
+        return options.url
+            ? openWebSocket(options.url, 'harness host')
+            : Promise.reject(new Error('makeRemoteHarnesses needs a url or connect option.'));
+    }
 }
 
 function makeSessionKey(harnessId: string, threadId: string): string {
     return `${harnessId}\n${threadId}`;
-}
-
-function openWebSocket(url: string | undefined): Promise<HarnessSocket> {
-    if (!url) {
-        return Promise.reject(new Error('makeRemoteHarnesses needs a url or connect option.'));
-    }
-    return new Promise((resolve, reject) => {
-        const ws = new WebSocket(url);
-        ws.addEventListener('open', () => resolve(ws));
-        ws.addEventListener('error', () => reject(new Error(`Can't connect to the harness host at ${url}.`)));
-    });
 }

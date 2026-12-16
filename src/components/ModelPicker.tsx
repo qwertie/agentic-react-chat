@@ -15,7 +15,7 @@ export interface ModelPickerProps {
  *  lists: the harnesses (as icons, if there are several), the models of the chosen harness that are
  *  enabled in Settings, and the effort levels of the chosen model. Choosing a harness chooses its
  *  default model (`ChatController.getDefaultModel`), and choosing a model chooses its default
- *  effort level (`ChatController.setModel`). Below the lists, it tells how the chosen harness is
+ *  effort level (`ChatController.setModel`). Above the lists, it tells how the chosen harness is
  *  billed (`ChatController.getBilling`), if known. The popup keeps its width and its right edge, which
  *  is next to the Send button, so it doesn't move as choices change. */
 export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
@@ -43,6 +43,8 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     const harnesses = controller.harnesses.filter(harness => choices.some(choice => choice.harness === harness));
     const billing = controller.getBilling(controller.harness.id);
     const billingText = billing && describeBilling(billing);
+    const needsSignIn = billing?.kind === 'signedOut' || billing?.kind === 'metered';
+    const canSignIn = needsSignIn && !!controller.harness.signInCommand && !!controller.terminals;
     if (choices.length <= 1 && efforts.length === 0 && !billingText) {
         return null;
     }
@@ -57,12 +59,22 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
             }
         }}>
             <button ref={buttonRef} type="button" className="arc-select arc-model-picker-btn" aria-haspopup="dialog"
-                aria-expanded={open} title={t('Model and effort')} onClick={() => setOpen(!open)}>
+                aria-expanded={open} title={t('Model and effort')} onClick={toggle}>
                 {label} ▾
             </button>
             {open && (
                 <div className="arc-model-popup" role="dialog" aria-label={t('Model and effort')}
                     ref={popupRef}>
+                    {billing && billingText && (
+                        <div className={cx('arc-model-popup-billing', `arc-billing-${billing.kind}`)}>
+                            {billingText}
+                            {canSignIn && (
+                                <button type="button" className="arc-model-popup-sign-in" onClick={signIn}>
+                                    {t('Sign in')}
+                                </button>
+                            )}
+                        </div>
+                    )}
                     <div className="arc-model-popup-lists">
                         {harnesses.length > 1 && (
                             <div className="arc-model-popup-list arc-model-popup-harnesses" role="listbox"
@@ -91,11 +103,6 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
                             </div>
                         ) : choices.length > 1 && <div className="arc-model-popup-list arc-model-popup-efforts" />}
                     </div>
-                    {billing && billingText && (
-                        <div className={cx('arc-model-popup-billing', `arc-billing-${billing.kind}`)}>
-                            {billingText}
-                        </div>
-                    )}
                 </div>
             )}
         </div>
@@ -108,6 +115,22 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
                 {content}
             </div>
         );
+    }
+
+    function toggle() {
+        // Signing in from a terminal can change the account while this picker is closed
+        if (!open && needsSignIn) {
+            void controller.refreshBilling(controller.harness.id);
+        }
+        setOpen(!open);
+    }
+
+    /** Runs the harness's sign-in command in a new terminal. */
+    function signIn() {
+        const harness = controller.harness;
+        controller.openTerminalTab(t('Sign in: {name}', { name: getHarnessName(harness) }),
+            `${harness.signInCommand}\r`);
+        close();
     }
 
     function getHarnessTitle(harness: AgentHarness): string {
