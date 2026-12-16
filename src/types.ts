@@ -216,6 +216,8 @@ export interface ThreadMeta {
     harness?: string;
     model?: string;
     effort?: EffortLevel;
+    /** Tokens in the agent's context window after its latest response, if known. */
+    contextTokens?: number;
     /** Number of turns currently stored in the thread. */
     turnCount: number;
     /** Cached snippet of recent text for fast preview. */

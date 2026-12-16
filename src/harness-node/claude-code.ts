@@ -384,8 +384,7 @@ function makeTranslator() {
     // The main agent's turn in progress
     const thinkingBlocks = new Set<string>();
     const unfinishedTools = new Set<string>();
-    let usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null;
-        cache_creation_input_tokens?: number | null; } | undefined;
+    let usage: ResponseUsage | undefined;
 
     return { translate, stopAgents };
 
@@ -411,7 +410,13 @@ function makeTranslator() {
                 yield { event: { kind: 'reasoning_end', ...agent } };
             }
         } else if (message.type === 'assistant') {
-            usage = agentId ? usage : message.message.usage;
+            if (agentId) {
+                // Only the size of a subagent's context: its messages may repeat a response's usage
+                const contextTokens = sumContextTokens(message.message.usage);
+                yield { event: { kind: 'metrics', metrics: { contextTokens }, agentId } };
+            } else {
+                usage = message.message.usage;
+            }
             // Subagents' text comes whole rather than streamed
             const hasText = agentId !== undefined && !streamingAgents.has(agentId);
             for (const block of message.message.content) {
@@ -475,10 +480,8 @@ function makeTranslator() {
             }
         } else if (message.type === 'result') {
             if (usage) {
-                const promptTokens = usage.input_tokens + (usage.cache_read_input_tokens ?? 0)
-                    + (usage.cache_creation_input_tokens ?? 0);
-                const contextTokens = promptTokens + usage.output_tokens;
-                const metrics = { promptTokens, outputTokens: message.usage.output_tokens, contextTokens };
+                const metrics = { promptTokens: sumPromptTokens(usage), outputTokens: message.usage.output_tokens,
+                    contextTokens: sumContextTokens(usage) };
                 yield { event: { kind: 'metrics', metrics } };
             }
             // Foreground subagents end with the turn
@@ -513,6 +516,22 @@ function makeTranslator() {
             yield { event: { kind: 'agent_end', agentId: taskId, status } };
         }
     }
+}
+
+/** The token counts of a model response, as Claude Code reports them. */
+interface ResponseUsage {
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_input_tokens?: number | null;
+    cache_creation_input_tokens?: number | null;
+}
+
+function sumPromptTokens(usage: ResponseUsage): number {
+    return usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
+}
+
+function sumContextTokens(usage: ResponseUsage): number {
+    return sumPromptTokens(usage) + usage.output_tokens;
 }
 
 /** Finds what an Agent, Task or SendMessage call asks of its subagent. */

@@ -281,8 +281,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
             agent.stopHandling = codex.handleThread(agentId, {
                 notify: makeNotificationTranslator({
                     emit(event) {
-                        // Only the main agent's steps and token counts matter
-                        if (event.kind !== 'step_end' && event.kind !== 'metrics') {
+                        if (event.kind !== 'step_end') {
                             emitSubagentEvent({ ...event, agentId });
                         }
                     },

@@ -17,6 +17,7 @@ import { reactive, useWatched } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import type { ThreadMeta, ThreadSearchHit, ThreadStatus } from '../types.js';
 import { placePopover } from '../widgets/place-popover.js';
+import { formatCompactTokens } from './ContextMeter.js';
 import { getEffortLabel } from './ModelPicker.js';
 
 /** Props for `ThreadList`. */
@@ -643,7 +644,8 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     }
 
     /** Renders the tooltip of `thread`, beside its row: its title, folder, branch, harness, model
-     *  and effort, and its subagents with their statuses. */
+     *  and effort, its running subagents with their statuses and tokens used in context, and the
+     *  number of the others. */
     function renderThreadTip(thread: ThreadMeta) {
         const model = thread.harness && thread.model
             ? controller.findModelInfo(thread.harness, thread.model)?.name ?? thread.model
@@ -652,22 +654,37 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
             thread.harness && getHarnessName(thread.harness), model, thread.effort && getEffortLabel(thread.effort),
         ].filter(Boolean).join(' · ');
         const subagents = controller.getSubagents(thread.id);
+        // Idle subagents are only counted, so that the ones at work stand out
+        const running = subagents.filter(subagent => subagent.agent?.status === 'running');
+        const idleCount = subagents.length - running.length;
         return (
             <div id={tipId} role="tooltip" className="arc-infotip-bubble arc-thread-tip"
                 ref={bubble => placePopover(bubble, tip!.anchor, { beside: true })}>
                 <div className="arc-thread-tip-title">{thread.title}</div>
-                {renderTipLine(t('Folder'), thread.workingFolder)}
+                {renderTipLine(t('in'), thread.workingFolder)}
                 {renderTipLine(t('Branch'), thread.lastKnownBranch)}
-                {renderTipLine(t('Model'), runSettings)}
+                {(runSettings || thread.contextTokens !== undefined) && (
+                    <div className="arc-thread-tip-row">
+                        <span>{runSettings}</span>
+                        {renderContextSize(thread)}
+                    </div>
+                )}
                 {subagents.length > 0 && (
-                    <ul className="arc-thread-tip-subagents" aria-label={t('Subagents')}>
-                        {subagents.map(subagent => (
-                            <li key={subagent.id}>
-                                <span>{subagent.title}</span>
-                                {renderStatus(getRowStatus(subagent))}
-                            </li>
-                        ))}
-                    </ul>
+                    <>
+                        <div className="arc-thread-tip-heading" id={`${tipId}-subagents`}>{t('Subagents')}</div>
+                        <ul className="arc-thread-tip-subagents" aria-labelledby={`${tipId}-subagents`}>
+                            {running.map(subagent => (
+                                <li key={subagent.id} className="arc-thread-tip-row">
+                                    <span>{subagent.title}</span>
+                                    {renderStatus(getRowStatus(subagent))}
+                                    {renderContextSize(subagent)}
+                                </li>
+                            ))}
+                            {idleCount > 0 && (
+                                <li className="arc-thread-tip-idle">{t('{count} completed', { count: idleCount })}</li>
+                            )}
+                        </ul>
+                    </>
                 )}
             </div>
         );
@@ -726,6 +743,16 @@ function renderTipLine(label: string, value: string | undefined) {
             <span className="arc-thread-tip-label">{label}</span>
             <span>{value}</span>
         </>
+    );
+}
+
+/** Renders the tokens used in `thread`'s context, if known, at the right of a tooltip row. */
+function renderContextSize(thread: ThreadMeta) {
+    return thread.contextTokens !== undefined && (
+        <span className="arc-thread-tip-context"
+            title={t('{used} tokens in context', { used: thread.contextTokens.toLocaleString() })}>
+            {formatCompactTokens(thread.contextTokens)}
+        </span>
     );
 }
 

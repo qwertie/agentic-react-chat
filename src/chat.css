@@ -472,21 +472,50 @@
     overflow-wrap: anywhere;
 }
 
+/* Run settings or a subagent, with tokens used in context at the right */
+.arc-thread-tip-row {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+}
+
+.arc-thread-tip-row > :first-child {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.arc-thread-tip-context {
+    margin-left: auto;
+    color: var(--arc-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.arc-thread-tip-heading {
+    grid-column: 1 / -1;
+    margin-top: 3px;
+    padding-top: 5px;
+    border-top: 1px solid var(--arc-border);
+    color: var(--arc-text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
 .arc-thread-tip-subagents {
     grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin: 3px 0 0;
-    padding: 5px 0 0;
-    border-top: 1px solid var(--arc-border);
+    margin: 0;
+    padding: 0;
     list-style: none;
 }
 
-.arc-thread-tip-subagents > li {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
+.arc-thread-tip-idle {
+    color: var(--arc-text-muted);
 }
 
 /* The harness of a thread's latest prompt, at the right of its last line */

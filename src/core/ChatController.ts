@@ -844,6 +844,7 @@ export class ChatController extends WatchableBase {
             return;
         }
 
+        await this.changeThreadMeta(threadId, { contextTokens: findContextTokens(allTurns.slice(0, idx)) });
         this.cancelQuestionsForTurns(removedIds);
 
         const [win, annotations] = await Promise.all([
@@ -1775,6 +1776,12 @@ export class ChatController extends WatchableBase {
                 applyAgentEvent(turn, event);
                 this.syncSubagentTurn(threadId, turn);
             }
+            const meta = this.subagentMetas.get(threadId);
+            const contextTokens = event.kind === 'metrics' ? getContextTokens(event.metrics) : undefined;
+            if (meta && contextTokens !== undefined) {
+                // Saved when the run finishes
+                this.subagentMetas.set(threadId, { ...meta, contextTokens });
+            }
         }
         this.notify();
     }
@@ -2110,6 +2117,7 @@ export class ChatController extends WatchableBase {
             harness,
             model,
             effort,
+            contextTokens: findContextTokens(turns),
             updatedAt: Date.now(),
             turnCount: turns.length,
             preview: derivePreviewFromTurns(turns),
@@ -2387,13 +2395,19 @@ function findFirstWorkspace(plugins: readonly ToolPlugin[]): WorkspaceAdapter | 
 }
 
 function deriveContextUsage(turns: readonly ChatTurn[], maxContext: number | undefined): ContextUsage {
+    return { usedTokens: findContextTokens(turns) ?? 0, maxTokens: maxContext };
+}
+
+/** Finds the tokens used in context after the latest turn with token counts. */
+function findContextTokens(turns: readonly ChatTurn[]): number | undefined {
     for (let i = turns.length - 1; i >= 0; i -= 1) {
         const metrics = turns[i].metrics;
-        if (metrics && getContextTokens(metrics) !== undefined) {
-            return deriveContextUsageFromMetrics(metrics, maxContext, 0);
+        const tokens = metrics && getContextTokens(metrics);
+        if (tokens !== undefined) {
+            return tokens;
         }
     }
-    return { usedTokens: 0, maxTokens: maxContext };
+    return undefined;
 }
 
 function deriveContextUsageFromMetrics(

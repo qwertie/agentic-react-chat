@@ -767,10 +767,12 @@ describe('ThreadList rows', () => {
     it('show a tooltip beside a thread with its folder, branch, model and subagents', async () => {
         const getBranch = vi.fn(async (folder?: string) => `branch of ${folder}`);
         const controller = await makeControllerWithThreads([
-            { title: 'main', turnCount: 1, workingFolder: 'C:\\work\\proj', model: 'gpt-x', effort: 'high' },
-            { title: 'Explorer', parentId: 't0', createdAt: 1, turnCount: 1, updatedAt: Date.now() - 2 * 3_600_000,
-                agent: { id: 'a1', status: 'done' } },
-            { title: 'Tester', parentId: 't0', createdAt: 2, turnCount: 1, agent: { id: 'a2', status: 'running' } },
+            { title: 'main', turnCount: 1, workingFolder: 'C:\\work\\proj', model: 'gpt-x', effort: 'high',
+                contextTokens: 42_000 },
+            { title: 'Explorer', parentId: 't0', createdAt: 1, turnCount: 1, agent: { id: 'a1', status: 'done' } },
+            { title: 'Linter', parentId: 't0', createdAt: 2, turnCount: 1, agent: { id: 'a2', status: 'failed' } },
+            { title: 'Tester', parentId: 't0', createdAt: 3, turnCount: 1, agent: { id: 'a3', status: 'running' },
+                contextTokens: 1_500 },
         ], undefined, [{
             id: 'workspace', tools: [], workspace: {
                 mode: 'folder', getBranch, listFiles: async () => [], readFiles: async () => ({}),
@@ -784,9 +786,12 @@ describe('ThreadList rows', () => {
         await waitFor(() => expect(tip).toHaveTextContent('Branchbranch of C:\\work\\proj'));
         expect(getBranch).toHaveBeenCalledWith('C:\\work\\proj');
         expect(row).toHaveAttribute('aria-describedby', tip.id);
-        expect(tip).toHaveTextContent('FolderC:\\work\\proj');
-        expect(tip).toHaveTextContent(/Model.*gpt-x · High/);
-        expect([...tip.querySelectorAll('li')].map(item => item.textContent)).toEqual(['Explorer2h', 'TesterWorking']);
+        expect(tip).toHaveTextContent('inC:\\work\\proj');
+        expect(tip).not.toHaveTextContent('Model');
+        expect(tip).toHaveTextContent(/gpt-x · High42\.0k/);
+        expect(within(tip).getByRole('list', { name: 'Subagents' })).toBeInTheDocument();
+        expect([...tip.querySelectorAll('li')].map(item => item.textContent))
+            .toEqual(['TesterWorking1.5k', '2 completed']);
 
         fireEvent.mouseLeave(row);
         expect(screen.queryByRole('tooltip')).toBeNull();
@@ -849,11 +854,12 @@ describe('ThreadList rows', () => {
                     agent: { id: 'a1', status: 'done' } },
             ]);
             const { container } = render(<ThreadList controller={controller} />);
-            fireEvent.mouseEnter(getThreadRow(container, 'main'));
+            await act(() => controller.selectThread('t0'));
+            fireEvent.click(getThreadRow(container, 'main'));
+            expect(getThreadRow(container, 'Explorer')).toHaveTextContent('1m');
             await act(() => vi.advanceTimersByTimeAsync(500));
-            expect(screen.getByRole('tooltip').querySelector('li')).toHaveTextContent('Explorer1m');
             await act(() => vi.advanceTimersByTimeAsync(29_500));
-            expect(screen.getByRole('tooltip').querySelector('li')).toHaveTextContent('Explorer2m');
+            expect(getThreadRow(container, 'Explorer')).toHaveTextContent('2m');
         } finally {
             vi.useRealTimers();
         }

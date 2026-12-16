@@ -418,7 +418,8 @@ describe('Claude Code subagents', () => {
             yield sdk({ type: 'stream_event', parent_tool_use_id: 'task1', event: {
                 type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'sub text' } } });
             yield sdk({ type: 'assistant', parent_tool_use_id: 'task1', message: {
-                content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'x' } }] } });
+                content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'x' } }],
+                usage: { input_tokens: 5, output_tokens: 3, cache_read_input_tokens: 700 } } });
             yield sdk({ type: 'user', parent_tool_use_id: 'task1', message: { role: 'user', content: [
                 { type: 'tool_result', tool_use_id: 'g1', content: 'found' } ] } });
             await gate;
@@ -442,6 +443,7 @@ describe('Claude Code subagents', () => {
             id: 'task1', result: { text: 'Stopped' }, agent: { id: 'tk1', name: 'Search', status: 'stopped' },
         }]);
         const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
+        expect(ctrl.getSubagents(ctrl.activeThreadId!)[0].contextTokens).toBe(708);
         await ctrl.loadSubagentTurns(threadId);
         expect(ctrl.getSubagentTurns(threadId)).toMatchObject([{ role: 'assistant', content: 'sub text',
             toolCalls: [{ id: 'g1', name: 'Grep', result: { text: 'found' } }] }]);
@@ -507,7 +509,8 @@ describe('Claude Code background subagents', () => {
             // What Claude Code does on its own once the background subagent finishes (subagents' text
             // isn't streamed)
             yield sdk({ type: 'assistant', parent_tool_use_id: 'a1', message: {
-                content: [{ type: 'thinking', thinking: 'Hmm' }, { type: 'text', text: 'Blue' }] } });
+                content: [{ type: 'thinking', thinking: 'Hmm' }, { type: 'text', text: 'Blue' }],
+                usage: { input_tokens: 1, output_tokens: 1 } } });
             yield sdk({ type: 'system', subtype: 'task_notification', task_id: 'k1', tool_use_id: 'a1',
                 status: 'completed', summary: 'Blue it is' });
             yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
@@ -547,7 +550,8 @@ describe('Claude Code background subagents', () => {
             yield sdk({ type: 'system', subtype: 'task_started', task_id: 'k1', tool_use_id: id,
                 description: 'Helper', task_type: 'local_agent' });
             yield sdk({ type: 'assistant', parent_tool_use_id: id, message: {
-                content: [{ type: 'tool_use', id: `${id}-g`, name: 'Grep', input: {} }] } });
+                content: [{ type: 'tool_use', id: `${id}-g`, name: 'Grep', input: {} }],
+                usage: { input_tokens: 1, output_tokens: 1 } } });
             yield sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [
                 { type: 'tool_result', tool_use_id: id, content: 'ok' } ] } });
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
@@ -730,6 +734,7 @@ describe('Codex subagents', () => {
         });
         const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
         await ctrl.loadSubagentTurns(threadId);
+        expect(ctrl.getSubagent(threadId)?.contextTokens).toBe(6);
         expect(ctrl.getSubagentTurns(threadId)).toMatchObject([{ role: 'assistant', content: '{"decision":"accept"}',
             toolCalls: [{ id: 'c1', name: 'shell', result: { text: 'a.ts\n(exit code 0)' } }] }]);
     });

@@ -534,6 +534,7 @@ describe('ChatController', () => {
         expect(ctrl.turns[1].content).toBe('The sum is 5.');
         expect(ctrl.turns[3].content).toBe('Doubled is 10.');
         expect(ctrl.contextUsage).toEqual({ usedTokens: 107, maxTokens: 8192 });
+        expect(ctrl.threads[0].contextTokens).toBe(107);
     });
 
     it('Bug_2026_12_A: totals token metrics over every response of a tool loop', async () => {
@@ -705,6 +706,26 @@ describe('ChatController', () => {
         expect(ctrl.turns[0].effort).toBe('high');
         expect(ctrl.turns[0].workingFolder).toBe('/repo/a');
         expect(ctrl.workingFolder).toBe('/repo/b');
+    });
+
+    it('Regression_2026_12_contextAfterRewind restores or clears the cached context count', async () => {
+        const { provider } = makeScriptedProvider(async function* (_request, call) {
+            yield { kind: 'done', metrics: { promptTokens: call * 100, outputTokens: 5 }, finish: 'stop' };
+        });
+        const store = makeMemoryStore();
+        const ctrl = new ChatController({ provider, store, autoTitle: false });
+        await ctrl.send('First');
+        await ctrl.send('Second');
+        expect(ctrl.threads[0].contextTokens).toBe(205);
+
+        await ctrl.rewindTo(ctrl.turns[2].id);
+        expect(ctrl.threads[0].contextTokens).toBe(105);
+        expect((await store.getThreadMeta(ctrl.activeThreadId!))?.contextTokens).toBe(105);
+
+        await ctrl.rewindTo(ctrl.turns[0].id);
+        expect(ctrl.threads[0].contextTokens).toBeUndefined();
+        await ctrl.send('Start again');
+        expect(ctrl.threads[0].contextTokens).toBe(305);
     });
 
     it('rewinds a conversation, restores draft and pictures, and copies margin notes to composer', async () => {
