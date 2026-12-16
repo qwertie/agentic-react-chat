@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AgentChat, autoTheme, makeIndexedDBStore } from 'agentic-react-chat';
+import { AgentChat, autoTheme, makeApiHarness, makeIndexedDBStore } from 'agentic-react-chat';
 
 import { makeTransformersProvider, type ModelStatus, type TransformersProvider } from './transformers-provider.js';
 
@@ -21,6 +21,7 @@ export function LiveDemo() {
         maxTokens: 512,
         onStatus: setStatus,
     }));
+    const [harnesses] = useState(() => [makeApiHarness(provider, { name: 'Transformers.js' })]);
     const windowRef = useRef<HTMLDivElement>(null);
     useEffect(() => () => provider.dispose(), [provider]);
     useEffect(() => prefetchWhenVisible(windowRef.current!, provider), [provider]);
@@ -34,7 +35,7 @@ export function LiveDemo() {
             </div>
             <div className="demo-body">
                 <AgentChat
-                    provider={provider}
+                    harnesses={harnesses}
                     store={store}
                     plugins={[]}
                     systemPrompt={SYSTEM_PROMPT}
