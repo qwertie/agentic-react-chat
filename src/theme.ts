@@ -131,7 +131,7 @@ export const autoColors: ChatColors = makeAutoColors(lightColors, darkColors);
 export const defaultMetrics: ChatMetrics = {
     fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
     monoFamily: "ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
-    fontSize: '14px',
+    fontSize: '15.4px',
     radius: '10px',
     radiusSm: '6px',
     gutterWidth: '47px',
@@ -141,7 +141,7 @@ export const defaultMetrics: ChatMetrics = {
 
 export const compactMetrics: ChatMetrics = {
     ...defaultMetrics,
-    fontSize: '13px',
+    fontSize: '14.3px',
     radius: '7px',
     messageGap: '10px',
 };
@@ -210,6 +210,11 @@ export function themeToCssVars(theme: ChatTheme): Record<string, string> {
         }
     }
     return vars;
+}
+
+/** Returns a CSS font size that is `ratio` times the theme's base `fontSize` (`--arc-font-size`). */
+export function getScaledFontSize(ratio: number): string {
+    return `calc(var(--arc-font-size) * ${ratio})`;
 }
 
 /** Produces `{ className, style }` to apply `theme` (object or CSS class name) to a container. */

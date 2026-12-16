@@ -5,6 +5,7 @@ import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
+import { getScaledFontSize } from '../theme.js';
 import type { ImageAttachment } from '../types.js';
 import { FolderCombo } from './FolderCombo.js';
 import { ContextMeter } from './ContextMeter.js';
@@ -33,7 +34,7 @@ const REMOVE_BTN_STYLE: React.CSSProperties = {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    fontSize: 13,
+    fontSize: getScaledFontSize(0.929),
     lineHeight: 1,
     padding: 0,
 };
