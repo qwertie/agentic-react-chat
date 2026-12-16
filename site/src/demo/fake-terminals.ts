@@ -55,6 +55,6 @@ export function makeFakeTerminals(files: readonly string[]): TerminalBackend {
         if (!command) {
             return '';
         }
-        return command === 'ls' || command.startsWith('ls ') ? files.join('  ') : 'This is not a real terminal';
+        return command === 'ls' || command.startsWith('ls ') ? files.join('  ') : "This is a static web page. You don't get a real terminal here.";
     }
 }
