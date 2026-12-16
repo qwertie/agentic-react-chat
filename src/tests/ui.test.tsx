@@ -289,7 +289,7 @@ describe('AgentChat end-to-end UI', () => {
         pickModel('Haiku');
         expect(controller.model).toBe('haiku');
         const efforts = within(screen.getByRole('listbox', { name: 'Effort' })).getAllByRole('option');
-        expect(efforts.map(option => option.textContent)).toEqual(['Low', 'Default']);
+        expect(efforts.map(option => option.textContent)).toEqual(['Default', 'Low']);
 
         await controller.send('two');
         const handoff = 'Model handoff: Opus → Haiku';
@@ -330,11 +330,11 @@ describe('AgentChat end-to-end UI', () => {
         expect(screen.getByRole('dialog', { name: 'Model and effort' })).toHaveStyle({ right: '208px' });
         const defaultOption = screen.getByRole('option', { name: 'Default' });
         expect(defaultOption).toHaveFocus();
-        fireEvent.keyDown(defaultOption, { key: 'ArrowUp' });
-        const high = screen.getByRole('option', { name: 'High' });
-        expect(high).toHaveFocus();
-        fireEvent.keyDown(high, { key: 'Enter' });
-        expect(controller.effort).toBe('high');
+        fireEvent.keyDown(defaultOption, { key: 'ArrowDown' });
+        const off = screen.getByRole('option', { name: 'Off' });
+        expect(off).toHaveFocus();
+        fireEvent.keyDown(off, { key: 'Enter' });
+        expect(controller.effort).toBe('none');
         expect(screen.queryByRole('dialog', { name: 'Model and effort' })).toBeNull();
         expect(screen.getByTitle('Model and effort')).toHaveFocus();
     });
@@ -406,6 +406,7 @@ describe('AgentChat end-to-end UI', () => {
         expect(openaiIcon!.querySelector('#arc-openai-badge-mask')).not.toBeNull();
         expect(localIcon).toHaveTextContent('LL');
         expect(listOptions(screen.getByRole('listbox', { name: 'Model' }))).toEqual(['Thinker']);
+        expect(container.querySelector('.arc-thread-harness img')).toHaveAttribute('src', '/thinker.png');
         expect(container.querySelector('.arc-unseen')).toBeNull();
 
         fireEvent.click(within(harnessList).getByRole('option', { name: 'Mock Agent' }));

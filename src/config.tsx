@@ -45,8 +45,8 @@ export interface FileEditorRenderProps {
 export interface ChatConfigValue {
     theme?: ChatTheme | string;
     icons?: ChatIcons;
-    /** Icons of harnesses by `AgentHarness.id`, shown on `ThreadList` rows (default: the first
-     *  two letters of the harness's name). */
+    /** Icons of harnesses by `AgentHarness.id`, shown on `ThreadList` rows (default:
+     *  `AgentHarness.icon`, or else the first two letters of the harness's name). */
     harnessIcons?: Readonly<Record<string, ReactNode>>;
     translator?: TranslatorFn;
     markdownRenderers?: MarkdownRenderers;

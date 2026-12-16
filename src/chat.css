@@ -539,6 +539,16 @@
     color: var(--arc-text-muted);
 }
 
+.arc-thread-meta > .arc-thread-harness-icon {
+    padding: 0;
+    background: none;
+}
+
+.arc-thread-harness-icon > .arc-harness-icon {
+    width: 16px;
+    height: 16px;
+}
+
 .arc-thread-meta {
     display: flex;
     align-items: center;
@@ -1985,11 +1995,20 @@
     font-size: 12.5px;
 }
 
+/* The lists are bottom-aligned, next to the button, so their options stay put as the other lists'
+   heights change (margin-top rather than justify-content keeps the top reachable if a list
+   scrolls) */
 .arc-model-popup-list {
     box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
     flex: none;
     padding: 4px;
     overflow: auto;
+}
+
+.arc-model-popup-list > :first-child {
+    margin-top: auto;
 }
 
 .arc-model-popup-harnesses {
@@ -2039,6 +2058,7 @@
 }
 
 .arc-model-popup-option {
+    flex: none;
     padding: 4px 8px;
     border-radius: var(--arc-radius-sm);
     overflow: hidden;

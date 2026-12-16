@@ -152,15 +152,16 @@ export function getEffortLabel(effort: EffortLevel | undefined): string {
     return t(effort ? EFFORT_LABELS[effort] : 'Default');
 }
 
-/** Lists the effort levels a user can choose for a model, ending with `undefined` ("Default") if
- *  the model's default level is unknown (`ChatController.getDefaultEffort`). */
+/** Lists the effort levels a user can choose for a model, starting with `undefined` ("Default") if
+ *  the model's default level is unknown (`ChatController.getDefaultEffort`): first, so that it's
+ *  farthest from the picker's button, below the bottom-aligned list. */
 export function listEffortChoices(
     controller: ChatController,
     harnessId: string,
     model: string | undefined,
 ): readonly (EffortLevel | undefined)[] {
     const efforts = controller.getEfforts(harnessId, model);
-    return efforts.length > 0 && !controller.getDefaultEffort(harnessId, model) ? [...efforts, undefined] : efforts;
+    return efforts.length > 0 && !controller.getDefaultEffort(harnessId, model) ? [undefined, ...efforts] : efforts;
 }
 
 /** Gets the display name of a harness. */

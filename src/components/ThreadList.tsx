@@ -18,7 +18,7 @@ import { cx, makePartProps } from '../styles.js';
 import type { ThreadMeta, ThreadSearchHit, ThreadStatus } from '../types.js';
 import { placePopover } from '../widgets/place-popover.js';
 import { formatCompactTokens } from './ContextMeter.js';
-import { getEffortLabel } from './ModelPicker.js';
+import { getEffortLabel, HarnessIcon } from './ModelPicker.js';
 
 /** Props for `ThreadList`. */
 export interface ThreadListProps {
@@ -696,9 +696,13 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
 
     function renderHarnessBadge(harnessId: string, model: string | undefined) {
         const name = getHarnessName(harnessId);
+        const harness = controller.harnesses.find(item => item.id === harnessId);
+        const icon = harnessIcons?.[harnessId]
+            ?? (harness?.icon ? <HarnessIcon harness={harness} /> : name.slice(0, 2).toUpperCase());
         return (
-            <span className="arc-thread-harness" title={model ? `${name} · ${model}` : name}>
-                {harnessIcons?.[harnessId] ?? name.slice(0, 2).toUpperCase()}
+            <span className={cx('arc-thread-harness', typeof icon !== 'string' && 'arc-thread-harness-icon')}
+                title={model ? `${name} · ${model}` : name}>
+                {icon}
             </span>
         );
     }
