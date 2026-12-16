@@ -73,13 +73,13 @@ interface TipState {
 /** Sidebar listing threads with full-conversation search, inline rename, a right-click context
  *  menu (Mark as unread, plugins' items, Rename, Delete) and a Back button. Threads go in the
  *  main section or the sections of `plugins` (under headers that show their thread counts and
- *  collapse them when clicked), each a `TreeList` that groups them under working
- *  folders if `controller.groupByFolder`, and which share one selection: the active thread (none
- *  if it is unlisted). Each thread row shows its working folder (unless grouped), status, title,
- *  preview and harness (just the title and status in a compact section, e.g. Settled), and is
- *  tinted if it has an unsent draft. While the pointer is on a thread, a plugin's button (e.g.
- *  Settle) replaces its status, and a tooltip beside it shows its folder, branch, model and
- *  subagents. Clicking the selected thread shows or hides its
+ *  collapse them when clicked), each a `TreeList` that groups them under working folders (each
+ *  with a button for a new chat in it) if `controller.groupByFolder`, and which share one
+ *  selection: the active thread (none if it is unlisted). Each thread row shows its working folder
+ *  (unless grouped), status, title, preview and harness (just the title and status in a compact
+ *  section, e.g. Settled), and is tinted if it has an unsent draft. While the pointer is on a
+ *  thread, a plugin's button (e.g. Settle) replaces its status, and a tooltip beside it shows its
+ *  folder, branch, model and subagents. Clicking the selected thread shows or hides its
  *  subagents' conversations under it. Holding Ctrl numbers the first threads of the main
  *  section, which Ctrl+1, Ctrl+2... open. */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
@@ -420,14 +420,27 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         }
         if (node.kind === 'folder') {
             const isExpanded = expandedKeys.has(getNodeKey(node));
+            const name = getBaseName(node.path) || t('No folder');
+            const newChatLabel = t('New chat in {folder}', { folder: name });
             return (
-                <button type="button" className="arc-thread-folder" title={node.path || undefined}
-                    aria-expanded={isExpanded}>
-                    <span className="arc-thread-folder-arrow">{isExpanded ? '▾' : '▸'}</span>
-                    {node.path && <FolderIcon path={node.path} url={controller.getFolderIconUrl(node.path)} />}
-                    <span className="arc-thread-title">{getBaseName(node.path) || t('No folder')}</span>
-                    <span className="arc-thread-meta">{node.threads.length}</span>
-                </button>
+                <div className="arc-thread-folder-row">
+                    <button type="button" className="arc-thread-folder" title={node.path || undefined}
+                        aria-expanded={isExpanded}>
+                        <span className="arc-thread-folder-arrow">{isExpanded ? '▾' : '▸'}</span>
+                        {node.path && <FolderIcon path={node.path} url={controller.getFolderIconUrl(node.path)} />}
+                        <span className="arc-thread-title">{name}</span>
+                        <span className="arc-thread-meta">{node.threads.length}</span>
+                    </button>
+                    <button type="button" className="arc-icon-btn arc-thread-folder-new"
+                        title={newChatLabel} aria-label={newChatLabel}
+                        onClick={e => {
+                            e.stopPropagation();
+                            controller.startNewConversation();
+                            controller.setWorkingFolder(node.path || undefined);
+                        }}>
+                        {icons.newChat}
+                    </button>
+                </div>
             );
         }
         return (

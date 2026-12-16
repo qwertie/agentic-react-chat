@@ -629,6 +629,37 @@
     align-items: center;
     justify-content: center;
     background: hsl(var(--arc-folder-hue)
+/* A folder row: its expander, and a New chat button that replaces its count on hover or focus */
+.arc-thread-folder-row {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+}
+
+.arc-thread-folder-new {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    display: none;
+    width: 22px;
+    height: 22px;
+    transform: translateY(-50%);
+}
+
+.arc-thread-folder-new svg {
+    width: 14px;
+    height: 14px;
+}
+
+.arc-thread-folder-row:is(:hover, :focus-within) > .arc-thread-folder-new {
+    display: inline-flex;
+}
+
+.arc-thread-folder-row:is(:hover, :focus-within) > .arc-thread-folder > .arc-thread-meta {
+    visibility: hidden;
+}
+
         var(--arc-folder-icon-saturation, 45%) var(--arc-folder-icon-lightness, 40%));
     color: #fff;
     font-size: 8px;

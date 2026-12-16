@@ -582,7 +582,7 @@ describe('AgentChat end-to-end UI', () => {
         await waitFor(() => expect(alphaRow()).toHaveClass('arc-active'));
         expect(container.querySelectorAll('.arc-active')).toHaveLength(1);
 
-        const alphaFolder = screen.getByRole('button', { name: /alpha/ });
+        const alphaFolder = screen.getByRole('button', { name: /▾.*alpha/ });
         fireEvent.click(alphaFolder);
         expect(alphaFolder).toHaveAttribute('aria-expanded', 'false');
         expect(container.querySelector(`[data-thread-id="${alphaId}"]`)).toBeNull();
@@ -823,6 +823,21 @@ describe('ThreadList rows', () => {
 
         fireEvent.error(container.querySelector('img.arc-folder-icon')!);
         expect(getIcons()).toEqual(['AC', 'S', 'MP', 'D']);
+    });
+
+    it('starts a new chat in a folder from its + button', async () => {
+        const controller = await makeControllerWithThreads([
+            { title: 'a', workingFolder: '/w/alpha' },
+            { title: 'b', workingFolder: '/w/beta' },
+        ]);
+        await controller.selectThread('t1');
+        controller.setGroupByFolder(true);
+        render(<ThreadList controller={controller} />);
+        fireEvent.click(screen.getByRole('button', { name: 'New chat in alpha' }));
+        expect(controller.activeThreadId).toBeUndefined();
+        expect(controller.workingFolder).toBe('/w/alpha');
+        expect(controller.threads.find(thread => thread.id === 't1')?.workingFolder).toBe('/w/beta');
+        expect(screen.getByRole('button', { name: /▾.*alpha/ })).toHaveAttribute('aria-expanded', 'true');
     });
 
     it('Regression_2026_12_folder_initials: preserves letters outside the BMP', async () => {
