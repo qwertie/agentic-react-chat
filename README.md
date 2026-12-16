@@ -175,3 +175,8 @@ The homepage and live demo live in `site/` (Vite; deployed to GitHub Pages by
 ```bash
 npm install && cd site && npm install && npm run dev
 ```
+
+For trying the library with Claude Code, Codex or your own model on your computer, run the demo
+app with `demo/Run-demo.cmd` (Windows) or `demo/Run-demo.sh`: a small Node server that hosts the
+agents and keeps conversations in files, and a page that live-reloads as you change `src/`. See
+[demo/README.md](demo/README.md).

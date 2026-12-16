@@ -14,6 +14,8 @@ export function SettingToggle(p: { label: ReactNode; checked: boolean; onChange(
 export interface SettingTextFieldProps {
     label: ReactNode;
     value: string;
+    /** The input's `type` (default: `text`); `password` hides what is typed, e.g. an API key. */
+    type?: 'text' | 'password' | 'url';
     /** Shown under the field, e.g. to point out a mistake. */
     hint?: ReactNode;
     /** Called with the text when the field loses focus or the user presses Enter. */
@@ -28,7 +30,7 @@ export function SettingTextField(p: SettingTextFieldProps) {
         <label className="arc-setting arc-setting-text">
             <span>{p.label}</span>
             <input
-                type="text"
+                type={p.type ?? 'text'}
                 className="arc-setting-input"
                 value={draft}
                 onChange={e => setDraft(e.target.value)}

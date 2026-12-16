@@ -39,7 +39,7 @@ Code is split into four levels, from general to specific. Lower levels never imp
 3. **Modules**: special-purpose but designed to be combined freely: `core/`, `plugins/`,
    `output/`, `harness-node/`, and the components except those below.
 4. **Assembled UI**: `AgentChat` and the screens only it shows (e.g. `SettingsView`), plus the
-   demo in `site/`. Modularity is optional here.
+   homepage in `site/` and the demo app in `demo/`. Modularity is optional here.
 
 Design new code for the lowest level it can reasonably go in, and consider splitting a feature
 across levels: e.g. `ChatController` (3) supports conversation types, while the Settings
@@ -57,6 +57,25 @@ agent reviews the code; `SKILL.second-pass.md` tells it how) and commit messages
 (`SKILL.commit-messages.md`). By default, commit after completing a feature or bug fix, and offer
 to push it. If your tool does not list the skill, find it with a Grep for `^description:` in
 `.agents/skills`.
+
+## The demo app: backend and frontend
+
+`demo/` is an app for showcasing, testing and debugging the library (level 4), started with
+`demo/Run-demo.cmd` or `demo/Run-demo.sh`. It has two sides that meet only over HTTP and
+WebSocket:
+
+- **`demo/server/`** (Node; `tsx` runs it from source): a small backend that hosts Claude Code and
+  Codex (`makeHarnessHost`), keeps conversations and settings in `demo/data/`, serves a working
+  folder through the remote workspace routes (`/api/agent/*`, the same paths and bodies as
+  Strataq's server), and serves the page with Vite's dev middleware.
+- **`demo/web/`** (browser): the page, an `AgentChat` using `makeRemoteHarnesses`,
+  `makeRemoteStore` and `makeRemoteWorkspacePlugin`.
+
+Neither side imports the other: shared message shapes come from the library (e.g.
+`harnesses/remote-protocol.ts`) or from `demo/shared/`, which holds only types and constants.
+Keep backend modules free of demo-specific state (take options instead) so that other servers,
+such as Strataq's, can reuse them. Put anything that any app could use in the library instead,
+at the lowest level that fits.
 
 ## Directives
 
