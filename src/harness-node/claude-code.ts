@@ -145,7 +145,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             context = request.context;
             const cwd = request.context.workingFolder ?? options.cwd ?? process.cwd();
             // A new Claude Code process has seen nothing
-            const input = planHarnessInput(live?.cwd === cwd ? seen : [], request.history);
+            const input = planHarnessInput(live ? seen : [], request.history);
             seen = [...request.history.map(turn => turn.id), request.context.turnId];
             try {
                 const current = await prepareQuery(input.fresh, cwd, request);
@@ -176,6 +176,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
                 if (effort !== live.effort) {
                     await live.query.applyFlagSettings({ effortLevel: effort ?? null });
                 }
+                await addFolderIfNew(live, cwd);
             }
             return Object.assign(live, { model, effort });
         }
@@ -226,7 +227,22 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
                     throw error;
                 }
             }
-            return { query, input, pump, cwd, model, effort };
+            return { query, input, pump, cwd, addedFolders: [], model, effort };
+        }
+
+        /** Lets a running process work in `folder` too, since it can't change its own folder. The
+         *  chat tells the agent about the change in the user's message. */
+        async function addFolderIfNew(current: LiveQuery, folder: string): Promise<void> {
+            if (folder === current.cwd || current.addedFolders.includes(folder)) {
+                return;
+            }
+            const addedFolders = [...current.addedFolders, folder];
+            // This replaces the flag settings' `permissions`, so it keeps the ones the harness
+            // started with (a settings file named by `sdkOptions.settings` keeps its own).
+            const started = typeof sdkOptions.settings === 'object' ? sdkOptions.settings.permissions : undefined;
+            const additionalDirectories = [...started?.additionalDirectories ?? [], ...addedFolders];
+            await current.query.applyFlagSettings({ permissions: { ...started, additionalDirectories } });
+            current.addedFolders = addedFolders;
         }
 
         function getContext(): ToolExecutionContext {
@@ -281,7 +297,10 @@ interface LiveQuery {
     query: ClaudeQuery;
     input: AsyncQueue<SDKUserMessage>;
     pump: MessagePump;
+    /** The folder the process started in. */
     cwd: string;
+    /** Folders the process was allowed to work in after it started. */
+    addedFolders: string[];
     model: string | undefined;
     effort: ClaudeEffort | undefined;
 }

@@ -415,12 +415,35 @@ describe('makeClaudeCodeHarness', () => {
         await ctrl.send('one');
         expect(ctrl.turns[1].error).toBe('Claude Code crashed');
         await ctrl.send('two');
-        expect(fake.options).toHaveLength(2);
-        ctrl.setWorkingFolder('/b');
-        await ctrl.send('three');
-        expect(fake.options.map(options => options.cwd)).toEqual(['/a', '/a', '/b']);
+        expect(fake.options.map(options => options.cwd)).toEqual(['/a', '/a']);
         const text = (fake.received.at(-1)!.message.content as { text: string }[])[0].text;
-        expect(text).toMatch(/User: one\n\nAssistant: \n\nUser: two\n\nAssistant: [\s\S]*new message:\n\nthree$/);
+        expect(text).toMatch(/User: one\n\nAssistant: [\s\S]*new message:\n\ntwo$/);
+    });
+
+    it('keeps its session when the folder changes, letting it work there and telling the agent', async () => {
+        const fake = makeFakeClaude(async function* () {
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+        });
+        const ctrl = new ChatController({
+            harnesses: [makeClaudeCodeHarness({
+                query: fake.query, cwd: '/a',
+                sdkOptions: { settings: { permissions: { allow: ['Read'], additionalDirectories: ['/x'] } } },
+            })],
+            store: makeMemoryStore(), autoTitle: false,
+        });
+        await ctrl.send('one');
+        ctrl.setWorkingFolder('/b');
+        await ctrl.send('two');
+        await ctrl.send('three');
+        expect(fake.options).toHaveLength(1);
+        expect(fake.applyFlagSettings.mock.calls).toEqual([
+            [{ permissions: { allow: ['Read'], additionalDirectories: ['/x', '/b'] } }],
+        ]);
+        expect(fake.received.map(message => message.message.content)).toEqual([
+            [{ type: 'text', text: 'one' }],
+            [{ type: 'text', text: 'Please start working in this folder instead: /b\n\ntwo' }],
+            [{ type: 'text', text: 'three' }],
+        ]);
     });
 
     it('keeps its session for the next message and changes model in place', async () => {
@@ -718,6 +741,27 @@ describe('makeCodexHarness', () => {
             metrics: { promptTokens: 20, outputTokens: 7 },
         });
     });
+
+    it('keeps its thread when the folder changes, and moves the next turn there', async () => {
+        const codex = makeFakeCodex();
+        codex.onTurn = async () => {
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        const ctrl = new ChatController({
+            harnesses: [makeCodexHarness({ connect: () => codex.transport, cwd: '/repo' })],
+            store: makeMemoryStore(), autoTitle: false,
+        });
+        await ctrl.send('one');
+        ctrl.setWorkingFolder('/other');
+        await ctrl.send('two');
+
+        expect(codex.requests.filter(request => request.method === 'thread/start')).toHaveLength(1);
+        expect(codex.requests.filter(request => request.method === 'turn/start').map(request => request.params))
+            .toMatchObject([
+                { cwd: '/repo', input: [{ text: 'one' }] },
+                { cwd: '/other', input: [{ text: 'Please start working in this folder instead: /other\n\ntwo' }] },
+            ]);
+    });
 });
 
 describe('Codex billing', () => {
@@ -783,8 +827,8 @@ describe('Codex subagents', () => {
             codex.onTurn = async () => {
                 codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
             };
-            const request = makeRunRequest();
-            await drain(session.run({ ...request, context: { ...request.context, workingFolder: '/other' } }));
+            // Its history doesn't continue the thread's
+            await drain(session.run(makeRunRequest()));
         }
 
         expect(codex.requests.find(request => request.method === 'turn/interrupt')).toMatchObject({
@@ -1008,11 +1052,13 @@ function makeFakeClaude(
     const options: Options[] = [];
     const received: SDKUserMessage[] = [];
     const setModel = vi.fn(async () => {});
+    const applyFlagSettings = vi.fn(async (_settings: object) => {});
     const stopTask = vi.fn(async () => {});
     return {
         options,
         received,
         setModel,
+        applyFlagSettings,
         stopTask,
         query(params: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }): ClaudeQuery {
             options.push(params.options ?? {});
@@ -1025,7 +1071,7 @@ function makeFakeClaude(
                 },
                 interrupt: async () => undefined,
                 setModel,
-                applyFlagSettings: async () => {},
+                applyFlagSettings,
                 initializationResult: async () => {
                     if (!account) {
                         throw new Error('not used');

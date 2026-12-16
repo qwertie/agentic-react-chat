@@ -188,7 +188,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
     }
 
     function makeCodexSession(session: AgentSessionOptions): AgentSession {
-        let thread: { id: string; client: CodexClient; cwd: string } | undefined;
+        let thread: { id: string; client: CodexClient } | undefined;
         let seen: string[] = [];
         /** The context of the latest run, which also answers subagents' requests between runs. */
         let context: ToolExecutionContext | undefined;
@@ -210,7 +210,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
             }
             const cwd = context.workingFolder ?? options.cwd ?? process.cwd();
             // A new Codex thread has seen nothing
-            const input = planHarnessInput(thread?.client === codex && thread.cwd === cwd ? seen : [], request.history);
+            const input = planHarnessInput(thread?.client === codex ? seen : [], request.history);
             if (input.fresh || !thread) {
                 const started = await codex.request<{ thread: { id: string } }>('thread/start', {
                     cwd,
@@ -223,7 +223,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
                     })),
                 });
                 forgetSubagents();
-                thread = { id: started.thread.id, client: codex, cwd };
+                thread = { id: started.thread.id, client: codex };
             }
             seen = [...request.history.map(turn => turn.id), context.turnId];
 
@@ -258,6 +258,8 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
                         { type: 'text', text: input.text },
                         ...input.pictures.map(picture => ({ type: 'image', url: picture.url })),
                     ],
+                    // A thread can change folders between turns
+                    cwd,
                     model: request.model,
                     effort: request.effort,
                     summary: 'auto',

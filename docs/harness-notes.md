@@ -97,8 +97,8 @@ entries last within each step.
   connection, so a reloaded page continues them (in-memory only: a host restart starts over).
 - **Catching up (`planHarnessInput`).** Each session remembers the turn ids it has seen. If they
   are a prefix of the history, it sends only the new user messages, preceded by a plain-text
-  transcript of any turns another harness did in between. Otherwise (first run, rewind, retry,
-  changed working folder) it starts a new session and sends the whole transcript. No resume
+  transcript of any turns another harness did in between. Otherwise (first run, rewind, retry)
+  it starts a new session and sends the whole transcript. No resume
   state is persisted (e.g. Claude session ids), since the history can always reseed a session.
 - **Permission prompts** use `askUser` with `source: 'harness'` and `detail` (the command);
   `QuestionCard` draws them with a dashed warning border and a "Permission" badge. Options:
@@ -149,7 +149,7 @@ entries last within each step.
   carried the run, so an old "Allow" can't answer a newer permission request after a
   reconnect; a run whose signal is already aborted doesn't start.
 - Claude Code and Codex replan from the whole history whenever they start a new process or
-  thread (the working folder changed, or Codex restarted), and a Claude Code query that failed
+  thread (e.g. Codex restarted), and a Claude Code query that failed
   is closed and replaced. A missing `codex` executable is reported ("Codex failed to start")
   instead of crashing the process.
 - `send` with only a `harness` override uses that harness's default model (not the chosen
@@ -247,3 +247,29 @@ entries last within each step.
   to start a session unless the account is a subscription. The check is needed because a key can
   come from places other than the environment. T3 has no such option: a desktop app's user owns
   its environment, and T3 only strips keys for the Codex runtime it manages itself.
+
+## Changing the working folder mid-conversation
+
+Changing folders used to start a new Claude Code process or Codex thread, which lost the prompt
+cache, the reasoning and full tool output, and killed running subagents. Now both keep their
+sessions:
+
+- **Codex** passes `cwd` on every `turn/start`, which moves the thread for that turn and later
+  ones.
+- **Claude Code** can't move a running process, so `applyFlagSettings` adds the folder to
+  `permissions.additionalDirectories` (keeping the permissions from `sdkOptions.settings`, since
+  the call replaces the whole `permissions` value). Relative paths still resolve against the
+  starting folder, and the new folder's `CLAUDE.md` and skills aren't loaded
+  (`register_repo_root` takes only subfolders of folders the session already has).
+- **`ChatController`** tells the agent, visibly: the first user message after a change starts
+  with "Please start working in this folder instead: <folder>". This also tells API harnesses,
+  whose model otherwise never learns of the change.
+
+Not built, for when a harness must restart to change folders: harnesses would declare that as a
+static fact in browser-safe shared code (not a server query), and sending a message in a new
+folder would ask first, e.g. in a `QuestionCard`: "Claude Code does not support changing folders
+mid-conversation, so changing it will restart it and rebuild the conversation, which stops 2
+running sub-agents. [Switch and send] [Soft folder change and send] [Cancel]". Checking at send
+time, not when the folder is picked, avoids a race with subagents the agent starts in between.
+The composer's folder, context and attachment widgets would also take per-harness facts (e.g.
+attachment limits) from that shared code, with one shared component drawing them.

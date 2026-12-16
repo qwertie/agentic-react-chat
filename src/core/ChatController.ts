@@ -1589,11 +1589,12 @@ export class ChatController extends WatchableBase {
     ): Promise<ChatTurn[]> {
         const existingTurns = await this.store.loadAllTurns(threadId);
         const isFirstUserPrompt = !existingTurns.some(turn => turn.role === 'user');
-        const userTurns = inputs.map((input): ChatTurn => ({
+        const folderNote = inputs[0].sender ? undefined : makeFolderNote(existingTurns, captured.workingFolder);
+        const userTurns = inputs.map((input, index): ChatTurn => ({
             id: makeId('turn'),
             role: 'user',
             sender: input.sender,
-            content: input.text,
+            content: index === 0 && folderNote ? `${folderNote}\n\n${input.text}` : input.text,
             pictures: input.pictures,
             harness: captured.harness,
             model: captured.model,
@@ -2298,6 +2299,17 @@ function finishRunningTools(turn: ChatTurn): void {
     turn.toolCalls = turn.toolCalls?.map(call => (call.running
         ? { ...call, running: false, result: call.result ?? { ok: false, text: t('Ended without a result.') } }
         : call));
+}
+
+/** Tells the agent that the user's message is for another folder than the user's previous one,
+ *  since harnesses keep their sessions when the folder changes. Clearing the folder sends no note,
+ *  though the harness then uses its own default folder, because the chat doesn't know which one
+ *  that is. */
+function makeFolderNote(turns: readonly ChatTurn[], folder: string | undefined): string | undefined {
+    const previous = turns.findLast(turn => turn.role === 'user' && !turn.sender);
+    return previous && folder && previous.workingFolder !== folder
+        ? `Please start working in this folder instead: ${folder}`
+        : undefined;
 }
 
 /** The user turn that says what woke the agent for `wake`, if anything. */
