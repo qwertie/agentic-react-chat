@@ -637,6 +637,152 @@ describe('makeCodexHarness', () => {
     });
 });
 
+describe('Codex subagents', () => {
+    it.each(['close', 'replace'] as const)('Bug_2026_12_codexSubagentClose cleans up on %s', async action => {
+        const codex = makeFakeCodex();
+        const onEvent = vi.fn();
+        const session = makeCodexHarness({ connect: () => codex.transport, cwd: '/repo' }).openSession({
+            threadId: 't', systemPrompt: '', tools: [], onEvent,
+        });
+        codex.onTurn = async () => {
+            codex.notify('item/started', { item: spawnItem('started', 'call1') });
+            codex.notify('item/completed', { item: spawnItem('started', 'call1') });
+            codex.notify('turn/started', { threadId: 'child1', turn: { id: 'ct1', status: 'inProgress' } });
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        await drain(session.run(makeRunRequest()));
+        if (action === 'close') {
+            await session.close?.();
+        } else {
+            codex.onTurn = async () => {
+                codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+            };
+            const request = makeRunRequest();
+            await drain(session.run({ ...request, context: { ...request.context, workingFolder: '/other' } }));
+        }
+
+        expect(codex.requests.find(request => request.method === 'turn/interrupt')).toMatchObject({
+            method: 'turn/interrupt', params: { threadId: 'child1', turnId: 'ct1' } });
+        expect(onEvent).toHaveBeenCalledWith({ kind: 'agent_end', agentId: 'child1', status: 'stopped' });
+        onEvent.mockClear();
+        codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: 'PONG' });
+        codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct1', status: 'completed' } });
+        await Promise.resolve();
+        expect(onEvent).not.toHaveBeenCalled();
+    });
+
+    it('Bug_2026_12_codexSubagentCompletion keeps child events ordered when the parent ends', async () => {
+        const codex = makeFakeCodex();
+        const ctrl = makeCodexController(codex);
+        codex.onTurn = async () => {
+            codex.notify('item/started', { item: spawnItem('started', 'call1') });
+            codex.notify('item/completed', { item: spawnItem('started', 'call1') });
+            codex.notify('turn/started', { threadId: 'child1', turn: { id: 'ct1', status: 'inProgress' } });
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+            codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: 'PONG' });
+            codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct1', status: 'completed' } });
+        };
+        await ctrl.send('Start it');
+
+        const agent = ctrl.turns[1].toolCalls![0].agent!;
+        expect(agent.status).toBe('done');
+        await ctrl.loadSubagentTurns(agent.threadId);
+        expect(summarizeTurns(ctrl.getSubagentTurns(agent.threadId)!)).toEqual(['A:PONG']);
+    });
+
+    it('puts a spawned subagent\'s thread in its own conversation and asks its approvals in the chat', async () => {
+        const codex = makeFakeCodex();
+        const ctrl = makeCodexController(codex);
+        codex.onTurn = async () => {
+            codex.notify('item/started', { item: spawnItem('started', 'call1') });
+            codex.notify('item/completed', { item: spawnItem('started', 'call1') });
+            codex.notify('turn/started', { threadId: 'child1', turn: { id: 'ct1', status: 'inProgress' } });
+            codex.notify('item/started', { item: { type: 'collabAgentToolCall', id: 'w1', tool: 'wait',
+                status: 'inProgress', receiverThreadIds: [], agentsStates: {} } });
+            codex.notify('item/started', { threadId: 'child1', item: {
+                type: 'commandExecution', id: 'c1', command: 'ls', cwd: '/repo' } });
+            const approval = await codex.ask('item/commandExecution/requestApproval', {
+                threadId: 'child1', itemId: 'c1', command: 'ls' });
+            codex.notify('item/completed', { threadId: 'child1', item: {
+                type: 'commandExecution', id: 'c1', status: 'completed', aggregatedOutput: 'a.ts', exitCode: 0 } });
+            codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: JSON.stringify(approval) });
+            codex.notify('thread/tokenUsage/updated', { threadId: 'child1',
+                tokenUsage: { last: { inputTokens: 5, outputTokens: 1 } } });
+            codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct1', status: 'completed' } });
+            codex.notify('item/completed', { item: { type: 'collabAgentToolCall', id: 'w1', tool: 'wait',
+                status: 'completed', receiverThreadIds: ['child1'],
+                agentsStates: { child1: { status: 'completed', message: 'PONG' } } } });
+            codex.notify('item/agentMessage/delta', { delta: 'It said PONG.' });
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        const run = ctrl.send('Spawn');
+        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.questions).toHaveLength(1));
+        await ctrl.answerQuestion(ctrl.turns.at(-1)!.questions![0].id, '', ['Allow']);
+        await run;
+
+        expect(ctrl.turns[1]).toMatchObject({
+            content: 'It said PONG.',
+            toolCalls: [
+                { id: 'call1', name: 'spawn_agent', arguments: { agent: '/root/pong', model: 'gpt-luna' },
+                    result: { ok: true }, agent: { id: 'child1', name: 'pong', status: 'done', background: true } },
+                { id: 'w1', name: 'wait', result: { ok: true, text: 'child1: completed: PONG' } },
+            ],
+        });
+        const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
+        await ctrl.loadSubagentTurns(threadId);
+        expect(ctrl.getSubagentTurns(threadId)).toMatchObject([{ role: 'assistant', content: '{"decision":"accept"}',
+            toolCalls: [{ id: 'c1', name: 'shell', result: { text: 'a.ts\n(exit code 0)' } }] }]);
+    });
+
+    it('records a subagent that works between runs, adds follow-ups to it and stops it', async () => {
+        const codex = makeFakeCodex();
+        const ctrl = makeCodexController(codex);
+        codex.onTurn = async () => {
+            codex.notify('item/started', { item: spawnItem('started', 'call1') });
+            codex.notify('item/completed', { item: spawnItem('started', 'call1') });
+            codex.notify('turn/started', { threadId: 'child1', turn: { id: 'ct1', status: 'inProgress' } });
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        await ctrl.send('Start it');
+        await vi.waitFor(() => expect(ctrl.busy).toBe(false));
+        codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: 'PONG' });
+        codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct1', status: 'completed' } });
+        const agent = () => ctrl.turns[1].toolCalls![0].agent!;
+        await vi.waitFor(() => expect(agent().status).toBe('done'));
+
+        codex.onTurn = async () => {
+            codex.notify('item/started', { item: spawnItem('interacted', 'call2') });
+            codex.notify('item/completed', { item: spawnItem('interacted', 'call2') });
+            codex.notify('turn/started', { threadId: 'child1', turn: { id: 'ct2', status: 'inProgress' } });
+            codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: 'PING' });
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        await ctrl.send('Again');
+        const resumed = ctrl.turns[3].toolCalls![0];
+        expect(resumed).toMatchObject({ id: 'call2', name: 'send_input',
+            agent: { id: 'child1', threadId: agent().threadId, status: 'running' } });
+        ctrl.stopAgent('child1');
+        expect(codex.requests.at(-1)).toMatchObject({
+            method: 'turn/interrupt', params: { threadId: 'child1', turnId: 'ct2' } });
+        codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct2', status: 'interrupted' } });
+        await vi.waitFor(() => expect(ctrl.turns[3].toolCalls![0].agent!.status).toBe('stopped'));
+        await ctrl.loadSubagentTurns(agent().threadId);
+        expect(summarizeTurns(ctrl.getSubagentTurns(agent().threadId)!)).toEqual(['A:PONG', 'A:PING']);
+    });
+
+    function makeCodexController(codex: ReturnType<typeof makeFakeCodex>): ChatController {
+        return new ChatController({
+            harnesses: [makeCodexHarness({ connect: () => codex.transport, cwd: '/repo' })],
+            store: makeMemoryStore(), autoTitle: false,
+        });
+    }
+
+    function spawnItem(kind: 'started' | 'interacted', id: string) {
+        return { type: 'subAgentActivity', id, kind, agentThreadId: 'child1', agentPath: '/root/pong',
+            model: kind === 'started' ? 'gpt-luna' : null };
+    }
+});
+
 function makeRunRequest(): AgentRunRequest {
     const context: ToolExecutionContext = {
         threadId: 't', turnId: 'a1', signal: new AbortController().signal,

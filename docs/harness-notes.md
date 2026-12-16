@@ -137,8 +137,7 @@ entries last within each step.
   text. `stopAgent` calls `Query.stopTask`. Claude Code's interrupt stops subagents too, so there
   Interrupt can't spare them. Subagents of subagents aren't shown (their parent call isn't in
   the main turn).
-- **Codex:** not done. Its subagents are separate Codex threads (`collabAgentToolCall`,
-  `subAgentActivity`) whose notifications would need routing to the parent turn.
+- **Codex:** done later (see "Codex subagents" below).
 
 ## Fixes from the second review (Codex GPT-6.1 Sol, high)
 
@@ -211,3 +210,24 @@ entries last within each step.
   delivered that way is shown after that run's turn, though Claude Code did it earlier.
 - Smoke test (2026-12-15, real CLI, Haiku): a background subagent's reply, the self-started turn
   and a SendMessage resume all landed in the right places.
+
+## Codex subagents
+
+- **What Codex sends** (probed 2026-12-15, Codex 0.177.3, `multi_agent` and `multi_agent_v2`
+  alike): a spawn is a `subAgentActivity` item (`kind: started`, id = the spawn call,
+  `agentThreadId`, `agentPath` like `/root/pong`, `model`) on the parent thread. The subagent is a
+  Codex thread of its own, whose `turn/started`, items, `turn/completed` and requests (approvals,
+  dynamic tool calls) carry its `threadId`. Input sent to it later is `kind: interacted`, followed
+  by a new turn of its thread; `wait` and the other collab tools are `collabAgentToolCall` items.
+  Subagents always run asynchronously, and when one finishes after the parent's turn, Codex
+  doesn't start a parent turn on its own (so there is no wake), it only adds a `subAgentActivity`
+  `kind: completed` item to the parent.
+- **Mapping.** Spawn and input calls become `spawn_agent` / `send_input` tool cards, and each turn
+  of the subagent's thread is a run (`agent_start` with `background: true`, `agent_end` from the
+  turn's status) started by the latest such call, so follow-ups add to the same conversation.
+  Subagents' events go into the run while one is going and to `onEvent` between runs. Their
+  approvals and chat-tool calls use the latest run's context (as with Claude Code). `stopAgent`
+  interrupts the subagent's turn.
+- **Limitations.** The prompt a subagent got isn't available (not in notifications,
+  `thread/read` or `thread/turns/list`), so its conversation starts with its reply. Subagents of
+  subagents get no handler: their requests are refused.
