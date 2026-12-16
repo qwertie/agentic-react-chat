@@ -35,6 +35,9 @@ export interface ChatColors {
     draftThreadBg?: string;
     /** Border color for the unsent "new conversation" draft item in `ThreadList`. */
     draftThreadBorder?: string;
+    /** Translucent tint for threads in `ThreadList` whose composer holds an unsent prompt; it is
+     *  layered over the item's background, so the selection color shows through. */
+    draftPromptBg?: string;
     /** Shadow used when one pane overhangs the other in `OverhangSplitPane`. */
     overhangShadow?: string;
 }
@@ -86,6 +89,7 @@ export const lightColors: ChatColors = {
     repeatBg: 'rgba(245, 158, 11, 0.08)',
     draftThreadBg: '#fef9c3',
     draftThreadBorder: '#eab308',
+    draftPromptBg: 'rgba(250, 204, 21, 0.12)',
     overhangShadow: '-6px 0 24px rgba(15, 23, 42, 0.14)',
 };
 
@@ -117,6 +121,7 @@ export const darkColors: ChatColors = {
     repeatBg: 'rgba(251, 191, 36, 0.07)',
     draftThreadBg: 'rgba(234, 179, 8, 0.18)',
     draftThreadBorder: 'rgba(234, 179, 8, 0.45)',
+    draftPromptBg: 'rgba(234, 179, 8, 0.07)',
     overhangShadow: '-8px 0 28px rgba(0, 0, 0, 0.45)',
 };
 
@@ -171,6 +176,7 @@ const COLOR_VAR_MAP: Record<Exclude<keyof ChatColors, 'colorScheme'>, string> = 
     repeatBg: '--arc-repeat-bg',
     draftThreadBg: '--arc-draft-bg',
     draftThreadBorder: '--arc-draft-border',
+    draftPromptBg: '--arc-draft-prompt-bg',
     overhangShadow: '--arc-overhang-shadow',
 };
 

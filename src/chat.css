@@ -28,6 +28,7 @@
     --arc-repeat-bg: rgba(245, 158, 11, 0.08);
     --arc-draft-bg: #fef9c3;
     --arc-draft-border: #eab308;
+    --arc-draft-prompt-bg: rgba(250, 204, 21, 0.12);
     --arc-overhang-shadow: -6px 0 24px rgba(15, 23, 42, 0.14);
     --arc-font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     --arc-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
@@ -319,24 +320,27 @@
     font-weight: 400;
 }
 
-/* The unsent new conversation, and threads whose composer holds an unsent draft */
-.arc-thread-item.arc-thread-draft,
-.arc-thread-item.arc-has-draft {
+/* The unsent new conversation */
+.arc-thread-item.arc-thread-draft {
     background: var(--arc-draft-bg);
     border-color: var(--arc-draft-border);
 }
 
-.arc-thread-item.arc-thread-draft:hover,
-.arc-thread-item.arc-has-draft:hover {
+.arc-thread-item.arc-thread-draft:hover {
     background: var(--arc-draft-bg);
     filter: brightness(0.97);
 }
 
-.arc-thread-item.arc-thread-draft.arc-active,
-.arc-thread-item.arc-has-draft.arc-active {
+.arc-thread-item.arc-thread-draft.arc-active {
     background: var(--arc-draft-bg);
     border-color: var(--arc-draft-border);
     box-shadow: inset 3px 0 0 var(--arc-draft-border);
+}
+
+/* Threads whose composer holds an unsent prompt: a translucent tint over the item's own
+   background, so the hover and selection colors show through */
+.arc-thread-item.arc-has-draft {
+    background-image: linear-gradient(var(--arc-draft-prompt-bg) 0 0);
 }
 
 .arc-thread-title {
