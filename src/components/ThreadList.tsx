@@ -82,8 +82,8 @@ interface TipState {
  *  Each thread row shows its working folder
  *  (unless grouped), status, title, preview and harness (just the title and status in a compact
  *  section, e.g. Settled), and is tinted if it has an unsent draft. A search lists matching
- *  threads by relevance, and shows up to three snippets in place of each preview, with the
- *  matches in bold. While the pointer is on a thread, a plugin's button (e.g. Settle) replaces
+ *  threads by relevance, and shows up to three snippets in place of each preview (even in a
+ *  compact section), with the matches in bold. While the pointer is on a thread, a plugin's button (e.g. Settle) replaces
  *  its status, and a tooltip beside it shows its folder, branch, model and subagents.
  *  Clicking the selected thread shows or hides its
  *  subagents' conversations under it. Holding Ctrl numbers the first threads of the main
@@ -531,7 +531,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     function renderThreadRow(thread: ThreadMeta, isActive: boolean) {
         const isRenaming = renamingId === thread.id;
         const section = findSection(thread);
-        const snippets = (!section.isCompact && hasSearch && hitByThreadId.get(thread.id)?.snippets) || [];
+        const snippets = (hasSearch && hitByThreadId.get(thread.id)?.snippets) || [];
         const previewText = section.isCompact || snippets.length > 0 ? undefined : getThreadSubtitle(thread);
         const harness = section.isCompact ? undefined : thread.harness;
         const folder = controller.groupByFolder || section.isCompact ? undefined : thread.workingFolder;

@@ -1032,13 +1032,13 @@ describe('ThreadList rows', () => {
     it('lists search hits by relevance with up to 3 snippets, showing matches in bold', async () => {
         const turn = (role: ChatTurn['role'], content: string): ChatTurn => ({ id: content, role, content, createdAt: 0 });
         const controller = await makeControllerWithThreads([
-            { title: 'agent', turns: [turn('user', 'hi'), turn('assistant', 'Pixels: pix')] },
+            { title: 'agent', settled: true, turns: [turn('user', 'hi'), turn('assistant', 'Pixels: pix')] },
             { title: 'prompt', turns: [turn('user', 'a\n\npix 1'), turn('user', 'pix 2'), turn('user', 'pix 3'),
                 turn('user', 'pix 4')] },
         ]);
         const { container } = render(<ThreadList controller={controller} />);
         await act(() => controller.setSearchQuery('pix'));
-        expect(getSectionsAndTitles(container)).toEqual(['prompt', 'agent']);
+        expect(getSectionsAndTitles(container)).toEqual(['prompt', 'Settled', 'agent']);
         const snippets = [...container.querySelectorAll('.arc-thread-snippet')];
         expect(snippets.map(snippet => snippet.innerHTML)).toEqual([
             '<strong>pix</strong> 1', '<strong>pix</strong> 2', '<strong>pix</strong> 4',
