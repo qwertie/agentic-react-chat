@@ -54,7 +54,7 @@ export interface ChatControllerOptions {
     /** Run the agent turns; the user can switch between their models, even mid-conversation. The
      *  first is the default. Required unless `provider` is given. */
     harnesses?: readonly AgentHarness[];
-    /** Shorthand for `harnesses: [makeApiHarness(provider, { maxToolRounds })]`. */
+    /** Shorthand for `harnesses: [makeApiHarness(provider)]`. */
     provider?: InferenceProvider;
     store?: ThreadStore;
     plugins?: readonly ToolPlugin[];
@@ -65,8 +65,6 @@ export interface ChatControllerOptions {
     /** Initial value of `groupByFolder`. */
     groupByFolder?: boolean;
     windowSize?: number;
-    /** Passed to `makeApiHarness` along with `provider`. */
-    maxToolRounds?: number;
     initialWorkingFolder?: string;
     temperature?: number;
     maxTokens?: number;
@@ -1936,7 +1934,7 @@ function formatAsyncQuestionDelivery(record: QuestionRecord): string {
 
 function resolveHarnesses(options: ChatControllerOptions): readonly AgentHarness[] {
     const harnesses = options.provider
-        ? [makeApiHarness(options.provider, { maxToolRounds: options.maxToolRounds }), ...options.harnesses ?? []]
+        ? [makeApiHarness(options.provider), ...options.harnesses ?? []]
         : options.harnesses ?? [];
     if (harnesses.length === 0) {
         throw new Error('ChatController requires harnesses or a provider.');

@@ -919,7 +919,25 @@ describe('ChatController', () => {
         expect(calls[1].messages).toEqual(calls[0].messages);
     });
 
-    it('Regression_2026_12_14 answers an async question answered during the last tool round', async () => {
+    it('Bug_2026_12_toolRoundCap keeps a turn going for as many tool rounds as the model wants', async () => {
+        const rounds = 30;
+        const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
+            if (call <= rounds) {
+                yield { kind: 'tool_call', id: `c${call}`, name: 'noop', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+                return;
+            }
+            yield* reply('Finished');
+        });
+        const noop = makeToolPlugin('noop', async () => ({ ok: true, text: 'ok' }));
+        const ctrl = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false, plugins: [noop] });
+        await ctrl.send('go');
+        expect(calls).toHaveLength(rounds + 1);
+        expect(ctrl.turns.at(-1)?.content).toBe('Finished');
+        expect(ctrl.turns.some(turn => turn.notice)).toBe(false);
+    });
+
+    it('Regression_2026_12_14 answers an async question answered while its tool runs', async () => {
         const gate = makeGate();
         const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
             if (call === 1) {
@@ -936,7 +954,7 @@ describe('ChatController', () => {
             return { ok: true, text: 'asked' };
         });
         const ctrl = new ChatController({
-            provider, store: makeMemoryStore(), autoTitle: false, maxToolRounds: 1, plugins: [ask],
+            provider, store: makeMemoryStore(), autoTitle: false, plugins: [ask],
         });
         const run = ctrl.send('go');
         await vi.waitFor(() => expect(questionId).not.toBe(''));

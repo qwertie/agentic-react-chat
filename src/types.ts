@@ -145,7 +145,7 @@ export interface ChatTurn {
     completedAt?: number;
     /** Token & speed measurements once complete. */
     metrics?: TurnMetrics;
-    /** Non-fatal server/tool notice (e.g. tool-round limit). */
+    /** Non-fatal server/tool notice. */
     notice?: string;
     /** Error message if generation failed. */
     error?: string;
@@ -378,7 +378,7 @@ type AgentEventBody =
     | { kind: 'metrics'; metrics: TurnMetrics }
     /** Ends a step of the turn (a model call and its tool calls), a safe point to interrupt. */
     | { kind: 'step_end' }
-    /** Non-fatal notice shown on the turn, e.g. the tool-round limit. */
+    /** Non-fatal notice shown on the turn. */
     | { kind: 'notice'; text: string }
     /** Starts the subagent `agentId`, under the tool call that started it. */
     | { kind: 'agent_start'; parentToolCallId: string; name?: string; model?: string }
