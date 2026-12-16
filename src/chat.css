@@ -2031,6 +2031,7 @@
     right: 0;
     z-index: 3;
     display: flex;
+    flex-direction: column;
     max-height: min(50vh, 420px);
     max-width: calc(100vw - 16px);
     border: 1px solid var(--arc-border-strong);
@@ -2038,6 +2039,24 @@
     background: var(--arc-surface-elevated);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
     font-size: 12.5px;
+}
+
+.arc-model-popup-lists {
+    display: flex;
+    min-height: 0;
+}
+
+/* How the chosen harness is billed */
+.arc-model-popup-billing {
+    padding: 4px 8px;
+    border-top: 1px solid var(--arc-border);
+    color: var(--arc-text-muted);
+    font-size: 11.5px;
+}
+
+.arc-model-popup-billing.arc-billing-metered,
+.arc-model-popup-billing.arc-billing-signedOut {
+    color: var(--arc-warning);
 }
 
 /* The lists are bottom-aligned, next to the button, so their options stay put as the other lists'

@@ -231,3 +231,19 @@ entries last within each step.
 - **Limitations.** The prompt a subagent got isn't available (not in notifications,
   `thread/read` or `thread/turns/list`), so its conversation starts with its reply. Subagents of
   subagents get no handler: their requests are refused.
+
+## Billing: subscriptions vs. API keys
+
+- **How the CLIs are billed.** Both harnesses drive the user's own CLI, which uses its own sign-in
+  (Claude Pro/Max, a ChatGPT plan) unless a key overrides it: `ANTHROPIC_API_KEY` or
+  `ANTHROPIC_AUTH_TOKEN` (also from `settings.json`'s `env` or `apiKeyHelper`) for Claude Code,
+  an API-key sign-in for Codex. T3 Code works the same way and, rather than enforcing a mode,
+  shows which one is in use.
+- **`AgentHarness.getBilling`** reports `subscription`, `metered` (API key or cloud), `unmetered`
+  (e.g. local inference, set with `makeApiHarness`'s `billing` option), `signedOut` or `unknown`.
+  Claude Code's comes from the account in its `initialize` reply (shared with `listModels`, one
+  probe); Codex's from `account/read`. The model picker shows it under the lists.
+- **`requireSubscription`** (both CLI harnesses) hides the key variables from the CLI and refuses
+  to start a session unless the account is a subscription. The check is needed because a key can
+  come from places other than the environment. T3 has no such option: a desktop app's user owns
+  its environment, and T3 only strips keys for the Codex runtime it manages itself.

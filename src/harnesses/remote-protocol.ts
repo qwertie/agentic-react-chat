@@ -2,6 +2,7 @@ import type {
     AgentEvent,
     AgentRunRequest,
     ChatTurn,
+    HarnessBilling,
     ModelInfo,
     ProviderToolSpec,
     QuestionRecord,
@@ -31,6 +32,7 @@ export interface RemoteRunRequest extends Pick<AgentRunRequest, 'model' | 'effor
 /** Messages from `makeRemoteHarnesses` to a `HarnessHost`. */
 export type HarnessClientMessage =
     | { type: 'listModels'; requestId: number; harnessId: string }
+    | { type: 'getBilling'; requestId: number; harnessId: string; fresh?: boolean }
     | { type: 'generateText'; requestId: number; harnessId: string; request: Omit<TextRequest, 'signal'> }
     | {
         type: 'run';
@@ -53,6 +55,7 @@ export type HarnessClientMessage =
 /** Messages from a `HarnessHost` to `makeRemoteHarnesses`. */
 export type HarnessServerMessage =
     | { type: 'models'; requestId: number; models: readonly ModelInfo[] }
+    | { type: 'billing'; requestId: number; billing: HarnessBilling }
     | { type: 'text'; requestId: number; text: string }
     | { type: 'failed'; requestId: number; error: string }
     | { type: 'event'; runId: number; event: AgentEvent }

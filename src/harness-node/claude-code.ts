@@ -1,9 +1,11 @@
 import type {
+    AccountInfo,
     CanUseTool,
     EffortLevel as ClaudeEffort,
     Options,
     PermissionMode,
     Query,
+    SDKControlInitializeResponse,
     SDKMessage,
     SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -18,6 +20,7 @@ import type {
     AgentSession,
     AgentSessionOptions,
     EffortLevel,
+    HarnessBilling,
     ImageAttachment,
     ModelInfo,
     SubagentStatus,
@@ -25,13 +28,20 @@ import type {
     ToolExecutionContext,
 } from '../types.js';
 import { planHarnessInput } from './handoff.js';
-import { askPermission, toRecord } from './harness-utils.js';
+import { askPermission, assertSubscription, formatPlanName, getEnvWithout, toRecord } from './harness-utils.js';
 
 const TOOL_SERVER = 'arc';
 const CLAUDE_EFFORTS: readonly ClaudeEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** Claude Code's tools that start or resume subagents (it also reports long-running commands as
  *  tasks). */
 const AGENT_TOOLS = ['Agent', 'Task', 'SendMessage'];
+/** Variables that make Claude Code bill an API key instead of the signed-in subscription. */
+const API_KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+const CLOUD_NAMES: Partial<Record<NonNullable<AccountInfo['apiProvider']>, string>> = {
+    bedrock: 'Amazon Bedrock',
+    vertex: 'Google Vertex AI',
+    foundry: 'Microsoft Foundry',
+};
 
 /** Options for `makeClaudeCodeHarness`. */
 export interface ClaudeCodeHarnessOptions {
@@ -44,6 +54,9 @@ export interface ClaudeCodeHarnessOptions {
     /** Claude Code's permission mode (default `'default'`, which asks the user in a question card
      *  before using tools that need permission). */
     permissionMode?: PermissionMode;
+    /** Refuses to run unless Claude Code uses a subscription (e.g. Claude Max) rather than an API
+     *  key or a cloud; also hides `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from it. */
+    requireSubscription?: boolean;
     /** More Agent SDK options, e.g. `settingSources` or `pathToClaudeCodeExecutable`. */
     sdkOptions?: Partial<Options>;
     /** Replaces the Agent SDK's `query` (for tests). */
@@ -61,33 +74,50 @@ export type ClaudeQuery = AsyncIterable<SDKMessage>
  *  `AgentHarness`. Each conversation keeps a Claude Code process with its own session, which runs
  *  Claude Code's own tools; the chat's tools are offered as the MCP server `arc`. */
 export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): AgentHarness {
-    let models: Promise<ModelInfo[]> | undefined;
+    const name = options.name ?? 'Claude Code';
+    const sdkOptions: Partial<Options> = options.requireSubscription
+        ? { ...options.sdkOptions, env: getEnvWithout(options.sdkOptions?.env ?? process.env, API_KEY_VARIABLES) }
+        : options.sdkOptions ?? {};
+    /** Claude Code's reply to `initialize`, which lists the models and describes the account. */
+    let init: Promise<SDKControlInitializeResponse> | undefined;
     return {
         id: options.id ?? 'claude-code',
-        name: options.name ?? 'Claude Code',
-        listModels() {
-            models ??= listClaudeModels().catch(error => {
-                models = undefined;
-                throw error;
-            });
-            return models;
-        },
-        openSession: session => makeClaudeSession(session),
-    };
-
-    async function listClaudeModels(): Promise<ModelInfo[]> {
-        const probe = (await loadQuery())({ prompt: makeAsyncQueue<SDKUserMessage>(), options: options.sdkOptions });
-        try {
-            const { models: listed } = await probe.initializationResult();
+        name,
+        async listModels(): Promise<ModelInfo[]> {
+            const { models: listed } = await probeClaude();
             return listed.map((model, index) => ({
                 id: model.value,
                 name: model.displayName,
                 isDefault: model.value === 'default' || (index === 0 && !listed.some(m => m.value === 'default')),
                 efforts: model.supportedEffortLevels,
             }));
-        } finally {
-            probe.close();
-        }
+        },
+        async getBilling(fresh) {
+            if (fresh) {
+                init = undefined;
+            }
+            return toClaudeBilling((await probeClaude()).account);
+        },
+        openSession: session => makeClaudeSession(session),
+    };
+
+    /** Starts Claude Code just to read its reply to `initialize` (once, until `getBilling(true)`). */
+    function probeClaude(): Promise<SDKControlInitializeResponse> {
+        init ??= (async () => {
+            const probe = (await loadQuery())({
+                prompt: makeAsyncQueue<SDKUserMessage>(),
+                options: { ...sdkOptions, cwd: options.cwd ?? sdkOptions.cwd },
+            });
+            try {
+                return await probe.initializationResult();
+            } finally {
+                probe.close();
+            }
+        })().catch(error => {
+            init = undefined;
+            throw error;
+        });
+        return init;
     }
 
     async function loadQuery(): Promise<ClaudeQueryFunction> {
@@ -159,7 +189,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             const query = (await loadQuery())({
                 prompt: input,
                 options: {
-                    ...options.sdkOptions,
+                    ...sdkOptions,
                     cwd,
                     model,
                     effort,
@@ -187,6 +217,15 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
                     },
                 }),
             });
+            if (options.requireSubscription) {
+                try {
+                    const { account } = await query.initializationResult();
+                    assertSubscription(toClaudeBilling(account), name, 'claude auth login');
+                } catch (error) {
+                    query.close();
+                    throw error;
+                }
+            }
             return { query, input, pump, cwd, model, effort };
         }
 
@@ -589,4 +628,24 @@ function describeContent(content: unknown): string {
     }
     return content.map(item => (typeof item !== 'object' || !item ? String(item)
         : 'text' in item ? String(item.text) : `[${'type' in item ? String(item.type) : 'content'}]`)).join('\n');
+}
+
+/** Tells how Claude Code is billed from the account it reports. */
+export function toClaudeBilling(account: AccountInfo): HarnessBilling {
+    const { apiProvider, apiKeySource, subscriptionType, email } = account;
+    if (apiProvider === 'gateway') {
+        return { kind: 'unknown', label: 'Enterprise gateway', account: email };
+    } else if (apiProvider && apiProvider !== 'firstParty') {
+        return { kind: 'metered', label: CLOUD_NAMES[apiProvider] ?? apiProvider };
+    } else if (apiKeySource && apiKeySource !== 'none') {
+        return { kind: 'metered', label: `API key (${apiKeySource})`, account: email };
+    } else if (subscriptionType) {
+        return {
+            kind: 'subscription',
+            label: `Claude ${formatPlanName(subscriptionType, ['claude', 'subscription'])}`,
+            account: email,
+        };
+    }
+    // Only tokenSource "none" shows that Claude Code isn't signed in
+    return { kind: account.tokenSource === 'none' ? 'signedOut' : 'unknown', account: email };
 }

@@ -10,15 +10,18 @@ import type {
     AgentSession,
     AgentSessionOptions,
     EffortLevel,
+    HarnessBilling,
     ModelInfo,
     SubagentStatus,
     ToolCallResult,
     ToolExecutionContext,
 } from '../types.js';
 import { planHarnessInput } from './handoff.js';
-import { askPermission, toRecord } from './harness-utils.js';
+import { askPermission, assertSubscription, formatPlanName, getEnvWithout, toRecord } from './harness-utils.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** Variables that can make Codex bill an API key instead of the signed-in ChatGPT plan. */
+const API_KEY_VARIABLES = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
 
 /** Options for `makeCodexHarness`. */
 export interface CodexHarnessOptions {
@@ -35,6 +38,9 @@ export interface CodexHarnessOptions {
     approvalPolicy?: 'untrusted' | 'on-request' | 'never';
     /** What Codex's commands may touch (default `'workspace-write'`). */
     sandbox?: 'read-only' | 'workspace-write' | 'danger-full-access';
+    /** Refuses to run unless Codex is signed in with a ChatGPT plan rather than an API key or a
+     *  cloud; also hides `OPENAI_API_KEY` and `CODEX_API_KEY` from it. */
+    requireSubscription?: boolean;
     /** Opens the connection to `codex app-server` (default: starts `command`); for tests. */
     connect?: () => CodexTransport;
 }
@@ -55,6 +61,13 @@ interface CodexMessage {
     params?: CodexParams;
     result?: unknown;
     error?: { message: string };
+}
+
+/** Codex's reply to `account/read`. */
+interface CodexAccountReply {
+    account?: { type: 'apiKey' | 'amazonBedrock' | 'gcp' } | { type: 'chatgpt'; email: string | null; planType: string }
+        | null;
+    requiresOpenaiAuth: boolean;
 }
 
 interface CodexParams {
@@ -142,10 +155,11 @@ interface CodexSubagent {
  *  own tools; the chat's tools are offered as Codex dynamic tools. Subagents are Codex threads too,
  *  whose turns are reported as subagent runs. */
 export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarness {
+    const name = options.name ?? 'Codex';
     let client: Promise<CodexClient> | undefined;
     return {
         id: options.id ?? 'codex',
-        name: options.name ?? 'Codex',
+        name,
         async listModels() {
             const { data } = await (await getClient()).request<{ data: CodexModel[] }>('model/list', {});
             return data.filter(model => !model.hidden).map((model): ModelInfo => ({
@@ -158,8 +172,13 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
                 defaultEffort: EFFORT_LEVELS.find(level => level === model.defaultReasoningEffort),
             }));
         },
+        getBilling,
         openSession: session => makeCodexSession(session),
     };
+
+    async function getBilling(): Promise<HarnessBilling> {
+        return toCodexBilling(await (await getClient()).request<CodexAccountReply>('account/read', {}));
+    }
 
     function getClient(): Promise<CodexClient> {
         client ??= connectCodex(options.connect?.() ?? spawnCodex(options), () => {
@@ -186,6 +205,9 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
             context = request.context;
             const { signal } = context;
             const codex = await getClient();
+            if (options.requireSubscription) {
+                assertSubscription(await getBilling(), name, 'codex login');
+            }
             const cwd = context.workingFolder ?? options.cwd ?? process.cwd();
             // A new Codex thread has seen nothing
             const input = planHarnessInput(thread?.client === codex && thread.cwd === cwd ? seen : [], request.history);
@@ -526,6 +548,7 @@ async function connectCodex(transport: CodexTransport, onClose: () => void): Pro
 function spawnCodex(options: CodexHarnessOptions): CodexTransport {
     const child = spawn(options.command ?? 'codex', [...options.args ?? ['app-server']], {
         stdio: ['pipe', 'pipe', 'inherit'],
+        env: options.requireSubscription ? getEnvWithout(process.env, API_KEY_VARIABLES) : undefined,
     });
     const lines = createInterface({ input: child.stdout });
     child.stdin.on('error', () => {});
@@ -539,4 +562,25 @@ function spawnCodex(options: CodexHarnessOptions): CodexTransport {
         },
         close: () => child.kill(),
     };
+}
+
+/** Tells how Codex is billed from its reply to `account/read`. */
+function toCodexBilling({ account, requiresOpenaiAuth }: CodexAccountReply): HarnessBilling {
+    switch (account?.type) {
+        case 'chatgpt':
+            return {
+                kind: 'subscription',
+                label: `ChatGPT ${formatPlanName(account.planType)}`,
+                account: account.email ?? undefined,
+            };
+        case 'apiKey':
+            return { kind: 'metered', label: 'OpenAI API key' };
+        case 'amazonBedrock':
+            return { kind: 'metered', label: 'Amazon Bedrock' };
+        case 'gcp':
+            return { kind: 'metered', label: 'Google Cloud' };
+        default:
+            // No account is needed for a model provider other than OpenAI's
+            return { kind: requiresOpenaiAuth ? 'signedOut' : 'unknown' };
+    }
 }

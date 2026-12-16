@@ -54,6 +54,10 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
             const reply = await request({ type: 'listModels', harnessId: id });
             return reply.type === 'models' ? reply.models : [];
         },
+        async getBilling(fresh) {
+            const reply = await request({ type: 'getBilling', harnessId: id, fresh });
+            return reply.type === 'billing' ? reply.billing : { kind: 'unknown' };
+        },
         async generateText({ system, prompt, maxTokens }) {
             const textRequest = { system, prompt, maxTokens };
             const reply = await request({ type: 'generateText', harnessId: id, request: textRequest });

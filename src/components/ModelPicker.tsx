@@ -3,7 +3,8 @@ import React, { useLayoutEffect, useRef, useState, type KeyboardEvent, type Reac
 import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
 import { reactive, useWatched } from '../reactivity.js';
-import type { AgentHarness, EffortLevel } from '../types.js';
+import { cx } from '../styles.js';
+import type { AgentHarness, EffortLevel, HarnessBilling } from '../types.js';
 
 /** Props for `ModelPicker`. */
 export interface ModelPickerProps {
@@ -14,7 +15,8 @@ export interface ModelPickerProps {
  *  lists: the harnesses (as icons, if there are several), the models of the chosen harness that are
  *  enabled in Settings, and the effort levels of the chosen model. Choosing a harness chooses its
  *  default model (`ChatController.getDefaultModel`), and choosing a model chooses its default
- *  effort level (`ChatController.setModel`). The popup keeps its width and its right edge, which
+ *  effort level (`ChatController.setModel`). Below the lists, it tells how the chosen harness is
+ *  billed (`ChatController.getBilling`), if known. The popup keeps its width and its right edge, which
  *  is next to the Send button, so it doesn't move as choices change. */
 export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     const controller = useWatched(p.controller);
@@ -39,7 +41,9 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     const efforts = listEffortChoices(controller, controller.harness.id, controller.model);
     const currentKey = makeChoiceKey(controller.harness.id, controller.model);
     const harnesses = controller.harnesses.filter(harness => choices.some(choice => choice.harness === harness));
-    if (choices.length <= 1 && efforts.length === 0) {
+    const billing = controller.getBilling(controller.harness.id);
+    const billingText = billing && describeBilling(billing);
+    if (choices.length <= 1 && efforts.length === 0 && !billingText) {
         return null;
     }
     const modelLabel = choices.find(choice => choice.key === currentKey)?.label
@@ -59,32 +63,39 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
             {open && (
                 <div className="arc-model-popup" role="dialog" aria-label={t('Model and effort')}
                     ref={popupRef}>
-                    {harnesses.length > 1 && (
-                        <div className="arc-model-popup-list arc-model-popup-harnesses" role="listbox"
-                            aria-label={t('Harness')}>
-                            {harnesses.map(harness => renderOption(harness.id,
-                                <HarnessIcon harness={harness} />, harness === controller.harness,
-                                () => chooseHarness(harness), getHarnessName(harness)))}
+                    <div className="arc-model-popup-lists">
+                        {harnesses.length > 1 && (
+                            <div className="arc-model-popup-list arc-model-popup-harnesses" role="listbox"
+                                aria-label={t('Harness')}>
+                                {harnesses.map(harness => renderOption(harness.id,
+                                    <HarnessIcon harness={harness} />, harness === controller.harness,
+                                    () => chooseHarness(harness), getHarnessTitle(harness)))}
+                            </div>
+                        )}
+                        {choices.length > 1 && (
+                            <div className="arc-model-popup-list arc-model-popup-models" role="listbox"
+                                aria-label={t('Model')}>
+                                {choices.filter(choice => choice.harness === controller.harness).map(choice => (
+                                    renderOption(choice.key, choice.label, choice.key === currentKey,
+                                        () => controller.setModel(choice.model, choice.harness.id), choice.label)))}
+                            </div>
+                        )}
+                        {efforts.length > 0 ? (
+                            <div className="arc-model-popup-list arc-model-popup-efforts" role="listbox"
+                                aria-label={t('Effort')}>
+                                {efforts.map(effort => renderOption(effort ?? '', getEffortLabel(effort),
+                                    effort === controller.effort, () => {
+                                        controller.setEffort(effort);
+                                        close();
+                                    }))}
+                            </div>
+                        ) : choices.length > 1 && <div className="arc-model-popup-list arc-model-popup-efforts" />}
+                    </div>
+                    {billing && billingText && (
+                        <div className={cx('arc-model-popup-billing', `arc-billing-${billing.kind}`)}>
+                            {billingText}
                         </div>
                     )}
-                    {choices.length > 1 && (
-                        <div className="arc-model-popup-list arc-model-popup-models" role="listbox"
-                            aria-label={t('Model')}>
-                            {choices.filter(choice => choice.harness === controller.harness).map(choice => (
-                                renderOption(choice.key, choice.label, choice.key === currentKey,
-                                    () => controller.setModel(choice.model, choice.harness.id), choice.label)))}
-                        </div>
-                    )}
-                    {efforts.length > 0 ? (
-                        <div className="arc-model-popup-list arc-model-popup-efforts" role="listbox"
-                            aria-label={t('Effort')}>
-                            {efforts.map(effort => renderOption(effort ?? '', getEffortLabel(effort),
-                                effort === controller.effort, () => {
-                                    controller.setEffort(effort);
-                                    close();
-                                }))}
-                        </div>
-                    ) : choices.length > 1 && <div className="arc-model-popup-list arc-model-popup-efforts" />}
                 </div>
             )}
         </div>
@@ -97,6 +108,12 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
                 {content}
             </div>
         );
+    }
+
+    function getHarnessTitle(harness: AgentHarness): string {
+        const billing = controller.getBilling(harness.id);
+        const description = billing && describeBilling(billing);
+        return description ? `${getHarnessName(harness)} (${description})` : getHarnessName(harness);
     }
 
     function chooseHarness(harness: AgentHarness) {
@@ -145,6 +162,18 @@ export function HarnessIcon(p: { harness: AgentHarness }) {
         : <span className="arc-harness-icon arc-harness-initials" aria-hidden="true">
             {getInitials(getHarnessName(p.harness))}
         </span>;
+}
+
+/** Describes how a harness is billed, e.g. "Claude Max · me@example.com" or "Billed per token:
+ *  OpenAI API key" (`undefined` if nothing is known). */
+export function describeBilling(billing: HarnessBilling): string | undefined {
+    const { kind, label } = billing;
+    const description = kind === 'signedOut' ? t('Not signed in')
+        : kind === 'metered' ? (label ? t('Billed per token: {label}', { label }) : t('Billed per token'))
+        : kind === 'unmetered' ? label ?? t('Free to use')
+        : kind === 'subscription' ? label ?? t('Subscription')
+        : label;
+    return description && billing.account ? `${description} · ${billing.account}` : description;
 }
 
 /** Gets the display name of an effort level (`undefined`: the model's default). */

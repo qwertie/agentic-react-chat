@@ -105,16 +105,9 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
         });
 
         async function receive(message: HarnessClientMessage): Promise<void> {
-            if (message.type === 'listModels' || message.type === 'generateText') {
+            if (message.type === 'listModels' || message.type === 'getBilling' || message.type === 'generateText') {
                 try {
-                    const harness = findHarness(message.harnessId);
-                    send(message.type === 'listModels'
-                        ? { type: 'models', requestId: message.requestId, models: await harness.listModels?.() ?? [] }
-                        : {
-                            type: 'text',
-                            requestId: message.requestId,
-                            text: await harness.generateText?.(message.request) ?? '',
-                        });
+                    send(await answer(message, findHarness(message.harnessId)));
                 } catch (error) {
                     send({ type: 'failed', requestId: message.requestId, error: describeError(error) });
                 }
@@ -288,6 +281,25 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
             throw new Error(`The harness host has no harness '${id}'.`);
         }
         return harness;
+    }
+}
+
+type HarnessRequest = Extract<HarnessClientMessage, { type: 'listModels' | 'getBilling' | 'generateText' }>;
+
+/** Answers a request about a harness rather than a run. */
+async function answer(message: HarnessRequest, harness: AgentHarness): Promise<HarnessServerMessage> {
+    const { requestId } = message;
+    switch (message.type) {
+        case 'listModels':
+            return { type: 'models', requestId, models: await harness.listModels?.() ?? [] };
+        case 'getBilling':
+            return {
+                type: 'billing',
+                requestId,
+                billing: await harness.getBilling?.(message.fresh) ?? { kind: 'unknown' },
+            };
+        case 'generateText':
+            return { type: 'text', requestId, text: await harness.generateText?.(message.request) ?? '' };
     }
 }
 

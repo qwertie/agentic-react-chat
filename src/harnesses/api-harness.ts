@@ -5,6 +5,7 @@ import type {
     AgentSession,
     AgentSessionOptions,
     ChatTurn,
+    HarnessBilling,
     InferenceProvider,
     ProviderMessage,
     ToolCallResult,
@@ -41,6 +42,8 @@ export interface ApiHarnessOptions {
     /** Offers the model a `spawn_agent` tool that runs a task in a subagent, which gets a conversation
      *  of its own. */
     subagents?: boolean;
+    /** `AgentHarness.getBilling`'s answer, e.g. `{ kind: 'unmetered' }` for a local server. */
+    billing?: HarnessBilling;
 }
 
 /** Abort reason of a run interrupted to deliver a follow-up message: subagents finish first. */
@@ -51,6 +54,7 @@ type WireToolCall = NonNullable<ProviderMessage['toolCalls']>[number];
 /** Wraps an inference API in an `AgentHarness` that runs the tool loop itself, keeping each
  *  conversation's wire history append-only so servers can reuse their KV cache. */
 export function makeApiHarness(provider: InferenceProvider, options: ApiHarnessOptions = {}): AgentHarness {
+    const { billing } = options;
     const subagents = !!options.subagents;
     return {
         id: provider.id,
@@ -58,6 +62,7 @@ export function makeApiHarness(provider: InferenceProvider, options: ApiHarnessO
         icon: options.icon ?? DEFAULT_ICONS[provider.id],
         getCapabilities: () => provider.getCapabilities?.() ?? {},
         listModels: provider.listModels?.bind(provider),
+        ...billing && { getBilling: async () => billing },
         openSession: session => makeApiSession(provider, session, subagents),
         async generateText(request) {
             let text = '';

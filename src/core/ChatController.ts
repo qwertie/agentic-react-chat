@@ -15,6 +15,7 @@ import type {
     ChatTurn,
     ContextUsage,
     EffortLevel,
+    HarnessBilling,
     HtmlFileLink,
     ImageAttachment,
     InferenceProvider,
@@ -214,6 +215,9 @@ export class ChatController extends WatchableBase {
     /** Icons found by `getFolderIconUrl`, by folder; `null` while looking or if there is none. */
     private readonly folderIcons = new Map<string, string | null>();
     private _models: readonly HarnessModel[] = [];
+    private _billing: Readonly<Record<string, HarnessBilling>> = {};
+    /** The latest lookup for each harness; older replies must not replace its result. */
+    private readonly billingLoads = new Map<string, symbol>();
     private _harnessId: string;
     private _model: string | undefined;
     private _effort: EffortLevel | undefined;
@@ -335,6 +339,18 @@ export class ChatController extends WatchableBase {
     /** The harnesses the user can choose from (`ChatControllerOptions.harnesses`). */
     get harnesses(): readonly AgentHarness[] {
         return this._harnesses;
+    }
+
+    /** How a harness is billed (`AgentHarness.getBilling`), once `init` or `refreshBilling` has
+     *  learned it. */
+    getBilling(harnessId: string): HarnessBilling | undefined {
+        return this._billing[harnessId];
+    }
+
+    /** Asks the harnesses (or one) again how they're billed, e.g. after the user signs in. */
+    async refreshBilling(harnessId?: string): Promise<void> {
+        const harnesses = harnessId === undefined ? this._harnesses : [this.findHarness(harnessId)];
+        await this.loadBilling(harnesses, true);
     }
 
     /** The harness that runs the next prompt. */
@@ -524,6 +540,7 @@ export class ChatController extends WatchableBase {
             const listed = await harness.listModels?.().catch(() => []) ?? [];
             return listed.map(model => ({ ...model, harnessId: harness.id }));
         }));
+        void this.loadBilling(this._harnesses, false);
         await this.refreshThreads();
         this._models = (await models).flat();
         if (this.preferNewOnInit && this.hasDraft(this._newConversationKey)) {
@@ -536,6 +553,18 @@ export class ChatController extends WatchableBase {
             this.resetActiveThreadState();
             this.notify();
         }
+    }
+
+    private async loadBilling(harnesses: readonly AgentHarness[], fresh: boolean): Promise<void> {
+        await Promise.all(harnesses.map(async harness => {
+            const load = Symbol();
+            this.billingLoads.set(harness.id, load);
+            const billing = await harness.getBilling?.(fresh).catch(() => undefined);
+            if (billing && this.billingLoads.get(harness.id) === load) {
+                this._billing = { ...this._billing, [harness.id]: billing };
+                this.notify();
+            }
+        }));
     }
 
     /** Switches to the unsent new conversation `key` (from `newConversationDrafts`), or else to a

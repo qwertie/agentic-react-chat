@@ -368,10 +368,25 @@ export interface AgentHarness {
     getCapabilities?(): ProviderCapabilities;
     /** Lists the models `AgentRunRequest.model` may name. */
     listModels?(signal?: AbortSignal): Promise<readonly ModelInfo[]>;
+    /** Tells who pays for the harness's inference, e.g. whether Claude Code uses a subscription or
+     *  an API key. It may be cached; `fresh` checks again (e.g. after the user signs in). */
+    getBilling?(fresh?: boolean): Promise<HarnessBilling>;
     /** Starts the harness's state for one conversation; called before its first run. */
     openSession(options: AgentSessionOptions): AgentSession;
     /** Completes a prompt without tools or history, e.g. to title a conversation. */
     generateText?(request: TextRequest): Promise<string>;
+}
+
+/** Who pays for a harness's inference (`AgentHarness.getBilling`). */
+export interface HarnessBilling {
+    /** `subscription`: a plan with usage limits (e.g. Claude Max, ChatGPT Plus); `metered`: paid per
+     *  token (an API key, or a cloud such as Amazon Bedrock); `unmetered`: free to use, e.g. local
+     *  inference; `signedOut`: the harness needs the user to sign in. */
+    kind: 'subscription' | 'metered' | 'unmetered' | 'signedOut' | 'unknown';
+    /** E.g. "Claude Max" or "API key (ANTHROPIC_API_KEY)". */
+    label?: string;
+    /** The signed-in account, e.g. an email address. */
+    account?: string;
 }
 
 /** Setup for one conversation's `AgentSession`. */

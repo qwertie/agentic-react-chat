@@ -1,5 +1,11 @@
 // @vitest-environment node
-import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+    AccountInfo,
+    Options,
+    SDKControlInitializeResponse,
+    SDKMessage,
+    SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -11,6 +17,7 @@ import {
     makeCodexHarness,
     makeHarnessHost,
     planHarnessInput,
+    toClaudeBilling,
     type ClaudeQuery,
     type CodexTransport,
     type HarnessSocket,
@@ -23,6 +30,7 @@ import type {
     AgentRunRequest,
     AgentSessionOptions,
     ChatTurn,
+    HarnessBilling,
     InferenceEvent,
     InferenceProvider,
     InferenceRequest,
@@ -90,6 +98,36 @@ describe('remote harnesses', () => {
         });
         expect(toolTurnIds).toEqual([ctrl.turns[1].id]);
         expect(calls[1].model).toBe('m1');
+    });
+
+    it('tells how a harness on a host is billed', async () => {
+        const { provider } = makeScriptedProvider(async function* () {});
+        const ctrl = makeRemoteController(provider, [], { kind: 'unmetered', label: 'llama.cpp' });
+        await ctrl.init();
+        await vi.waitFor(() => expect(ctrl.getBilling('remote')).toEqual({ kind: 'unmetered', label: 'llama.cpp' }));
+    });
+
+    it('Bug_2026_12_billingRefresh keeps a fresh reply when an older lookup finishes later', async () => {
+        let finishInitial!: (billing: HarnessBilling) => void;
+        const initial = new Promise<HarnessBilling>(resolve => { finishInitial = resolve; });
+        const { provider } = makeScriptedProvider(async function* () {});
+        const harness: AgentHarness = {
+            ...makeApiHarness(provider),
+            getBilling: async fresh => fresh ? { kind: 'subscription' } : initial,
+        };
+        const [client, server] = makeSocketPair();
+        makeHarnessHost([harness]).serve(server);
+        const harnesses = makeRemoteHarnesses({
+            connect: async () => client, harnesses: [{ id: harness.id }],
+        });
+        const ctrl = new ChatController({ harnesses, store: makeMemoryStore() });
+        await ctrl.init();
+        await ctrl.refreshBilling();
+        expect(ctrl.getBilling(harness.id)).toEqual({ kind: 'subscription' });
+        finishInitial({ kind: 'signedOut' });
+        await initial;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(ctrl.getBilling(harness.id)).toEqual({ kind: 'subscription' });
     });
 
     it('passes Stop and its reason to the host', async () => {
@@ -403,6 +441,47 @@ describe('makeClaudeCodeHarness', () => {
     });
 });
 
+describe('Claude Code billing', () => {
+    it('Bug_2026_12_billingProbe uses the configured folder and shares the model probe', async () => {
+        const fake = makeFakeClaude(async function* () {}, { subscriptionType: 'max' });
+        const harness = makeClaudeCodeHarness({ query: fake.query, cwd: '/repo' });
+        const [, billing] = await Promise.all([harness.listModels!(), harness.getBilling!()]);
+        expect(billing).toMatchObject({ kind: 'subscription', label: 'Claude Max' });
+        expect(fake.options).toHaveLength(1);
+        expect(fake.options[0].cwd).toBe('/repo');
+    });
+
+    it('tells a subscription from an API key, a cloud and signing out', () => {
+        expect(toClaudeBilling({ subscriptionType: 'max', tokenSource: 'claude.ai', email: 'me@example.com' }))
+            .toEqual({ kind: 'subscription', label: 'Claude Max', account: 'me@example.com' });
+        expect(toClaudeBilling({ subscriptionType: 'claude_max_subscription' }).label).toBe('Claude Max');
+        expect(toClaudeBilling({ apiKeySource: 'ANTHROPIC_API_KEY', subscriptionType: 'max' }))
+            .toMatchObject({ kind: 'metered', label: 'API key (ANTHROPIC_API_KEY)' });
+        expect(toClaudeBilling({ apiProvider: 'bedrock' })).toEqual({ kind: 'metered', label: 'Amazon Bedrock' });
+        expect(toClaudeBilling({ tokenSource: 'none', apiKeySource: 'none' }).kind).toBe('signedOut');
+        expect(toClaudeBilling({}).kind).toBe('unknown');
+    });
+
+    it('with requireSubscription, hides API keys and refuses to bill one', async () => {
+        vi.stubEnv('ANTHROPIC_API_KEY', 'sk-test');
+        try {
+            const fake = makeFakeClaude(async function* () {
+                yield sdk({ type: 'result', subtype: 'success', errors: [], usage: {} });
+            }, { apiKeySource: 'apiKeyHelper' });
+            const harness = makeClaudeCodeHarness({ query: fake.query, requireSubscription: true });
+            const ctrl = new ChatController({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false });
+            await ctrl.init();
+            await ctrl.send('Hi');
+            expect(ctrl.turns[1].error).toMatch(/billed through API key \(apiKeyHelper\).*claude auth login/);
+            expect(fake.received).toEqual([]);
+            expect(fake.options.every(options => options.env && !('ANTHROPIC_API_KEY' in options.env))).toBe(true);
+            expect(await harness.getBilling!()).toMatchObject({ kind: 'metered' });
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+});
+
 describe('Claude Code subagents', () => {
     it('puts a Task subagent\'s messages in its own conversation and stops it through stopTask', async () => {
         let release!: () => void;
@@ -641,6 +720,49 @@ describe('makeCodexHarness', () => {
     });
 });
 
+describe('Codex billing', () => {
+    it('Bug_2026_12_subscriptionGuard checks billing again before continuing a thread', async () => {
+        const codex = makeFakeCodex();
+        codex.onTurn = async () => {
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        const ctrl = new ChatController({
+            harnesses: [makeCodexHarness({ connect: () => codex.transport, requireSubscription: true })],
+            store: makeMemoryStore(), autoTitle: false,
+        });
+        await ctrl.init();
+        await ctrl.send('Hi');
+        codex.account = { account: { type: 'apiKey' }, requiresOpenaiAuth: true };
+        await ctrl.send('Continue');
+        expect(ctrl.turns.at(-1)?.error).toMatch(/Codex would be billed through OpenAI API key/);
+        expect(codex.requests.filter(request => request.method === 'turn/start')).toHaveLength(1);
+    });
+
+    it('tells a ChatGPT plan from an API key and signing out', async () => {
+        const codex = makeFakeCodex();
+        const harness = makeCodexHarness({ connect: () => codex.transport });
+        expect(await harness.getBilling!())
+            .toEqual({ kind: 'subscription', label: 'ChatGPT Plus', account: 'me@example.com' });
+        codex.account = { account: { type: 'apiKey' }, requiresOpenaiAuth: true };
+        expect(await harness.getBilling!()).toEqual({ kind: 'metered', label: 'OpenAI API key' });
+        codex.account = { account: null, requiresOpenaiAuth: true };
+        expect(await harness.getBilling!()).toEqual({ kind: 'signedOut' });
+    });
+
+    it('with requireSubscription, refuses to start a thread billed to an API key', async () => {
+        const codex = makeFakeCodex();
+        codex.account = { account: { type: 'apiKey' }, requiresOpenaiAuth: true };
+        const ctrl = new ChatController({
+            harnesses: [makeCodexHarness({ connect: () => codex.transport, requireSubscription: true })],
+            store: makeMemoryStore(), autoTitle: false,
+        });
+        await ctrl.init();
+        await ctrl.send('Hi');
+        expect(ctrl.turns[1].error).toMatch(/Codex would be billed through OpenAI API key.*codex login/);
+        expect(codex.requests.some(request => request.method === 'thread/start')).toBe(false);
+    });
+});
+
 describe('Codex subagents', () => {
     it.each(['close', 'replace'] as const)('Bug_2026_12_codexSubagentClose cleans up on %s', async action => {
         const codex = makeFakeCodex();
@@ -816,9 +938,13 @@ function summarizeTurns(turns: readonly ChatTurn[]): string[] {
     return turns.map(turn => (turn.role === 'user' ? turn.content : `A:${turn.content}`));
 }
 
-function makeRemoteController(provider: InferenceProvider, plugins: ToolPlugin[] = []): ChatController {
+function makeRemoteController(
+    provider: InferenceProvider,
+    plugins: ToolPlugin[] = [],
+    billing?: HarnessBilling,
+): ChatController {
     const [client, server] = makeSocketPair();
-    makeHarnessHost([makeApiHarness({ ...provider, id: 'remote' })]).serve(server);
+    makeHarnessHost([makeApiHarness({ ...provider, id: 'remote' }, { billing })]).serve(server);
     const harnesses = makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] });
     return new ChatController({ harnesses, store: makeMemoryStore(), autoTitle: false, plugins });
 }
@@ -875,7 +1001,10 @@ function makeScriptedProvider(
 }
 
 /** A stand-in for the Agent SDK's `query` that answers each user message with `turn`. */
-function makeFakeClaude(turn: (message: SDKUserMessage, options: Options) => AsyncGenerator<SDKMessage>) {
+function makeFakeClaude(
+    turn: (message: SDKUserMessage, options: Options) => AsyncGenerator<SDKMessage>,
+    account?: AccountInfo,
+) {
     const options: Options[] = [];
     const received: SDKUserMessage[] = [];
     const setModel = vi.fn(async () => {});
@@ -897,7 +1026,13 @@ function makeFakeClaude(turn: (message: SDKUserMessage, options: Options) => Asy
                 interrupt: async () => undefined,
                 setModel,
                 applyFlagSettings: async () => {},
-                initializationResult: () => Promise.reject(new Error('not used')),
+                initializationResult: async () => {
+                    if (!account) {
+                        throw new Error('not used');
+                    }
+                    const reply: Partial<SDKControlInitializeResponse> = { models: [], account };
+                    return reply as SDKControlInitializeResponse;
+                },
                 stopTask,
                 close: () => {},
             };
@@ -932,6 +1067,11 @@ function makeFakeCodex() {
     const fake = {
         requests,
         onTurn: async () => {},
+        /** The reply to `account/read`. */
+        account: {
+            account: { type: 'chatgpt', email: 'me@example.com', planType: 'plus' } as object | null,
+            requiresOpenaiAuth: true,
+        },
         transport: {
             send(line: string) {
                 const message = JSON.parse(line);
@@ -968,6 +1108,7 @@ function makeFakeCodex() {
                 model: 'gpt-luna', displayName: 'Luna', hidden: false, isDefault: true,
                 supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }],
             }] },
+            'account/read': fake.account,
             'thread/start': { thread: { id: 'thread1' } },
             'turn/start': { turn: { id: 'turn1' } },
         };
