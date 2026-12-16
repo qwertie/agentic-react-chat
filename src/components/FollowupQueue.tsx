@@ -5,7 +5,7 @@ import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import type { PartStyle } from '../types.js';
-import { UserMessageContent } from './MessageList.js';
+import { UserMessageContent } from '../output/turn-renderers.js';
 
 /** Props for `FollowupQueue`. */
 export interface FollowupQueueProps extends PartStyle {

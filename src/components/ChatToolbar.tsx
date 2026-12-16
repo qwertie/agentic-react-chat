@@ -12,7 +12,7 @@ export interface ChatToolbarProps {
     className?: string;
 }
 
-/** Buttons in the first row of the conversation (as `MessageListProps.header`), at its top left
+/** Buttons in the first row of the conversation (as `ThreadTranscriptProps.header`), at its top left
  *  and pinned there as it scrolls: they show or hide the BottomTray (if the view model has
  *  `terminals`) and the right panel. */
 export const ChatToolbar = reactive(function ChatToolbar(p: ChatToolbarProps) {

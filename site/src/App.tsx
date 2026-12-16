@@ -62,7 +62,7 @@ const FEATURES: Feature[] = [
     },
     {
         title: 'Built from parts',
-        body: 'AgentChat is assembled from ThreadList, MessageList, Composer, RightPanel, SplitPane and '
+        body: 'AgentChat is assembled from ThreadList, ThreadTranscript, Composer, RightPanel, SplitPane and '
             + 'more. Use the whole shell, or only the pieces you need.',
     },
     {

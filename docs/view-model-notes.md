@@ -44,4 +44,13 @@ extend and replace pieces of it (`ArcViewModelOptions.make`, `hooks`, `protected
 - **Panes are generic:** `Pane = { id, kind, title, placement?, data? }`; `placement` is
   `string | 'right' | 'bottom'`, kinds are drawn by `AgentChat.paneKinds`, and the bottom tray is
   just the `'bottom'` placement.
+- **The transcript is composed, not built in.** `MessageList` became `ThreadTranscript`, which
+  turns a conversation's turns into blocks with a function (`decomposeTurn`, which replaced the
+  `AssistantTurnView` component) and draws them in a `BlockList` (level 1), a `TreeList` whose
+  rows are drawn by plugins per block kind (`BlockRenderers`) and wrapped by `BlockAnnotator`s.
+  The tree holds the collapsible "Worked for..." groups now, and could hold nested conversations or
+  collapsible turns later; `TreeList` also virtualizes off-screen rows where the browser has
+  `IntersectionObserver`. Apps add kinds of blocks by augmenting `TurnBlockKinds` (an interface,
+  so the `TurnBlock` union grows with it). A turn is no longer one element: each block is a row, and the first row
+  of a turn has the class `arc-turn-start`.
 - **Breaking API changes are fine** for now: Strataq, the only other consumer, vendors its own copy.

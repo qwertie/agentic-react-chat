@@ -1,7 +1,7 @@
 # agentic-react-chat
 
 This repo holds a modular, stylable, reactive React library for building agentic chat interfaces:
-`AgentChat`, `ThreadList`, `MessageList`, `MarkdownView`, `Composer`, `ModelPicker`, `QuestionCard`,
+`AgentChat`, `ThreadList`, `ThreadTranscript`, `BlockList`, `MarkdownView`, `Composer`, `ModelPicker`, `QuestionCard`,
 `RightPanel`, `FreshRightSidebarMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`,
 `SearchTab`, `ContextMeter`, `SplitPane`, `OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`,
 `Tabs`, `TerminalView`, `PaneGroup`, `ArcViewModel` (with `ConversationCatalog`, `ThreadViewModel`,

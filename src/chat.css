@@ -1126,15 +1126,44 @@
     color: var(--arc-text-muted);
 }
 
-/* Message List */
-.arc-message-list {
+/* BlockList, whose rows (datatable-tree's) are styled here instead */
+.arc-block-list {
     flex: 1;
     overflow-y: auto;
-    padding: 16px var(--arc-right-gutter-width, 40px) 12px 8px;
     display: flex;
     flex-direction: column;
-    gap: var(--arc-message-gap);
+    gap: var(--arc-block-gap, 6px);
     min-height: 0;
+    --dtbl-row-bg: transparent;
+    --dtbl-text: inherit;
+    --dtbl-selected-bg: transparent;
+    --dtbl-parent-selected-bg: transparent;
+    --dtbl-hover-selected-bg: transparent;
+    --dtbl-hover-unselected-bg: transparent;
+    --dtbl-item-padding: 0;
+}
+
+/* Rows, and the spacers that stand in for rows off-screen, keep their heights */
+.arc-block-list > * {
+    flex-shrink: 0;
+}
+
+/* The transcript is a BlockList */
+.arc-message-list {
+    padding: 16px var(--arc-right-gutter-width, 40px) 12px 8px;
+}
+
+.arc-list-block-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--arc-block-gap, 6px);
+}
+
+/* Turns are further apart than the blocks within them */
+.arc-message-list > .arc-turn-start:not(:first-child) {
+    margin-top: calc(var(--arc-message-gap) - var(--arc-block-gap, 6px));
 }
 
 /* Pinned inside the scroll area so it lines up with the assistant's text */
@@ -1305,12 +1334,6 @@
 }
 
 /* A "Worked for..." line and the reasoning and tool calls it hides */
-.arc-work-group {
-    display: flex;
-    flex-direction: column;
-    gap: inherit;
-}
-
 .arc-reasoning {
     white-space: pre-wrap;
     padding: 6px 10px;

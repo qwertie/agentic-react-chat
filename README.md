@@ -12,9 +12,9 @@ model that runs entirely in your browser.
 ## Features
 
 - **Pit-of-success `<AgentChat>` shell** composed from standalone, reusable widgets:
-  `ThreadList`, `MessageList`, `MarkdownView`, `Composer`, `FollowupQueue`, `ContextMeter`,
-  `QuestionCard`, `ToolCallCard`, `RightPanel`, `HtmlSidebar`, `FileEditorTab`, `SearchTab`,
-  `WorkspaceFilesPanel`, `SplitPane`, `OverhangSplitPane`, and `Draggable`.
+  `ThreadList`, `ThreadTranscript` (a `BlockList`), `MarkdownView`, `Composer`, `FollowupQueue`,
+  `ContextMeter`, `QuestionCard`, `ToolCallCard`, `RightPanel`, `HtmlSidebar`, `FileEditorTab`,
+  `SearchTab`, `WorkspaceFilesPanel`, `SplitPane`, `OverhangSplitPane`, and `Draggable`.
 - **Pluggable inference providers** with **OpenAI** (`makeOpenAIProvider`) and **Anthropic**
   (`makeAnthropicProvider`) built in, preserving strict append-only multi-turn conversation history
   for local KV-cache prefix reuse.

@@ -30,7 +30,7 @@ import { BottomTray } from './BottomTray.js';
 import { ChatToolbar } from './ChatToolbar.js';
 import { Composer } from './Composer.js';
 import { FollowupQueue } from './FollowupQueue.js';
-import { MessageList } from './MessageList.js';
+import { ThreadTranscript } from './ThreadTranscript.js';
 import { getBaseName, makeDefaultPaneKinds, type PaneKinds } from './pane-kinds.js';
 import { RightPanel } from './RightPanel.js';
 import { SettingsView, type SettingsTab } from './SettingsView.js';
@@ -142,7 +142,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
     const shellProps = themeProps(p.theme ?? config.theme, cx('arc-shell', p.className), p.style);
     const views: Record<string, ConversationView> = {
         chat: chatThread => (
-            <MessageList
+            <ThreadTranscript
                 thread={chatThread}
                 emptyState={p.emptyState}
                 markdownRenderers={p.markdownRenderers}

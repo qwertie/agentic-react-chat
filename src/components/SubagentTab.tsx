@@ -5,7 +5,7 @@ import { t } from '../i18n.js';
 import { SubagentHeader } from '../output/SubagentHeader.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
-import { MessageList } from './MessageList.js';
+import { ThreadTranscript } from './ThreadTranscript.js';
 
 /** Props for `SubagentTab`. */
 export interface SubagentTabProps {
@@ -31,7 +31,7 @@ export const SubagentTab = reactive(function SubagentTab(p: SubagentTabProps) {
                     <SubagentHeader agent={agent} onStop={parent && (() => parent.stopAgent(agent.id))} />
                 </div>
             )}
-            {thread && <MessageList thread={thread} emptyState={t('No messages yet')} />}
+            {thread && <ThreadTranscript thread={thread} emptyState={t('No messages yet')} />}
         </div>
     );
 });

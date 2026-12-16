@@ -229,7 +229,7 @@ describe('AgentChat end-to-end UI', () => {
         await writer.active!.send('test');
         const reader = await startVm(options);
         const { container } = render(<AgentChat vm={reader} />);
-        expect(container.querySelector('.arc-turn-assistant')?.textContent).toMatch(/Before.*example.*After/s);
+        expect(container.querySelector('.arc-message-list')?.textContent).toMatch(/test.*Before.*example.*After/s);
         for (const paragraph of ['Before', 'After']) {
             const block = screen.getByText(paragraph, { selector: '.arc-md-p' }).closest('.arc-block')!;
             fireEvent.mouseEnter(block);
@@ -242,14 +242,14 @@ describe('AgentChat end-to-end UI', () => {
         const thread = vm.active!;
         await thread.send('test');
         const { container } = render(<AgentChat vm={vm} />);
-        expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for \d+s$/);
+        expect(container.querySelector('.arc-list-block-work .arc-collapsed-line')).toHaveTextContent(/^Worked for \d+s$/);
         expect(screen.queryByText('Checking more.')).toBeNull();
         expect(screen.getByText('Here is the answer.')).toBeInTheDocument();
 
         act(() => thread.setBlockAnnotation(thread.turns[1].id, 'tool:c1', { collapsed: false }));
         expect(await screen.findByText('Checking more.')).toBeInTheDocument();
 
-        fireEvent.click(container.querySelector('.arc-work-group .arc-block-header')!);
+        fireEvent.click(container.querySelector('.arc-list-block-work .arc-block-header')!);
         await waitFor(() => expect(screen.queryByText('Checking more.')).toBeNull());
     });
 
@@ -260,7 +260,7 @@ describe('AgentChat end-to-end UI', () => {
             delete part.at;
         }
         const { container } = render(<AgentChat vm={vm} />);
-        expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for awhile$/);
+        expect(container.querySelector('.arc-list-block-work .arc-collapsed-line')).toHaveTextContent(/^Worked for awhile$/);
     });
 
     it('offers a model picker and marks model handoffs in the conversation', async () => {
