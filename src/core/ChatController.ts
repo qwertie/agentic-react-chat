@@ -26,6 +26,7 @@ import type {
     ThreadAnnotations,
     ThreadMeta,
     ThreadSearchHit,
+    ThreadStatus,
     ThreadStore,
     ToolExecutionContext,
     SubagentRecord,
@@ -40,6 +41,7 @@ import { buildSystemPrompt } from './system-prompt.js';
 const DEFAULT_WINDOW_SIZE = 20;
 const NEW_CONVERSATION_KEY = '__new__';
 const DEFAULT_TYPE = 'chat';
+const PROMPT_TITLE_LENGTH = 50;
 const DEFAULT_DRAFT_STORAGE_KEY = 'arc.drafts';
 const DEFAULT_FOLLOWUP_DELAY_MS = 10_000;
 const NO_FOLLOWUPS: readonly FollowupEntry[] = [];
@@ -173,6 +175,8 @@ export class ChatController extends WatchableBase {
     private readonly runs = new Map<string, AbortController>();
     /** Runs the user stopped, which may have been aborted earlier by an Interrupt. */
     private readonly stoppedRuns = new WeakSet<AbortController>();
+    /** Conversations whose run finished while they weren't open, until they are opened. */
+    private readonly unseenDone = new Set<string>();
     private readonly annotationWrites = new Map<string, Promise<void>>();
     private readonly liveTurns = new Map<string, ChatTurn>();
     private _models: readonly HarnessModel[] = [];
@@ -266,6 +270,18 @@ export class ChatController extends WatchableBase {
         return this.runs.has(id);
     }
 
+    /** What the conversation `id` is doing, or `undefined` if there's nothing to report. */
+    getThreadStatus(id: string): ThreadStatus | undefined {
+        if ([...this.pendingQuestions.values()].some(entry => entry.threadId === id)) {
+            return 'question';
+        }
+        if (this.isThreadBusy(id)) {
+            const isToolRunning = this.liveTurns.get(id)?.toolCalls?.some(call => call.running && !call.agent);
+            return isToolRunning ? 'waiting' : 'working';
+        }
+        return this.unseenDone.has(id) ? 'done' : undefined;
+    }
+
     /** Models the harnesses offer (empty until `init` lists them, or if they list none). */
     get models(): readonly HarnessModel[] {
         return this._models;
@@ -314,7 +330,12 @@ export class ChatController extends WatchableBase {
 
     /** True when the user has unsent text or pictures in the special "new conversation" draft. */
     get hasNewConversationDraft(): boolean {
-        const entry = this.drafts.get(NEW_CONVERSATION_KEY);
+        return this.hasDraft(NEW_CONVERSATION_KEY);
+    }
+
+    /** True when the conversation `id` has unsent text or pictures in its composer. */
+    hasDraft(id: string): boolean {
+        const entry = this.drafts.get(id);
         return Boolean(entry && (entry.text.trim().length > 0 || entry.pictures.length > 0));
     }
 
@@ -478,9 +499,9 @@ export class ChatController extends WatchableBase {
         }
     }
 
-    private async makeThread(run?: AbortController, type?: string): Promise<ThreadMeta> {
+    private async makeThread(run?: AbortController, type?: string, title = t('New chat')): Promise<ThreadMeta> {
         const seq = ++this.selectSeq;
-        const meta = this.makeMeta(makeId('thr'), t('New chat'), type);
+        const meta = this.makeMeta(makeId('thr'), title, type);
         await this.store.saveThreadMeta(meta);
         await this.refreshThreads();
         if (run) {
@@ -526,6 +547,7 @@ export class ChatController extends WatchableBase {
             return;
         }
         this._activeThreadId = id;
+        this.unseenDone.delete(id);
         this._activeType = meta.type ?? DEFAULT_TYPE;
         this._turns = win.turns;
         this._windowStartIndex = win.startIndex;
@@ -597,7 +619,8 @@ export class ChatController extends WatchableBase {
         this.runs.set(key, run);
         this.notify();
         try {
-            const threadId = this._activeThreadId ?? (await this.makeThread(run)).id;
+            const threadId = this._activeThreadId
+                ?? (await this.makeThread(run, undefined, makePromptTitle(text))).id;
             if (threadId !== key) {
                 this.runs.delete(key);
             }
@@ -810,6 +833,7 @@ export class ChatController extends WatchableBase {
         this.panels.delete(id);
         this.followupQueues.delete(id);
         this.drafts.delete(id);
+        this.unseenDone.delete(id);
         this.history = this.history.filter(key => key !== id);
         this.persistDrafts();
 
@@ -1309,6 +1333,9 @@ export class ChatController extends WatchableBase {
         } finally {
             this.runs.delete(threadId);
             this.liveTurns.delete(threadId);
+            if (threadId !== this._activeThreadId) {
+                this.unseenDone.add(threadId);
+            }
             this.notify();
         }
     }
@@ -1559,6 +1586,7 @@ export class ChatController extends WatchableBase {
                 }, timeoutDelay);
             }
             this.pendingQuestions.set(record.id, entry);
+            this.notify();
             return Promise.resolve({ ...record });
         }
 
@@ -1597,6 +1625,7 @@ export class ChatController extends WatchableBase {
             }
 
             this.pendingQuestions.set(record.id, entry);
+            this.notify();
         });
     }
 
@@ -1792,6 +1821,7 @@ export class ChatController extends WatchableBase {
         }
         entry.cleanupAbort?.();
         entry.cleanupAbort = undefined;
+        this.notify();
     }
 
     private cancelQuestionsForTurns(turnIds: ReadonlySet<string>): void {
@@ -2036,6 +2066,18 @@ function cleanGeneratedTitle(raw: string): string {
     }
     const unquoted = firstLine.replace(/^["'`]+|["'`]+$/g, '').trim();
     return unquoted.length > 80 ? `${unquoted.slice(0, 80).trim()}…` : unquoted;
+}
+
+/** Makes a conversation title from the first line of `prompt`, cut at a word near 50
+ *  characters. */
+function makePromptTitle(prompt: string): string | undefined {
+    const firstLine = prompt.trim().split(/\r?\n/, 1)[0].replace(/\s+/g, ' ');
+    if (firstLine.length <= PROMPT_TITLE_LENGTH) {
+        return firstLine || undefined;
+    }
+    const cut = firstLine.slice(0, PROMPT_TITLE_LENGTH);
+    const lastSpace = cut.lastIndexOf(' ');
+    return `${lastSpace > PROMPT_TITLE_LENGTH / 2 ? cut.slice(0, lastSpace) : cut}…`;
 }
 
 let idCounter = 0;

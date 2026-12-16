@@ -1444,6 +1444,82 @@ describe('conversation isolation', () => {
     });
 });
 
+describe('thread status', () => {
+    it('is Working, then Waiting while a tool runs, then Done until the thread is opened', async () => {
+        const toolStarted = makeGate();
+        const toolGate = makeGate();
+        const ctrl = makeOneToolController(async () => {
+            toolStarted.open();
+            await toolGate.promise;
+            return { ok: true, text: 'ok' };
+        });
+        const thread = await ctrl.newThread();
+        const sent = ctrl.send('Go');
+        expect(ctrl.getThreadStatus(thread.id)).toBe('working');
+        await toolStarted.promise;
+        expect(ctrl.getThreadStatus(thread.id)).toBe('waiting');
+        await ctrl.newThread();
+        toolGate.open();
+        await sent;
+        expect(ctrl.getThreadStatus(thread.id)).toBe('done');
+        await ctrl.selectThread(thread.id);
+        expect(ctrl.getThreadStatus(thread.id)).toBeUndefined();
+    });
+
+    it('is Question while a question awaits an answer', async () => {
+        const ctrl = makeOneToolController(async (_args, ctx) => {
+            const record = await ctx.askUser({ question: 'Proceed?' });
+            return { ok: true, text: record.answer ?? '' };
+        });
+        const thread = await ctrl.newThread();
+        const notified: Array<string | undefined> = [];
+        ctrl.subscribe(() => notified.push(ctrl.getThreadStatus(thread.id)));
+        const sent = ctrl.send('Go');
+        await vi.waitFor(() => expect(notified.at(-1)).toBe('question'));
+        const question = ctrl.turns.at(-1)!.questions![0];
+        await ctrl.answerQuestion(question.id, 'Yes');
+        await sent;
+        expect(notified.at(-1)).toBeUndefined();
+    });
+
+    it('reports whether a thread has an unsent draft', async () => {
+        const ctrl = new ChatController({ provider: makeReplyProvider(), store: makeMemoryStore() });
+        const thread = await ctrl.newThread();
+        ctrl.setComposerDraft('  ');
+        expect(ctrl.hasDraft(thread.id)).toBe(false);
+        ctrl.setComposerDraft('unsent');
+        expect(ctrl.hasDraft(thread.id)).toBe(true);
+    });
+
+    it('titles a new conversation after the start of its first prompt', async () => {
+        const ctrl = new ChatController({ provider: makeReplyProvider(), store: makeMemoryStore(), autoTitle: false });
+        await ctrl.send('Fix the flaky login test\nIt fails on CI');
+        ctrl.startNewConversation();
+        await ctrl.send('Please refactor the thread list so that each row shows three lines of text');
+        expect(ctrl.threads.map(thread => thread.title).sort()).toEqual([
+            'Fix the flaky login test',
+            'Please refactor the thread list so that each row…',
+        ]);
+    });
+
+    function makeOneToolController(execute: ToolDefinition['execute']): ChatController {
+        const { provider } = makeScriptedProvider(async function* (_request, call) {
+            if (call === 1) {
+                yield { kind: 'tool_call', id: 't1', name: 'tool', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+            } else {
+                yield* reply('Finished');
+            }
+        });
+        const plugins = [makeToolPlugin('tool', execute)];
+        return new ChatController({ provider, store: makeMemoryStore(), autoTitle: false, plugins });
+    }
+
+    function makeReplyProvider(): InferenceProvider {
+        return makeScriptedProvider(() => reply('Hi')).provider;
+    }
+});
+
 describe('navigation', () => {
     const page = { id: 'page', title: 'Page', type: 'page' };
 

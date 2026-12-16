@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
+import { ThreadList } from '../components/ThreadList.js';
 import { ChatController } from '../core/ChatController.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
 import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
@@ -454,8 +455,8 @@ describe('AgentChat end-to-end UI', () => {
         controller.setWorkingFolder('/repo/beta');
         await controller.send('B');
         const { container } = render(<AgentChat controller={controller} />);
-        const folderName = () => container.querySelector(`[data-thread-id="${alphaId}"] .arc-thread-folder-name`);
-        expect(folderName()).toHaveTextContent(/^alpha$/);
+        const folderName = () => container.querySelector(`[data-thread-id="${alphaId}"] .arc-thread-path-tail`);
+        expect(folderName()).toHaveTextContent(/^\/alpha$/);
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
         fireEvent.click(await screen.findByRole('checkbox', { name: 'Group by working folder' }));
         expect(folderName()).toBeNull();
@@ -584,6 +585,78 @@ describe('AgentChat end-to-end UI', () => {
         expect(controller2.hasNewConversationDraft).toBe(true);
         expect(controller2.composerDraft).toBe('Unsent prompt I do not want to lose');
     });
+});
+
+describe('ThreadList rows', () => {
+    it('show the working folder, status, draft tint and harness badge', async () => {
+        let release!: () => void;
+        const released = new Promise<void>(resolve => {
+            release = resolve;
+        });
+        const provider: InferenceProvider = {
+            id: 'mock',
+            async *streamChat() {
+                await released;
+                yield { kind: 'content', text: 'Reply' };
+            },
+        };
+        const controller = new ChatController({
+            provider, store: makeMemoryStore(), autoTitle: false, draftStorageKey: false,
+            initialWorkingFolder: 'C:\\AI-models\\agentic-react-chat',
+        });
+        await controller.init();
+        const { container } = render(<ThreadList controller={controller} />);
+        const sent = controller.send('First prompt');
+        const row = await waitFor(() => getThreadRow(container, 'First prompt'));
+        expect(row.querySelector('.arc-thread-path-head')).toHaveTextContent('C:\\AI-models');
+        expect(row.querySelector('.arc-thread-path-tail')).toHaveTextContent('\\agentic-react-chat');
+        expect(row.querySelector('.arc-thread-status')).toHaveTextContent('Working');
+
+        await act(async () => {
+            controller.startNewConversation();
+            release();
+            await sent;
+        });
+        expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-status')).toHaveTextContent('Done');
+        expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-harness')).toHaveTextContent('MO');
+
+        await act(() => controller.selectThread(controller.threads[0].id));
+        act(() => controller.setComposerDraft('Unsent'));
+        expect(getThreadRow(container, 'First prompt')).toHaveClass('arc-has-draft');
+        expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-status')).toBeNull();
+    });
+
+    it('show Ctrl+N on unsettled threads while Ctrl is held, and Ctrl+N opens one', async () => {
+        const controller = new ChatController({
+            provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false, draftStorageKey: false,
+        });
+        await controller.init();
+        for (const prompt of ['one', 'two', 'three']) {
+            controller.startNewConversation();
+            await controller.send(prompt);
+        }
+        await controller.setSettled(controller.threads.find(thread => thread.title === 'two')!.id, true);
+        const { container } = render(<ThreadList controller={controller} />);
+
+        fireEvent.keyDown(window, { key: 'Control', ctrlKey: true });
+        const rows = [...container.querySelectorAll('.arc-thread-item:not(.arc-settled)')];
+        expect(rows.map(row => row.querySelector('.arc-thread-hotkey')?.textContent)).toEqual(['Ctrl+1', 'Ctrl+2']);
+        expect(getThreadRow(container, 'two')).not.toHaveTextContent('Ctrl+');
+
+        fireEvent.keyDown(window, { key: '2', ctrlKey: true });
+        await waitFor(() => expect(rows[1]).toHaveClass('arc-active'));
+        fireEvent.keyUp(window, { key: 'Control' });
+        expect(container).not.toHaveTextContent('Ctrl+');
+    });
+
+    function getThreadRow(container: HTMLElement, title: string): HTMLElement {
+        const rows = [...container.querySelectorAll<HTMLElement>('.arc-thread-item')];
+        const row = rows.find(item => item.querySelector('.arc-thread-title')?.textContent === title);
+        if (!row) {
+            throw new Error(`No thread row titled ${title}`);
+        }
+        return row;
+    }
 });
 
 /** Makes a provider whose first reply works (reasoning, two tool calls and a line between them)

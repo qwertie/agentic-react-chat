@@ -25,6 +25,8 @@ export interface ChatColors {
     tip?: string;
     tipBg?: string;
     ok?: string;
+    /** Color of the Question status of conversations in `ThreadList`. */
+    question?: string;
     /** Faint bar color in the left gutter indicating hidden context size. */
     contextBarBg?: string;
     /** Background tint for detected repeated phrases. */
@@ -79,6 +81,7 @@ export const lightColors: ChatColors = {
     tip: '#047857',
     tipBg: 'rgba(16, 185, 129, 0.11)',
     ok: '#15803d',
+    question: '#0d9488',
     contextBarBg: '#e2e8f0',
     repeatBg: 'rgba(245, 158, 11, 0.08)',
     draftThreadBg: '#fef9c3',
@@ -109,6 +112,7 @@ export const darkColors: ChatColors = {
     tip: '#34d399',
     tipBg: 'rgba(52, 211, 153, 0.12)',
     ok: '#4ade80',
+    question: '#2dd4bf',
     contextBarBg: '#222',
     repeatBg: 'rgba(251, 191, 36, 0.07)',
     draftThreadBg: 'rgba(234, 179, 8, 0.18)',
@@ -162,6 +166,7 @@ const COLOR_VAR_MAP: Record<Exclude<keyof ChatColors, 'colorScheme'>, string> = 
     tip: '--arc-tip',
     tipBg: '--arc-tip-bg',
     ok: '--arc-ok',
+    question: '--arc-question',
     contextBarBg: '--arc-context-bar-bg',
     repeatBg: '--arc-repeat-bg',
     draftThreadBg: '--arc-draft-bg',

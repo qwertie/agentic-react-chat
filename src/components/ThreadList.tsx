@@ -6,7 +6,7 @@ import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
-import type { ThreadMeta, ThreadSearchHit } from '../types.js';
+import type { ThreadMeta, ThreadSearchHit, ThreadStatus } from '../types.js';
 
 /** Props for `ThreadList`. */
 export interface ThreadListProps {
@@ -25,6 +25,14 @@ type ThreadNode =
     | { kind: 'thread'; thread: ThreadMeta };
 
 const DRAFT_KEY = '__new__';
+/** Number of threads that Ctrl+1, Ctrl+2... open. */
+const HOTKEY_COUNT = 8;
+const STATUS_LABELS: Record<ThreadStatus, string> = {
+    working: 'Working',
+    waiting: 'Waiting',
+    question: 'Question',
+    done: 'Done',
+};
 
 interface ContextMenuState {
     threadId: string;
@@ -35,10 +43,13 @@ interface ContextMenuState {
 /** Sidebar listing threads with full-conversation search, inline rename, a right-click context
  *  menu (Settle, Rename, Archive, Delete) and a Back button. Active and settled threads go in
  *  two `TreeList`s, which group them under working folders if `controller.groupByFolder`, and
- *  which share one selection: the active thread (none if it is unlisted). */
+ *  which share one selection: the active thread (none if it is unlisted). Each thread row shows
+ *  its working folder (unless grouped), status, title, preview and harness, and is tinted if
+ *  it has an unsent draft. Holding Ctrl numbers the first active threads, which Ctrl+1, Ctrl+2...
+ *  open. */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     const controller = useWatched(p.controller);
-    const { icons } = useChatConfig();
+    const { icons, harnessIcons } = useChatConfig();
 
     const [menu, setMenu] = useState<ContextMenuState | undefined>(undefined);
     const [renamingId, setRenamingId] = useState<string | undefined>(undefined);
@@ -93,6 +104,41 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
 
     const selectedKey = controller.activeThreadId ?? DRAFT_KEY;
     const selection = useMemo(() => new Set([selectedKey]), [selectedKey]);
+
+    const [isCtrlHeld, setCtrlHeld] = useState(false);
+    const hotkeyThreadIds = getHotkeyThreadIds(activeNodes, expandedFolders);
+    const hotkeyThreadIdsRef = useRef(hotkeyThreadIds);
+    hotkeyThreadIdsRef.current = hotkeyThreadIds;
+
+    useEffect(() => {
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('keyup', updateCtrlHeld);
+        window.addEventListener('blur', handleBlur);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('keyup', updateCtrlHeld);
+            window.removeEventListener('blur', handleBlur);
+        };
+
+        function handleKeyDown(event: KeyboardEvent) {
+            updateCtrlHeld(event);
+            const threadId = isCtrlOnly(event) && /^\d$/.test(event.key)
+                ? hotkeyThreadIdsRef.current[Number(event.key) - 1]
+                : undefined;
+            if (threadId) {
+                event.preventDefault();
+                void controller.selectThread(threadId);
+            }
+        }
+
+        function updateCtrlHeld(event: KeyboardEvent) {
+            setCtrlHeld(isCtrlOnly(event));
+        }
+
+        function handleBlur() {
+            setCtrlHeld(false);
+        }
+    }, [controller]);
 
     useEffect(() => {
         if (!menu) {
@@ -343,6 +389,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         const isRenaming = renamingId === thread.id;
         const hit = hasSearch ? hitByThreadId.get(thread.id) : undefined;
         const previewText = getThreadSubtitle(thread, hit);
+        const folder = controller.groupByFolder ? undefined : thread.workingFolder;
 
         return (
             <div
@@ -355,6 +402,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     'arc-thread-item',
                     isActive && 'arc-active',
                     thread.settled && 'arc-settled',
+                    controller.hasDraft(thread.id) && 'arc-has-draft',
                 )}
                 onKeyDown={e => {
                     if (!isRenaming && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -367,6 +415,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     setMenu({ threadId: thread.id, x: e.clientX, y: e.clientY });
                 }}
             >
+                {folder && renderFolderPath(folder)}
                 {isRenaming ? (
                     <input
                         ref={renameInputRef}
@@ -389,23 +438,45 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                         }}
                     />
                 ) : (
-                    <div className="arc-thread-title">
-                        {!controller.groupByFolder && thread.workingFolder && (
-                            <span className="arc-thread-folder-name" title={thread.workingFolder}>
-                                {getBaseName(thread.workingFolder)}
-                            </span>
-                        )}
-                        {thread.title}
-                    </div>
+                    <div className="arc-thread-title">{thread.title}</div>
                 )}
 
-                {(previewText || thread.archived) && (
+                {(previewText || thread.archived || thread.harness) && (
                     <div className="arc-thread-meta">
                         {thread.archived && <span>[{t('Archived')}]</span>}
                         {previewText && <span>{previewText}</span>}
+                        {thread.harness && renderHarnessBadge(thread.harness, thread.model)}
                     </div>
                 )}
+                {renderCorner(thread.id)}
             </div>
+        );
+    }
+
+    /** Renders the Ctrl+N hint while Ctrl is held, or else the thread's status. */
+    function renderCorner(threadId: string) {
+        const hotkeyIndex = isCtrlHeld ? hotkeyThreadIds.indexOf(threadId) : -1;
+        if (hotkeyIndex >= 0) {
+            return (
+                <span className="arc-thread-corner arc-thread-hotkey">
+                    {t('Ctrl+{n}', { n: hotkeyIndex + 1 })}
+                </span>
+            );
+        }
+        const status = controller.getThreadStatus(threadId);
+        return status && (
+            <span className={cx('arc-thread-corner arc-thread-status', `arc-${status}`)}>
+                {t(STATUS_LABELS[status])}
+            </span>
+        );
+    }
+
+    function renderHarnessBadge(harnessId: string, model: string | undefined) {
+        const name = controller.harnesses.find(harness => harness.id === harnessId)?.name ?? harnessId;
+        return (
+            <span className="arc-thread-harness" title={model ? `${name} · ${model}` : name}>
+                {harnessIcons?.[harnessId] ?? name.slice(0, 2).toUpperCase()}
+            </span>
         );
     }
 
@@ -462,6 +533,17 @@ function makeThreadNodes(threads: readonly ThreadMeta[], groupByFolder: boolean,
     return [...folders].map(([path, list]) => ({ kind: 'folder', path, settled, threads: list }));
 }
 
+/** Gets the IDs of the first threads shown in `nodes`, which Ctrl+1, Ctrl+2... open. */
+function getHotkeyThreadIds(nodes: readonly ThreadNode[], expandedFolders: ReadonlySet<string>): string[] {
+    const ids = nodes.flatMap(node => {
+        if (node.kind === 'folder') {
+            return expandedFolders.has(getNodeKey(node)) ? node.threads.map(thread => thread.id) : [];
+        }
+        return node.kind === 'thread' ? [node.thread.id] : [];
+    });
+    return ids.slice(0, HOTKEY_COUNT);
+}
+
 function getChildNodes(node: ThreadNode): ThreadNode[] | undefined {
     return node.kind === 'folder' ? node.threads.map(thread => ({ kind: 'thread', thread })) : undefined;
 }
@@ -479,8 +561,25 @@ function renderIndent(this: TreeItemProps<ThreadNode, string>) {
     return this.item.depth > 0 ? <span className="arc-thread-indent" /> : null;
 }
 
+function isCtrlOnly(event: KeyboardEvent): boolean {
+    return event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+}
+
 function getBaseName(path: string): string {
     return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+}
+
+/** Renders `path` on one line, eliding the middle if needed so its last folder stays visible
+ *  (CSS can only elide the end of a text, so the head is elided before the last folder). */
+function renderFolderPath(path: string) {
+    const trimmed = path.replace(/(?<=[^\\/:])[\\/]+$/, '');
+    const [, head, tail] = /^(.*?)([\\/]?[^\\/]*)$/.exec(trimmed)!;
+    return (
+        <div className="arc-thread-path" title={path}>
+            <span className="arc-thread-path-head">{head}</span>
+            <span className="arc-thread-path-tail">{tail}</span>
+        </div>
+    );
 }
 
 function getThreadSubtitle(thread: ThreadMeta, hit: ThreadSearchHit | undefined): string | undefined {

@@ -43,6 +43,9 @@ export interface FileEditorRenderProps {
 export interface ChatConfigValue {
     theme?: ChatTheme | string;
     icons?: ChatIcons;
+    /** Icons of harnesses by `AgentHarness.id`, shown on `ThreadList` rows (default: the first
+     *  two letters of the harness's name). */
+    harnessIcons?: Readonly<Record<string, ReactNode>>;
     translator?: TranslatorFn;
     markdownRenderers?: MarkdownRenderers;
     outputPlugins?: readonly OutputPlugin[];
@@ -76,11 +79,14 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
         ...(p.streamRenderIntervalMs !== undefined && { streamRenderIntervalMs: p.streamRenderIntervalMs }),
         ...(p.streamSpanIntervalMs !== undefined && { streamSpanIntervalMs: p.streamSpanIntervalMs }),
         ...((p.icons || outer.icons) && { icons: { ...outer.icons, ...p.icons } }),
+        ...((p.harnessIcons || outer.harnessIcons) && {
+            harnessIcons: { ...outer.harnessIcons, ...p.harnessIcons },
+        }),
         ...((p.markdownRenderers || outer.markdownRenderers) && {
             markdownRenderers: { ...outer.markdownRenderers, ...p.markdownRenderers },
         }),
     }), [
-        outer, p.theme, p.icons, p.translator, p.markdownRenderers, p.outputPlugins,
+        outer, p.theme, p.icons, p.harnessIcons, p.translator, p.markdownRenderers, p.outputPlugins,
         p.postProcessors, p.renderPanelTabs, p.renderFileEditor, p.fileContextActions,
         p.streamRenderIntervalMs, p.streamSpanIntervalMs,
     ]);

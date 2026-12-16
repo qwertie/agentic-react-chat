@@ -23,6 +23,7 @@
     --arc-tip: #047857;
     --arc-tip-bg: rgba(16, 185, 129, 0.11);
     --arc-ok: #15803d;
+    --arc-question: #0d9488;
     --arc-context-bar-bg: #e2e8f0;
     --arc-repeat-bg: rgba(245, 158, 11, 0.08);
     --arc-draft-bg: #fef9c3;
@@ -274,10 +275,12 @@
     gap: 2px;
 }
 
+/* Lines span both columns, except the first, which leaves the right column to the corner */
 .arc-thread-item {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 6px;
+    row-gap: 2px;
     padding: 7px 9px;
     border-radius: var(--arc-radius-sm);
     cursor: pointer;
@@ -295,21 +298,33 @@
     border-color: rgba(37, 99, 235, 0.25);
 }
 
+.arc-thread-item > * {
+    grid-column: 1 / -1;
+}
+
+.arc-thread-item > :first-child {
+    grid-column: 1;
+}
+
 .arc-thread-item.arc-settled {
     opacity: 0.72;
 }
 
-.arc-thread-item.arc-thread-draft {
+/* The unsent new conversation, and threads whose composer holds an unsent draft */
+.arc-thread-item.arc-thread-draft,
+.arc-thread-item.arc-has-draft {
     background: var(--arc-draft-bg);
     border-color: var(--arc-draft-border);
 }
 
-.arc-thread-item.arc-thread-draft:hover {
+.arc-thread-item.arc-thread-draft:hover,
+.arc-thread-item.arc-has-draft:hover {
     background: var(--arc-draft-bg);
     filter: brightness(0.97);
 }
 
-.arc-thread-item.arc-thread-draft.arc-active {
+.arc-thread-item.arc-thread-draft.arc-active,
+.arc-thread-item.arc-has-draft.arc-active {
     background: var(--arc-draft-bg);
     border-color: var(--arc-draft-border);
     box-shadow: inset 3px 0 0 var(--arc-draft-border);
@@ -323,11 +338,81 @@
     text-overflow: ellipsis;
 }
 
-/* The working folder at the start of a thread's title, when threads aren't grouped by folder */
-.arc-thread-folder-name {
-    margin-right: 6px;
+/* The working folder above a thread's title, elided before its last folder */
+.arc-thread-path {
+    display: flex;
+    min-width: 0;
     font-size: 11px;
-    font-weight: 400;
+    color: var(--arc-text-muted);
+    white-space: nowrap;
+}
+
+.arc-thread-path-head,
+.arc-thread-path-tail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.arc-thread-path-tail {
+    flex: none;
+    max-width: 100%;
+}
+
+/* The status or Ctrl+N hint at the top right of a thread */
+.arc-thread-corner {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.arc-thread-status.arc-working {
+    color: var(--arc-accent);
+}
+
+.arc-thread-status.arc-working::before {
+    content: '';
+    width: 9px;
+    height: 9px;
+    border: 1.5px dashed currentColor;
+    border-radius: 50%;
+    animation: arc-spin 2s linear infinite;
+}
+
+.arc-thread-status.arc-waiting {
+    color: var(--arc-text);
+}
+
+.arc-thread-status.arc-question {
+    color: var(--arc-question);
+}
+
+.arc-thread-status.arc-done {
+    color: var(--arc-ok);
+}
+
+.arc-thread-hotkey {
+    color: var(--arc-text-muted);
+}
+
+/* The harness of a thread's latest prompt, at the right of its last line */
+.arc-thread-meta > .arc-thread-harness {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 16px;
+    margin-left: auto;
+    padding: 0 3px;
+    border-radius: 8px;
+    background: var(--arc-surface-subtle);
+    font-size: 9px;
+    font-weight: 600;
     color: var(--arc-text-muted);
 }
 
@@ -338,6 +423,12 @@
     font-size: 11px;
     color: var(--arc-text-muted);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.arc-thread-meta > span {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -1072,6 +1163,12 @@
 /* Text streamed in since the last Markdown render */
 .arc-md-fresh {
     animation: arc-fade-in 0.4s ease-out;
+}
+
+@keyframes arc-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 @keyframes arc-fade-in {
