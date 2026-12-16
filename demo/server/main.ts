@@ -37,8 +37,19 @@ vite = await createViteServer({
 });
 
 const port = Number(args.port);
+const url = `http://localhost:${port}/`;
+demo.server.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EADDRINUSE') {
+        throw error;
+    }
+    // Most likely the demo is already running, so show it instead of starting another
+    console.error(`Port ${port} is in use (is the demo already running?). Use --port to pick another.`);
+    if (args.open) {
+        openInBrowser(url);
+    }
+    void vite?.close().finally(() => process.exit(1));
+});
 demo.server.listen(port, '127.0.0.1', () => {
-    const url = `http://localhost:${port}/`;
     console.log(`agentic-react-chat demo: ${url}`);
     console.log(`Data: ${dataDir}`);
     console.log(`Default working folder: ${defaultFolder}`);
