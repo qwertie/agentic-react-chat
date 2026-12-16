@@ -1027,6 +1027,7 @@
     z-index: 2;
     flex-shrink: 0;
     margin-top: var(--arc-toolbar-shift);
+    margin-left: -4px;
     pointer-events: none;
 }
 
@@ -1039,7 +1040,7 @@
 .arc-chat-toolbar-buttons {
     display: flex;
     justify-content: flex-start;
-    gap: 2px;
+    gap: 0;
 }
 
 .arc-chat-toolbar-buttons > * {
