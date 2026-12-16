@@ -117,10 +117,9 @@ function makeSearchPatterns(query: string): SearchPattern[] {
 function findMatchRanges(text: string, patterns: readonly SearchPattern[]): [number, number][] {
     const ranges: [number, number][] = [];
     for (const { anywhere } of patterns) {
-        // Look ahead so overlapping occurrences also contribute to the highlighted range.
-        const global = new RegExp(`(?=(${anywhere.source}))`, 'giu');
+        const global = new RegExp(anywhere.source, 'giu');
         for (const match of text.matchAll(global)) {
-            ranges.push([match.index, match.index + match[1].length]);
+            ranges.push([match.index, match.index + match[0].length]);
         }
     }
     ranges.sort((a, b) => a[0] - b[0]);

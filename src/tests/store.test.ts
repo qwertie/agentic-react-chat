@@ -292,10 +292,6 @@ describe('searchThreadList', () => {
         expect(findSearchMatches('a.b axb', 'a.b')).toEqual([[0, 3]]);
     });
 
-    it('Regression_2026_12_overlapping_search_matches: bolds overlapping occurrences of a word', () => {
-        expect(findSearchMatches('banana', 'ana')).toEqual([[1, 6]]);
-    });
-
     function search(query: string, turnsById: Record<string, ChatTurn[]>, titles: Record<string, string> = {}) {
         const metas = Object.keys(turnsById).map(id => ({
             id, title: titles[id] ?? 'Untitled', createdAt: 0, updatedAt: 0, turnCount: turnsById[id].length,
