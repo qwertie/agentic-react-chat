@@ -83,6 +83,9 @@ export interface QuestionRecord {
     /** Details shown as code, e.g. the command the harness wants to run. */
     detail?: string;
     options?: string[];
+    /** Options whose choice removes the card once answered, when the rest of the transcript
+     *  already shows the outcome (e.g. "Allow" on a permission request beside its tool call). */
+    hideIfChosen?: string[];
     allowFreeText?: boolean;
     allowMultiple?: boolean;
     /** Non-blocking mode: agent kept working while awaiting an answer. */

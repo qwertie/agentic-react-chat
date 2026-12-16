@@ -17,6 +17,8 @@ export async function askPermission(
         ...request,
         source: 'harness',
         options: [ALLOW, ALLOW_ALWAYS, DENY],
+        // The tool call shows that it ran; a session-wide approval stays visible as a record
+        hideIfChosen: [ALLOW],
         allowFreeText: true,
     });
     const choice = record.status === 'answered' ? record.selectedOptions?.[0] : undefined;

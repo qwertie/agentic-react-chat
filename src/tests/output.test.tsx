@@ -962,6 +962,49 @@ describe('QuestionCard', () => {
         expect(onAnswer).toHaveBeenCalledWith('q1', 'CUDA, CPU: release mode', ['CUDA', 'CPU']);
     });
 
+    it('answers a single-select question with one click, including any typed text', () => {
+        const onAnswer = vi.fn();
+        const record: QuestionRecord = {
+            id: 'q3', question: 'Favorite color?', options: ['Red', 'Blue'], createdAt: 0, status: 'pending',
+        };
+        render(<QuestionCard record={record} onAnswer={onAnswer} />);
+
+        fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), { target: { value: 'navy' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Blue' }));
+        expect(onAnswer).toHaveBeenCalledWith('q3', 'Blue: navy', ['Blue']);
+    });
+
+    it('hides a card answered with one of its hideIfChosen options', () => {
+        const record: QuestionRecord = {
+            id: 'q4', question: 'Run ls?', options: ['Allow', 'Deny'], hideIfChosen: ['Allow'],
+            createdAt: 0, status: 'pending',
+        };
+        const { container, rerender } = render(<QuestionCard record={record} />);
+        expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument();
+
+        rerender(<QuestionCard record={{
+            ...record, status: 'answered', answer: 'Allow', selectedOptions: ['Allow'],
+        }} />);
+        expect(container).toBeEmptyDOMElement();
+
+        rerender(<QuestionCard record={{ ...record, status: 'answered', answer: 'Deny', selectedOptions: ['Deny'] }} />);
+        expect(screen.getByText('Deny')).toBeInTheDocument();
+    });
+
+    it('Regression_2026_12_answers choices-only questions without a Submit button', () => {
+        const onAnswer = vi.fn();
+        const record: QuestionRecord = {
+            id: 'q5', question: 'Proceed?', options: ['Yes', 'No'], allowFreeText: false,
+            createdAt: 0, status: 'pending',
+        };
+        render(<QuestionCard record={record} onAnswer={onAnswer} />);
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+        expect(onAnswer).toHaveBeenCalledExactlyOnceWith('q5', 'Yes', ['Yes']);
+    });
+
     it('renders settled summaries for answered, timed_out, and cancelled states', () => {
         const base: QuestionRecord = {
             id: 'q2',

@@ -1657,22 +1657,48 @@
 .arc-question-card {
     margin-left: var(--arc-gutter-width);
     padding: 12px 14px;
-    border: 1px solid var(--arc-accent);
+    border: 1px solid var(--arc-border-strong);
+    border-left: 3px solid var(--arc-accent);
     border-radius: var(--arc-radius);
     background: var(--arc-surface);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
 }
 
 .arc-question-harness {
-    border-color: var(--arc-warning);
-    border-style: dashed;
+    border-left-color: var(--arc-warning);
+}
+
+.arc-question-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
+.arc-question-prompt {
+    font-weight: 500;
+}
+
+.arc-question-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--arc-text-muted);
 }
 
 .arc-question-source {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--arc-warning-bg);
     color: var(--arc-warning);
-    font-size: 0.85em;
+}
+
+.arc-question-countdown {
+    font-variant-numeric: tabular-nums;
 }
 
 .arc-question-detail {
@@ -1687,10 +1713,67 @@
     white-space: pre-wrap;
 }
 
+.arc-question-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 .arc-question-options {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+}
+
+.arc-question-option:hover:not(:disabled) {
+    border-color: var(--arc-accent);
+    background: var(--arc-accent-soft);
+}
+
+.arc-question-option.arc-question-option-selected {
+    border-color: var(--arc-accent);
+    background: var(--arc-accent-soft);
+    color: var(--arc-accent);
+}
+
+.arc-question-reply {
+    display: flex;
+    gap: 6px;
+}
+
+.arc-question-input {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 10px;
+    border: 1px solid var(--arc-border-strong);
+    border-radius: var(--arc-radius-sm);
+    background: var(--arc-bg);
+    color: var(--arc-text);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+}
+
+.arc-question-input:focus {
+    border-color: var(--arc-accent);
+}
+
+.arc-question-settled {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.arc-question-status-label {
+    color: var(--arc-text-muted);
+}
+
+.arc-question-answer {
+    padding: 1px 8px;
+    border-radius: var(--arc-radius-sm);
+    background: var(--arc-accent-soft);
 }
 
 .arc-html-link {
