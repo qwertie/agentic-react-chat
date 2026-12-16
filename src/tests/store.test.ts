@@ -259,18 +259,18 @@ describe('searchThreadList', () => {
         expect(hits[0].snippets).toEqual(['an apple that is red']);
     });
 
-    it('ranks prompts first, then whole words, then earlier matches', () => {
+    it('ranks prompts first, then whole words, then newer threads', () => {
+        // Later threads are newer
         const hits = search('pix', {
             agentWhole: [user('hi'), agent('pix')],
-            promptPartialLate: [user('hi'), agent('ok'), user('pixel')],
-            promptWholeLate: [user('hi'), agent('ok'), user('a pix')],
-            promptPartialEarly: [user('pixel'), agent('ok'), user('hi')],
-            promptWholeEarly: [user('pix!'), agent('ok'), user('hi')],
+            promptPartialOld: [user('pixel')],
+            promptWholeOld: [user('a pix')],
+            promptPartialNew: [agent('ok'), user('pixel')],
+            promptWholeNew: [agent('ok'), user('pix!')],
             titleOnly: [user('hi')],
         }, { titleOnly: 'Partial: pixie' });
         expect(hits.map(hit => hit.threadId)).toEqual([
-            'promptWholeEarly', 'promptWholeLate', 'promptPartialEarly', 'titleOnly', 'promptPartialLate',
-            'agentWhole',
+            'promptWholeNew', 'promptWholeOld', 'titleOnly', 'promptPartialNew', 'promptPartialOld', 'agentWhole',
         ]);
         expect(hits.find(hit => hit.threadId === 'titleOnly')?.snippets).toEqual([]);
     });
@@ -293,8 +293,8 @@ describe('searchThreadList', () => {
     });
 
     function search(query: string, turnsById: Record<string, ChatTurn[]>, titles: Record<string, string> = {}) {
-        const metas = Object.keys(turnsById).map(id => ({
-            id, title: titles[id] ?? 'Untitled', createdAt: 0, updatedAt: 0, turnCount: turnsById[id].length,
+        const metas = Object.keys(turnsById).map((id, index) => ({
+            id, title: titles[id] ?? 'Untitled', createdAt: 0, updatedAt: index, turnCount: turnsById[id].length,
         }));
         return searchThreadList(metas, id => turnsById[id], query);
     }

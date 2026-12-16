@@ -2,8 +2,8 @@ import type { ChatTurn, ThreadMeta, ThreadSearchHit } from '../types.js';
 
 /** Searches `threads` for `query`, whose words must all appear in one paragraph, and returns hits
  *  in order of relevance: threads matched in a prompt (or the title) before those matched only
- *  in agent messages, then whole-word matches before partial-word ones, then earlier matches
- *  before later ones. Ties keep the order of `threads`. */
+ *  in agent messages, then whole-word matches before partial-word ones, then the most recently
+ *  updated first. */
 export function searchThreadList(
     threads: readonly ThreadMeta[],
     getTurns: (threadId: string) => readonly ChatTurn[],
@@ -13,14 +13,15 @@ export function searchThreadList(
     if (patterns.length === 0) {
         return [];
     }
-    const ranked: { hit: ThreadSearchHit; rank: MatchRank }[] = [];
+    const ranked: { hit: ThreadSearchHit; rank: MatchRank; updatedAt: number }[] = [];
     for (const meta of threads) {
         const result = matchThreadSearch(meta, getTurns(meta.id), patterns);
         if (result) {
-            ranked.push(result);
+            ranked.push({ ...result, updatedAt: meta.updatedAt });
         }
     }
-    return ranked.sort((a, b) => compareRanks(a.rank, b.rank)).map(({ hit }) => hit);
+    ranked.sort((a, b) => compareRanks(a.rank, b.rank) || b.updatedAt - a.updatedAt);
+    return ranked.map(({ hit }) => hit);
 }
 
 /** Finds the `[start, end)` ranges of `text` where any word of `query` appears, sorted and
@@ -37,8 +38,6 @@ const CONTEXT_AFTER = 65;
 interface MatchRank {
     isPrompt: boolean;
     isWholeWord: boolean;
-    /** Approximate location in the thread, from 0 (title or first turn) to 1. */
-    location: number;
 }
 
 /** A query word, as a regex that finds it anywhere and one that finds it as a whole word. */
@@ -57,13 +56,13 @@ function matchThreadSearch(
     const snippetParagraphs: string[] = [];
     let lastParagraph: string | undefined;
 
-    visit(meta.title, true, 0, false);
-    turns.forEach((turn, i) => {
+    visit(meta.title, true, false);
+    for (const turn of turns) {
         const isPrompt = turn.role === 'user' && turn.sender !== 'harness';
         for (const paragraph of turn.content.split(/\n\s*\n/)) {
-            visit(paragraph, isPrompt, i / turns.length, true);
+            visit(paragraph, isPrompt, true);
         }
-    });
+    }
 
     if (!best) {
         return undefined;
@@ -76,14 +75,14 @@ function matchThreadSearch(
 
     /** Records `text` if it contains every query word. The title isn't a snippet since the
      *  thread list shows it anyway. */
-    function visit(text: string, isPrompt: boolean, location: number, isSnippet: boolean) {
+    function visit(text: string, isPrompt: boolean, isSnippet: boolean) {
         const paragraph = text.replace(/\s+/g, ' ').trim();
         if (!patterns.every(p => p.anywhere.test(paragraph))) {
             return;
         }
         matchCount += 1;
         const isWholeWord = patterns.every(p => p.wholeWord.test(paragraph));
-        const rank = { isPrompt, isWholeWord, location };
+        const rank = { isPrompt, isWholeWord };
         if (!best || compareRanks(rank, best) < 0) {
             best = rank;
         }
@@ -98,9 +97,7 @@ function matchThreadSearch(
 }
 
 function compareRanks(a: MatchRank, b: MatchRank): number {
-    return Number(b.isPrompt) - Number(a.isPrompt)
-        || Number(b.isWholeWord) - Number(a.isWholeWord)
-        || a.location - b.location;
+    return Number(b.isPrompt) - Number(a.isPrompt) || Number(b.isWholeWord) - Number(a.isWholeWord);
 }
 
 function makeSearchPatterns(query: string): SearchPattern[] {
