@@ -1,12 +1,14 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
-import { ChatController } from '../core/ChatController.js';
+import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js';
+import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { makeTerminalHost, type Pty, type SpawnPty } from '../harness-node/terminal-host.js';
 import type { MessageSocket } from '../socket.js';
 import { makeMemoryStore } from '../store/memory-store.js';
+import { makeMemorySettingsStorage } from '../store/settings-store.js';
 import { makeRemoteTerminals } from '../terminals/remote-terminals.js';
 import type { TerminalBackend, TerminalSession } from '../terminals/terminal-types.js';
 import type { AgentHarness, HarnessBilling } from '../types.js';
@@ -123,78 +125,75 @@ describe('makeTerminalHost and makeRemoteTerminals', () => {
     });
 });
 
-describe('ChatController terminals', () => {
-    it('opens a terminal tab that types its input once, and kills it when closed', () => {
+describe('ThreadViewModel terminals', () => {
+    it('opens a terminal pane that types its input once, and kills it when closed', async () => {
         const terminals = makeFakeBackend();
-        const controller = new ChatController({ provider: makeNullProvider(), store: makeMemoryStore(), terminals });
-        controller.openTerminalTab('Sign in', 'codex login\r');
-        const tab = controller.panelTabs[0];
-        expect(tab).toMatchObject({ kind: 'terminal', title: 'Sign in' });
-        expect(controller.rightPanelOpen).toBe(true);
-        expect(controller.takeTerminalInput(tab.id)).toBe('codex login\r');
-        expect(controller.takeTerminalInput(tab.id)).toBeUndefined();
-        controller.closePanelTab(tab.id);
-        expect(terminals.killed).toEqual([tab.id]);
+        const thread = await startChat({ provider: makeNullProvider(), store: makeMemoryStore(), terminals });
+        thread.openTerminal('Sign in', 'codex login\r');
+        const pane = thread.panes.panes[0];
+        expect(pane).toMatchObject({ kind: 'terminal', title: 'Sign in' });
+        expect(thread.panes.isOpen('right')).toBe(true);
+        expect(thread.takeTerminalInput(pane.id)).toBe('codex login\r');
+        expect(thread.takeTerminalInput(pane.id)).toBeUndefined();
+        thread.panes.close(pane.id);
+        expect(terminals.killed).toEqual([pane.id]);
     });
 
-    it('Regression_2026_12_E gives successive unsent conversations separate BottomTray terminals', async () => {
-        const controller = new ChatController({
+    it('Regression_2026_12_E gives successive new conversations separate BottomTray terminals', async () => {
+        const thread = await startChat({
             provider: makeNullProvider(), store: makeMemoryStore(), terminals: makeFakeBackend(), autoTitle: false,
         });
-        await controller.init();
-        controller.setBottomTrayOpen(true);
-        const first = controller.trayTerminalId;
-        await controller.send('hi');
-        expect(controller.trayTerminalId).toBe(first);
-        controller.startNewConversation();
-        expect(controller.trayTerminalId).not.toBe(first);
+        thread.setBottomTrayOpen(true);
+        const first = getTrayTerminalId(thread);
+        await thread.send('hi');
+        expect(getTrayTerminalId(thread)).toBe(first);
+        const next = await thread.vm.newThread();
+        next.setBottomTrayOpen(true);
+        expect(getTrayTerminalId(next)).not.toBe(first);
     });
 
-    it('Regression_2026_12_F forgets unsent terminal input when its tab or conversation closes', async () => {
-        const controller = new ChatController({
+    it('Regression_2026_12_F forgets unsent terminal input when its pane or conversation closes', async () => {
+        const thread = await startChat({
             provider: makeNullProvider(), store: makeMemoryStore(), terminals: makeFakeBackend(),
         });
-        controller.openTerminalTab('Sign in', 'codex login\r');
-        const closedTab = controller.panelTabs[0].id;
-        controller.closePanelTab(closedTab);
-        expect(controller.takeTerminalInput(closedTab)).toBeUndefined();
-        controller.openTerminalTab('Sign in', 'codex login\r');
-        const discardedTab = controller.panelTabs[0].id;
-        controller.discardNewConversationDraft(controller.activeKey);
-        expect(controller.takeTerminalInput(discardedTab)).toBeUndefined();
+        thread.openTerminal('Sign in', 'codex login\r');
+        const closedPane = thread.panes.panes[0].id;
+        thread.panes.close(closedPane);
+        expect(thread.takeTerminalInput(closedPane)).toBeUndefined();
+        thread.openTerminal('Sign in', 'codex login\r');
+        const deletedPane = thread.panes.panes[0].id;
+        await thread.vm.deleteThread(thread.id);
+        expect(thread.takeTerminalInput(deletedPane)).toBeUndefined();
     });
 
     it('Regression_2026_12_G kills a saved conversation\'s tray terminal after reloading', async () => {
         const terminals = makeFakeBackend();
         const store = makeMemoryStore();
         const options = { provider: makeNullProvider(), store, terminals, autoTitle: false };
-        const first = new ChatController(options);
-        await first.init();
+        const first = await startChat(options);
         await first.send('hi');
-        const threadId = first.activeThreadId!;
         first.setBottomTrayOpen(true);
-        const terminalId = first.trayTerminalId;
-        const reloaded = new ChatController(options);
-        await reloaded.init();
-        await reloaded.deleteThread(threadId);
+        const terminalId = getTrayTerminalId(first);
+        const reloaded = await startChat(options);
+        await reloaded.vm.deleteThread(first.id);
         expect(terminals.killed).toEqual([terminalId]);
     });
 
     it('keeps the BottomTray open per conversation, and kills its terminal with the conversation', async () => {
         const terminals = makeFakeBackend();
-        const controller = new ChatController({ provider: makeNullProvider(), store: makeMemoryStore(), terminals });
-        await controller.init();
-        await controller.send('hi');
-        const threadId = controller.activeThreadId!;
-        controller.setBottomTrayOpen(true);
-        const terminalId = controller.trayTerminalId;
-        controller.startNewConversation();
-        expect(controller.bottomTrayOpen).toBe(false);
-        await controller.selectThread(threadId);
-        expect(controller.bottomTrayOpen).toBe(true);
-        expect(controller.trayTerminalId).toBe(terminalId);
-        await controller.deleteThread(threadId);
-        expect(terminals.killed).toEqual([terminalId]);
+        const thread = await startChat({ provider: makeNullProvider(), store: makeMemoryStore(), terminals });
+        const vm = thread.vm;
+        await thread.send('hi');
+        thread.setBottomTrayOpen(true);
+        const terminalId = getTrayTerminalId(thread);
+        const next = await vm.newThread();
+        expect(next.isBottomTrayOpen).toBe(false);
+        await vm.select(thread.id);
+        expect(vm.active!.isBottomTrayOpen).toBe(true);
+        expect(getTrayTerminalId(vm.active!)).toBe(terminalId);
+        expect(terminals.killed).not.toContain(terminalId);
+        await vm.deleteThread(thread.id);
+        expect(terminals.killed.filter(id => id === terminalId)).toEqual([terminalId]);
     });
 });
 
@@ -212,36 +211,44 @@ describe('ChatToolbar, BottomTray and FreshRightSidebarMenu', () => {
                 },
             }),
         };
-        const controller = new ChatController({
-            harnesses: [harness], store: makeMemoryStore(), autoTitle: false, terminals: makeFakeBackend(),
-        });
-        const { container } = render(<AgentChat controller={controller} />);
-        await controller.send('go');
+        const terminals = makeFakeBackend();
+        const thread = await startChat({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false, terminals });
+        const { container } = render(<AgentChat vm={thread.vm} />);
+        await act(() => thread.send('go'));
 
         fireEvent.click(screen.getByRole('button', { name: 'Show terminal' }));
-        expect(container.querySelector('.arc-bottom-tray')).toBeInTheDocument();
+        const tray = container.querySelector<HTMLElement>('.arc-bottom-tray')!;
+        expect(tray).toBeInTheDocument();
+        expect(within(tray).getByRole('tab', { name: /Terminal/ })).toHaveAttribute('aria-selected', 'true');
+        expect(thread.panes.getPanes('bottom').map(pane => pane.id)).toEqual([getTrayTerminalId(thread)]);
         fireEvent.click(screen.getByRole('button', { name: 'Hide terminal', pressed: true }));
+        expect(container.querySelector('.arc-bottom-tray')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Show terminal' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Hide bottom tray' }));
         expect(container.querySelector('.arc-bottom-tray')).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: 'Show right panel' }));
         const menu = container.querySelector<HTMLElement>('.arc-fresh-sidebar-menu')!;
         expect(within(menu).getByRole('group', { name: 'Subagent:' })).toHaveTextContent('helper');
         fireEvent.click(within(menu).getByRole('button', { name: 'helper' }));
-        await waitFor(() => expect(controller.panelTabs).toMatchObject([{ kind: 'subagent' }]));
-        controller.closePanelTab(controller.panelTabs[0].id);
-        controller.setRightPanelOpen(true);
+        await waitFor(() => expect(thread.panes.getPanes('right')).toMatchObject([{ kind: 'subagent' }]));
+        act(() => {
+            thread.panes.close(thread.panes.getPanes('right')[0].id);
+            thread.panes.setOpen('right', true);
+        });
         fireEvent.click(await screen.findByRole('button', { name: 'Open terminal' }));
-        expect(controller.panelTabs).toMatchObject([{ kind: 'terminal', title: 'Terminal' }]);
+        const [pane] = thread.panes.getPanes('right');
+        expect(pane).toMatchObject({ kind: 'terminal', title: 'Terminal' });
     });
 
-    it('hides "Subagent:" and the terminal button when there are neither', () => {
-        const controller = new ChatController({ provider: makeNullProvider(), store: makeMemoryStore() });
-        controller.setRightPanelOpen(true);
-        const { container } = render(<AgentChat controller={controller} />);
+    it('hides "Subagent:" and the terminal button when there are neither', async () => {
+        const thread = await startChat({ provider: makeNullProvider(), store: makeMemoryStore() });
+        thread.panes.setOpen('right', true);
+        const { container } = render(<AgentChat vm={thread.vm} />);
         expect(screen.queryByRole('button', { name: 'Show terminal' })).toBeNull();
         expect(container.querySelector('.arc-fresh-sidebar-menu')).toHaveTextContent('Nothing to show here yet.');
         fireEvent.click(screen.getByRole('button', { name: 'Close right panel' }));
-        expect(controller.rightPanelOpen).toBe(false);
+        expect(thread.panes.isOpen('right')).toBe(false);
     });
 
     it('offers to sign in to a harness that bills an API key, in a terminal', async () => {
@@ -252,19 +259,31 @@ describe('ChatToolbar, BottomTray and FreshRightSidebarMenu', () => {
             getBilling: async () => billing,
             openSession: () => ({ async *run() {} }),
         };
-        const controller = new ChatController({
+        const thread = await startChat({
             harnesses: [harness], store: makeMemoryStore(), terminals: makeFakeBackend(),
         });
-        await controller.init();
-        render(<AgentChat controller={controller} />);
+        render(<AgentChat vm={thread.vm} />);
         fireEvent.click(screen.getByTitle('Model and effort'));
         fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
-        const tab = controller.panelTabs[0];
-        expect(tab).toMatchObject({ kind: 'terminal', title: 'Sign in: Codex' });
+        const pane = thread.panes.panes[0];
+        expect(pane).toMatchObject({ kind: 'terminal', title: 'Sign in: Codex' });
         // Before the terminal (which loads xterm.js first) takes it
-        expect(controller.takeTerminalInput(tab.id)).toBe('codex login\r');
+        expect(thread.takeTerminalInput(pane.id)).toBe('codex login\r');
     });
 });
+
+/** Makes a view model with settings in memory, initializes it, and returns its selected (new)
+ *  conversation. */
+async function startChat(options: ArcViewModelOptions): Promise<ThreadViewModel> {
+    const vm = new ArcViewModel({ settingsStorage: makeMemorySettingsStorage(), ...options });
+    await vm.init();
+    return vm.active!;
+}
+
+/** Gets the id of the terminal in the BottomTray of `thread`. */
+function getTrayTerminalId(thread: ThreadViewModel): string | undefined {
+    return thread.panes.getPanes('bottom').find(pane => pane.kind === 'terminal')?.id;
+}
 
 /** A terminal host with fake shells, and a `makeRemoteTerminals` connected to it. */
 function makeRemoteSetup(start?: () => FakePty) {
@@ -331,18 +350,23 @@ class FakePty implements Pty {
     }
 }
 
-/** A backend whose terminals do nothing, recording which ones were killed. */
-function makeFakeBackend(): TerminalBackend & { killed: string[] } {
+/** A backend whose terminals do nothing, recording which ones were opened and killed. */
+function makeFakeBackend(): TerminalBackend & { opened: string[]; killed: string[] } {
+    const opened: string[] = [];
     const killed: string[] = [];
     return {
+        opened,
         killed,
-        open: () => ({
-            write() {},
-            resize() {},
-            onData: () => () => {},
-            onExit: () => () => {},
-            detach() {},
-        }),
+        open: ({ id }) => {
+            opened.push(id);
+            return {
+                write() {},
+                resize() {},
+                onData: () => () => {},
+                onExit: () => () => {},
+                detach() {},
+            };
+        },
         kill: id => killed.push(id),
     };
 }

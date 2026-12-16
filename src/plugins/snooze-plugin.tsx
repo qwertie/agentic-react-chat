@@ -50,19 +50,19 @@ export function makeSnoozePlugin(options: SnoozePluginOptions = {}): ThreadListP
                 snoozeUntil(thread, ctx, undefined);
             }
         },
-        renderSettings(controller) {
-            const times = controller.getSetting(SNOOZE_TIMES_SETTING, defaultTimes);
+        renderSettings(vm) {
+            const times = vm.settings.get(SNOOZE_TIMES_SETTING, defaultTimes);
             const unknown = splitTimeSpecs(times).filter(spec => !resolveTimeSpec(spec));
             return (
                 <SettingTextField key="snooze" label={t('Snooze times')} value={times}
                     hint={unknown.length > 0 && t('Not understood: {specs}', { specs: unknown.join(', ') })}
-                    onCommit={value => controller.setSetting(SNOOZE_TIMES_SETTING, value)} />
+                    onCommit={value => vm.settings.set(SNOOZE_TIMES_SETTING, value)} />
             );
         },
     };
 
-    function getTimeSpecs({ controller }: ThreadListContext): string[] {
-        return splitTimeSpecs(controller.getSetting(SNOOZE_TIMES_SETTING, defaultTimes));
+    function getTimeSpecs({ vm }: ThreadListContext): string[] {
+        return splitTimeSpecs(vm.settings.get(SNOOZE_TIMES_SETTING, defaultTimes));
     }
 }
 
@@ -78,8 +78,8 @@ function isWoke(thread: ThreadMeta, { now }: ThreadListContext): boolean {
     return thread.snoozedUntil !== undefined && thread.snoozedUntil <= now;
 }
 
-function snoozeUntil(thread: ThreadMeta, { controller }: ThreadListContext, time: number | undefined): void {
-    void controller.updateThreadMeta(thread.id, { snoozedUntil: time });
+function snoozeUntil(thread: ThreadMeta, { vm }: ThreadListContext, time: number | undefined): void {
+    void vm.catalog.update(thread.id, { snoozedUntil: time });
 }
 
 function splitTimeSpecs(list: string): string[] {

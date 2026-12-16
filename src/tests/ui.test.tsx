@@ -6,7 +6,9 @@ import { AgentChat } from '../components/AgentChat.js';
 import { Composer } from '../components/Composer.js';
 import { SettingsView } from '../components/SettingsView.js';
 import { ThreadList } from '../components/ThreadList.js';
-import { ChatController } from '../core/ChatController.js';
+import type { PaneKinds } from '../components/pane-kinds.js';
+import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js';
+import { makeFilePane, makeHtmlPane } from '../core/panes.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
 import { CODEX_ICON } from '../harnesses/harness-icons.js';
 import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
@@ -14,6 +16,7 @@ import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeRemoteWorkspacePlugin } from '../plugins/remote-workspace.js';
 import { GROUP_WORKING_SETTING } from '../plugins/section-plugins.js';
 import { makeMemoryStore } from '../store/memory-store.js';
+import { makeMemorySettingsStorage } from '../store/settings-store.js';
 import { InfoTip } from '../widgets/InfoTip.js';
 import type { AgentHarness, ChatTurn, InferenceEvent, InferenceProvider, ThreadMeta, ToolPlugin } from '../types.js';
 
@@ -44,15 +47,14 @@ function makeMockProvider(replyText = 'See `src/app.ts` and `Widget`.'): Inferen
 
 describe('AgentChat end-to-end UI', () => {
     it('sends a prompt, shows metrics, rewinds a user turn, and toggles sidebar in place', async () => {
-        const store = makeMemoryStore();
-        const controller = new ChatController({
+        const vm = await startVm({
             provider: makeMockProvider('Hello from mock!'),
-            store,
+            store: makeMemoryStore(),
             autoTitle: false,
             plugins: [makeQuestionPlugin(), makeHtmlPreviewPlugin()],
         });
 
-        const { container } = render(<AgentChat controller={controller} />);
+        const { container } = render(<AgentChat vm={vm} />);
         const textarea = screen.getByRole('textbox', { name: /message/i });
         expect(textarea.closest('.arc-message-list')).toBeTruthy();
         fireEvent.change(textarea, { target: { value: 'Hi agent' } });
@@ -82,7 +84,7 @@ describe('AgentChat end-to-end UI', () => {
     it('retries a failed response from its error box', async () => {
         let failNext = true;
         const provider = makeMockProvider('Recovered');
-        const controller = new ChatController({
+        const vm = await startVm({
             provider: {
                 ...provider,
                 streamChat(request) {
@@ -96,8 +98,8 @@ describe('AgentChat end-to-end UI', () => {
             store: makeMemoryStore(),
             autoTitle: false,
         });
-        render(<AgentChat controller={controller} />);
-        await controller.send('Hi');
+        render(<AgentChat vm={vm} />);
+        await act(() => vm.active!.send('Hi'));
 
         const alert = await screen.findByRole('alert');
         expect(alert).toHaveTextContent('No model is loaded');
@@ -109,18 +111,11 @@ describe('AgentChat end-to-end UI', () => {
     });
 
     it('shows plugins\' items in the thread right-click menu and moves settled threads to a section', async () => {
-        const store = makeMemoryStore();
-        const controller = new ChatController({
-            provider: makeMockProvider('ok'),
-            store,
-            autoTitle: false,
-        });
-        await controller.init();
-        await controller.send('First thread');
-        await controller.newThread();
-        await controller.send('Second thread');
+        const vm = await startVm({ provider: makeMockProvider('ok'), store: makeMemoryStore(), autoTitle: false });
+        await vm.active!.send('First thread');
+        await (await vm.newThread()).send('Second thread');
 
-        const { container } = render(<AgentChat controller={controller} />);
+        const { container } = render(<AgentChat vm={vm} />);
         await waitFor(() => {
             expect(container.querySelectorAll('.arc-thread-item').length).toBeGreaterThanOrEqual(2);
         });
@@ -148,14 +143,14 @@ describe('AgentChat end-to-end UI', () => {
             fileContextActions: [{ id: 'vscode', label: 'Open in VS Code', run: openInCode }],
         });
 
-        const controller = new ChatController({
+        const vm = await startVm({
             provider: makeMockProvider('Check `src/app.ts` and `Widget`.'),
             store: makeMemoryStore(),
             autoTitle: false,
             plugins: [remotePlugin, makeQuestionPlugin(), makeHtmlPreviewPlugin()],
         });
 
-        render(<AgentChat controller={controller} />);
+        render(<AgentChat vm={vm} />);
         const textarea = screen.getByRole('textbox', { name: /message/i });
         fireEvent.change(textarea, { target: { value: 'find widget' } });
         fireEvent.keyDown(textarea, { key: 'Enter' });
@@ -179,10 +174,10 @@ describe('AgentChat end-to-end UI', () => {
     });
 
     it('Regression_2026_12_6 adds and resizes a note beside its own paragraph', async () => {
-        const controller = new ChatController({ provider: makeMockProvider('First paragraph.\n\nSecond paragraph.'),
+        const vm = await startVm({ provider: makeMockProvider('First paragraph.\n\nSecond paragraph.'),
             store: makeMemoryStore() });
-        await controller.send('test');
-        render(<AgentChat controller={controller} />);
+        await vm.active!.send('test');
+        render(<AgentChat vm={vm} />);
         const first = screen.getByText('First paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
         const second = screen.getByText('Second paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
         expect(within(second).queryByRole('button', { name: 'Add note' })).toBeNull();
@@ -199,15 +194,15 @@ describe('AgentChat end-to-end UI', () => {
 
     it('Regression_2026_12_4 places the folder picker after archived folder choices', async () => {
         const pickFolder = vi.fn(async () => '/picked');
-        const controller = new ChatController({
+        const vm = await startVm({
             provider: makeMockProvider(), store: makeMemoryStore(),
             plugins: [makeRemoteWorkspacePlugin({ baseUrl: '/workspace', pickFolder })],
         });
-        controller.setWorkingFolder('/archived');
-        const archived = await controller.newThread();
-        await controller.archiveThread(archived.id, true);
-        controller.setWorkingFolder('/current');
-        render(<AgentChat controller={controller} />);
+        const archived = vm.active!;
+        archived.setWorkingFolder('/archived');
+        await vm.archiveThread(archived.id, true);
+        vm.active!.setWorkingFolder('/current');
+        render(<AgentChat vm={vm} />);
         fireEvent.click(screen.getByRole('button', { name: 'Show working folders' }));
         await screen.findByRole('option', { name: '/archived' });
         const choices = screen.getAllByRole('option').filter(el => el.closest('[role=listbox]'));
@@ -230,11 +225,10 @@ describe('AgentChat end-to-end UI', () => {
             },
         };
         const options = { provider, store, autoTitle: false };
-        const writer = new ChatController(options);
-        await writer.send('test');
-        const reader = new ChatController(options);
-        await reader.init();
-        const { container } = render(<AgentChat controller={reader} />);
+        const writer = await startVm(options);
+        await writer.active!.send('test');
+        const reader = await startVm(options);
+        const { container } = render(<AgentChat vm={reader} />);
         expect(container.querySelector('.arc-turn-assistant')?.textContent).toMatch(/Before.*example.*After/s);
         for (const paragraph of ['Before', 'After']) {
             const block = screen.getByText(paragraph, { selector: '.arc-md-p' }).closest('.arc-block')!;
@@ -244,16 +238,15 @@ describe('AgentChat end-to-end UI', () => {
     });
 
     it('wraps finished work in a "Worked for" group, collapsed unless a member was expanded', async () => {
-        const controller = new ChatController({
-            provider: makeWorkerProvider(), store: makeMemoryStore(), autoTitle: false,
-        });
-        await controller.send('test');
-        const { container } = render(<AgentChat controller={controller} />);
+        const vm = await startVm({ provider: makeWorkerProvider(), store: makeMemoryStore(), autoTitle: false });
+        const thread = vm.active!;
+        await thread.send('test');
+        const { container } = render(<AgentChat vm={vm} />);
         expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for \d+s$/);
         expect(screen.queryByText('Checking more.')).toBeNull();
         expect(screen.getByText('Here is the answer.')).toBeInTheDocument();
 
-        await controller.setBlockAnnotation(controller.turns[1].id, 'tool:c1', { collapsed: false });
+        act(() => thread.setBlockAnnotation(thread.turns[1].id, 'tool:c1', { collapsed: false }));
         expect(await screen.findByText('Checking more.')).toBeInTheDocument();
 
         fireEvent.click(container.querySelector('.arc-work-group .arc-block-header')!);
@@ -261,14 +254,12 @@ describe('AgentChat end-to-end UI', () => {
     });
 
     it('labels work from turns recorded without part timestamps "Worked for awhile"', async () => {
-        const controller = new ChatController({
-            provider: makeWorkerProvider(), store: makeMemoryStore(), autoTitle: false,
-        });
-        await controller.send('test');
-        for (const part of controller.turns[1].parts!) {
+        const vm = await startVm({ provider: makeWorkerProvider(), store: makeMemoryStore(), autoTitle: false });
+        await vm.active!.send('test');
+        for (const part of vm.active!.turns[1].parts!) {
             delete part.at;
         }
-        const { container } = render(<AgentChat controller={controller} />);
+        const { container } = render(<AgentChat vm={vm} />);
         expect(container.querySelector('.arc-work-group .arc-collapsed-line')).toHaveTextContent(/^Worked for awhile$/);
     });
 
@@ -280,18 +271,18 @@ describe('AgentChat end-to-end UI', () => {
                 { id: 'haiku', name: 'Haiku', efforts: ['low'] },
             ],
         };
-        const controller = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
-        await controller.init();
-        await controller.send('one');
-        const { container } = render(<AgentChat controller={controller} />);
+        const vm = await startVm({ provider, store: makeMemoryStore(), autoTitle: false });
+        const thread = vm.active!;
+        await thread.send('one');
+        const { container } = render(<AgentChat vm={vm} />);
         expect(container.querySelector('.arc-handoff')).toBeNull();
 
         pickModel('Haiku');
-        expect(controller.model).toBe('haiku');
+        expect(thread.model).toBe('haiku');
         const efforts = within(screen.getByRole('listbox', { name: 'Effort' })).getAllByRole('option');
         expect(efforts.map(option => option.textContent)).toEqual(['Default', 'Low']);
 
-        await controller.send('two');
+        await act(() => thread.send('two'));
         const handoff = 'Model handoff: Opus → Haiku';
         await waitFor(() => expect(container.querySelector('.arc-handoff')).toHaveTextContent(handoff));
     });
@@ -319,9 +310,9 @@ describe('AgentChat end-to-end UI', () => {
     });
 
     it('Bug_2026_12_modelPopupBounds keeps the effort list inside the viewport and supports the keyboard', async () => {
-        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
-        await controller.init();
-        render(<Composer controller={controller} />);
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
+        const thread = vm.active!;
+        render(<Composer thread={thread} />);
         const getBounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
             .mockReturnValue(new DOMRect(window.innerWidth - 100, 0, 300, 200));
         fireEvent.click(screen.getByTitle('Model and effort'));
@@ -334,7 +325,7 @@ describe('AgentChat end-to-end UI', () => {
         const off = screen.getByRole('option', { name: 'Off' });
         expect(off).toHaveFocus();
         fireEvent.keyDown(off, { key: 'Enter' });
-        expect(controller.effort).toBe('none');
+        expect(thread.effort).toBe('none');
         expect(screen.queryByRole('dialog', { name: 'Model and effort' })).toBeNull();
         expect(screen.getByTitle('Model and effort')).toHaveFocus();
     });
@@ -348,9 +339,8 @@ describe('AgentChat end-to-end UI', () => {
                 { id: 'sonnet', name: 'Sonnet' },
             ],
         };
-        const controller = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
-        await controller.init();
-        render(<><SettingsView controller={controller} /><Composer controller={controller} /></>);
+        const vm = await startVm({ provider, store: makeMemoryStore(), autoTitle: false });
+        render(<><SettingsView vm={vm} /><Composer thread={vm.active!} /></>);
 
         fireEvent.click(screen.getByRole('tab', { name: 'mock' }));
         fireEvent.click(screen.getByRole('switch', { name: 'Sonnet' }));
@@ -362,7 +352,7 @@ describe('AgentChat end-to-end UI', () => {
         const defaultModel = screen.getByRole('combobox', { name: 'Default model' });
         expect(listOptions(defaultModel)).toEqual(['Opus', 'Haiku']);
         selectOption(defaultModel, 'Haiku');
-        expect(controller.getDefaultModel('mock')).toBe('haiku');
+        expect(vm.models.getDefaultModel('mock')).toBe('haiku');
         selectOption(defaultModel, 'Opus');
 
         expect(screen.getByTitle('Model and effort')).toHaveTextContent('Opus · High');
@@ -392,11 +382,11 @@ describe('AgentChat end-to-end UI', () => {
             makeApiHarness({ ...makeMockProvider(), id: 'openai' }, { name: 'OpenAI' }),
             makeApiHarness({ ...makeMockProvider(), id: 'local' }, { name: 'Local llama' }),
         ];
-        const controller = new ChatController({ harnesses, store: makeMemoryStore(), autoTitle: false });
-        await controller.init();
-        controller.setDefaultModel('mock', 'big');
-        await controller.send('one');
-        const { container } = render(<AgentChat controller={controller} />);
+        const vm = await startVm({ harnesses, store: makeMemoryStore(), autoTitle: false });
+        const thread = vm.active!;
+        vm.models.setDefaultModel('mock', 'big');
+        await thread.send('one');
+        const { container } = render(<AgentChat vm={vm} />);
         fireEvent.click(screen.getByTitle('Model and effort'));
         const harnessList = screen.getByRole('listbox', { name: 'Harness' });
         expect(listOptionNames(harnessList)).toEqual(['Thinker', 'Mock Agent', 'OpenAI', 'Local llama']);
@@ -410,11 +400,11 @@ describe('AgentChat end-to-end UI', () => {
         expect(container.querySelector('.arc-unseen')).toBeNull();
 
         fireEvent.click(within(harnessList).getByRole('option', { name: 'Mock Agent' }));
-        expect(controller.harness.id).toBe('mock');
-        expect(controller.model).toBe('big');
+        expect(thread.harness.id).toBe('mock');
+        expect(thread.model).toBe('big');
         expect(listOptions(screen.getByRole('listbox', { name: 'Model' }))).toEqual(['Small', 'Big']);
         expect(container.querySelector('.arc-unseen')).toHaveAttribute('title', "This isn't visible to the agent");
-        await controller.send('two');
+        await act(() => thread.send('two'));
         await waitFor(() => expect(container.querySelector('.arc-handoff')).toHaveTextContent('Thinker → Mock'));
     });
 
@@ -433,9 +423,10 @@ describe('AgentChat end-to-end UI', () => {
                 stopAgent: agentId => stopped.push(agentId),
             }),
         };
-        const controller = new ChatController({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false });
-        const run = controller.send('go');
-        const { container } = render(<AgentChat controller={controller} />);
+        const vm = await startVm({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false });
+        const thread = vm.active!;
+        const run = thread.send('go');
+        const { container } = render(<AgentChat vm={vm} />);
         await waitFor(() => expect(container.querySelector('.arc-subagent')).toHaveTextContent('helperRunning'));
         const subagent = container.querySelector<HTMLElement>('.arc-subagent')!;
         fireEvent.click(within(subagent).getByRole('button', { name: 'Open' }));
@@ -444,11 +435,11 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.click(within(subagent).getByRole('button', { name: 'Stop' }));
         expect(stopped).toEqual(['t1']);
 
-        act(() => controller.closePanelTab(controller.panelTabs[0].id));
+        act(() => thread.panes.close(thread.panes.getPanes('right')[0].id));
         // Clicking the selected conversation shows its subagents, and again hides them
         expect(container.querySelector('.arc-thread-subagent')).toBeNull();
         const parentRow = () => container.querySelector<HTMLElement>(
-            `.arc-thread-item[data-thread-id="${controller.activeThreadId}"]`)!;
+            `.arc-thread-item[data-thread-id="${vm.activeId}"]`)!;
         fireEvent.click(parentRow());
         fireEvent.click(parentRow());
         expect(container.querySelector('.arc-thread-subagent')).toBeNull();
@@ -459,36 +450,33 @@ describe('AgentChat end-to-end UI', () => {
         const getIndentDepth = (el: Element) =>
             el.parentElement!.querySelector<HTMLElement>('.arc-thread-indent')?.style.getPropertyValue('--arc-depth');
         expect(getIndentDepth(row)).toBe('1');
-        act(() => controller.setGroupByFolder(true));
+        act(() => vm.setGroupByFolder(true));
         expect(getIndentDepth(parentRow())).toBe('1');
         expect(getIndentDepth(container.querySelector('.arc-thread-subagent')!)).toBe('2');
-        act(() => controller.setGroupByFolder(false));
+        act(() => vm.setGroupByFolder(false));
         fireEvent.click(row);
         await waitFor(() => expect(container.querySelector('.arc-subagent-tab')).toHaveTextContent('Subagent at work'));
 
         const getComposer = () => container.querySelector<HTMLElement>('.arc-composer')!;
         fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop' }));
-        expect(controller.busy).toBe(true);
+        expect(thread.isBusy).toBe(true);
         expect(getComposer()).toHaveTextContent('Also stop 1 running subagent(s)?');
 
         // Bug_2026_12_stopConfirmReset: the confirmation doesn't follow the user to another conversation
-        const threadId = controller.activeThreadId!;
-        act(() => controller.startNewConversation());
+        await act(() => vm.newThread());
         expect(container.querySelector('.arc-thread-subagent')).toBeNull();
-        await act(() => controller.selectThread(threadId));
+        await act(() => vm.select(thread.id));
         expect(getComposer()).not.toHaveTextContent('Also stop');
         fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop' }));
         fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop all' }));
-        await run;
-        expect(controller.turns[1].toolCalls?.[0].agent?.status).toBe('stopped');
+        await act(() => run);
+        expect(thread.turns[1].toolCalls?.[0].agent?.status).toBe('stopped');
     });
 
     it('replaces Generate titles with a Settings button that shows settings in place of the conversation', async () => {
-        const controller = new ChatController({
-            provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false,
-        });
-        await controller.send('One');
-        const { container } = render(<AgentChat controller={controller}
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false });
+        await vm.active!.send('One');
+        const { container } = render(<AgentChat vm={vm}
             renderSettings={items => <>{items}<span>Custom setting</span></>} />);
         expect(screen.queryByText('Generate titles')).toBeNull();
 
@@ -497,7 +485,7 @@ describe('AgentChat end-to-end UI', () => {
         expect(container.querySelector('.arc-message-list')).toBeNull();
         expect(container.querySelector('.arc-active')).toBeNull();
         fireEvent.click(screen.getByRole('switch', { name: 'Generate titles' }));
-        expect(controller.autoTitleEnabled).toBe(true);
+        expect(vm.autoTitleEnabled).toBe(true);
         const followupBehavior = screen.getByRole('combobox', { name: 'Followup behavior' });
         expect([...followupBehavior.querySelectorAll('option')].map(option => option.textContent)).toEqual([
             'Queue message (send when agent stops)',
@@ -506,7 +494,7 @@ describe('AgentChat end-to-end UI', () => {
         ]);
         expect(followupBehavior).toHaveValue('queue');
         fireEvent.change(followupBehavior, { target: { value: 'soon' } });
-        expect(controller.followupMode).toBe('soon');
+        expect(vm.followupMode).toBe('soon');
 
         fireEvent.click(container.querySelector('.arc-thread-item')!);
         await waitFor(() => expect(container.querySelector('.arc-message-list')).toBeTruthy());
@@ -514,27 +502,16 @@ describe('AgentChat end-to-end UI', () => {
     });
 
     it('pins messages sent while busy above the composer, each with Edit, Send soon and Interrupt', async () => {
-        let calls = 0;
-        const provider: InferenceProvider = {
-            id: 'busy',
-            async *streamChat({ signal }) {
-                calls += 1;
-                if (calls === 1) {
-                    yield { kind: 'content', text: 'Working' };
-                    await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
-                    return;
-                }
-                yield { kind: 'content', text: 'Redirected' };
-                yield { kind: 'done', finish: 'stop', metrics: {} };
-            },
-        };
-        const controller = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
-        const { container } = render(<AgentChat controller={controller} />);
+        const vm = await startVm({
+            provider: makeBusyProvider('Redirected'), store: makeMemoryStore(), autoTitle: false,
+        });
+        const thread = vm.active!;
+        const { container } = render(<AgentChat vm={vm} />);
         const textarea = screen.getByRole('textbox', { name: /message/i });
         for (const text of ['first', 'second', 'third']) {
             fireEvent.change(textarea, { target: { value: text } });
             fireEvent.keyDown(textarea, { key: 'Enter' });
-            await waitFor(() => expect(controller.busy).toBe(true));
+            await waitFor(() => expect(thread.isBusy).toBe(true));
         }
         expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
@@ -564,20 +541,47 @@ describe('AgentChat end-to-end UI', () => {
         expect(screen.getByText('second', { selector: '.arc-turn-user .arc-user-bubble' })).toBeInTheDocument();
     });
 
-    it('groups threads by working folder in active and settled trees that share one selection', async () => {
-        const controller = new ChatController({
-            provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false,
+    it('offers Resume for a blank prompt while follow-ups wait after Stop, and Resume delivers them', async () => {
+        const vm = await startVm({
+            provider: makeBusyProvider('Answered'), store: makeMemoryStore(), autoTitle: false,
         });
-        controller.setWorkingFolder('/repo/alpha');
-        await controller.send('A');
-        const alphaId = controller.activeThreadId!;
-        await controller.setSettled(alphaId, true);
-        controller.startNewConversation();
-        controller.setWorkingFolder('/repo/beta');
-        await controller.send('B');
-        const betaId = controller.activeThreadId!;
-        const { container } = render(<AgentChat controller={controller} />);
-        const folderName = () => container.querySelector(`[data-thread-id="${betaId}"] .arc-thread-path-tail`);
+        const thread = vm.active!;
+        const { container } = render(<AgentChat vm={vm} />);
+        const textarea = screen.getByRole('textbox', { name: /message/i });
+        expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+        for (const text of ['first', 'second']) {
+            fireEvent.change(textarea, { target: { value: text } });
+            fireEvent.keyDown(textarea, { key: 'Enter' });
+            await waitFor(() => expect(thread.isBusy).toBe(true));
+        }
+        await waitFor(() => expect(container.querySelectorAll('.arc-followup')).toHaveLength(1));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+        const resume = await screen.findByRole('button', { name: 'Resume' });
+        expect(thread.isBusy).toBe(false);
+        expect(container.querySelectorAll('.arc-followup')).toHaveLength(1);
+        expect(resume).toBeEnabled();
+        expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+
+        fireEvent.click(resume);
+        await waitFor(() => {
+            expect(screen.getByText('Answered', { selector: '.arc-md-p' })).toBeInTheDocument();
+        });
+        expect(screen.getByText('second', { selector: '.arc-turn-user .arc-user-bubble' })).toBeInTheDocument();
+        expect(container.querySelector('.arc-followup')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    });
+
+    it('groups threads by working folder in active and settled trees that share one selection', async () => {
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false });
+        const alpha = vm.active!;
+        alpha.setWorkingFolder('/repo/alpha');
+        await alpha.send('A');
+        await vm.catalog.setSettled(alpha.id, true);
+        const beta = await vm.newThread({ workingFolder: '/repo/beta' });
+        await beta.send('B');
+        const { container } = render(<AgentChat vm={vm} />);
+        const folderName = () => container.querySelector(`[data-thread-id="${beta.id}"] .arc-thread-path-tail`);
         expect(folderName()).toHaveTextContent(/^\/beta$/);
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
         fireEvent.click(await screen.findByRole('switch', { name: 'Group by working folder' }));
@@ -585,7 +589,7 @@ describe('AgentChat end-to-end UI', () => {
 
         const folders = [...container.querySelectorAll('.arc-thread-folder')].map(el => el.textContent);
         expect(folders).toEqual(['beta▾1', 'alpha▾1']);
-        const alphaRow = () => container.querySelector(`[data-thread-id="${alphaId}"]`)!;
+        const alphaRow = () => container.querySelector(`[data-thread-id="${alpha.id}"]`)!;
         fireEvent.click(alphaRow());
         await waitFor(() => expect(alphaRow()).toHaveClass('arc-active'));
         expect(container.querySelectorAll('.arc-active')).toHaveLength(1);
@@ -593,38 +597,36 @@ describe('AgentChat end-to-end UI', () => {
         const alphaFolder = screen.getByRole('button', { name: /alpha.*▾/ });
         fireEvent.click(alphaFolder);
         expect(alphaFolder).toHaveAttribute('aria-expanded', 'false');
-        expect(container.querySelector(`[data-thread-id="${alphaId}"]`)).toBeNull();
+        expect(container.querySelector(`[data-thread-id="${alpha.id}"]`)).toBeNull();
     });
 
     it('Regression_2026_12_8 keeps a rename box while other threads change', async () => {
-        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
-        await controller.send('A');
-        const otherId = controller.activeThreadId!;
-        controller.startNewConversation();
-        await controller.send('B');
-        const { container } = render(<AgentChat controller={controller} />);
-        fireEvent.contextMenu(container.querySelector(`[data-thread-id="${controller.activeThreadId}"]`)!);
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
+        const other = vm.active!;
+        await other.send('A');
+        await (await vm.newThread()).send('B');
+        const { container } = render(<AgentChat vm={vm} />);
+        fireEvent.contextMenu(container.querySelector(`[data-thread-id="${vm.activeId}"]`)!);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
         const input = screen.getByRole('textbox', { name: 'Rename chat' });
-        await controller.renameThread(otherId, 'Renamed elsewhere');
+        await act(() => vm.catalog.rename(other.id, 'Renamed elsewhere'));
         await screen.findByText('Renamed elsewhere');
         expect(screen.getByRole('textbox', { name: 'Rename chat' })).toBe(input);
     });
 
     it('Regression_2026_12_9 keeps settings open when they open during thread creation', async () => {
-        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
-        render(<AgentChat controller={controller} />);
-        const pending = controller.newThread();
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
+        render(<AgentChat vm={vm} />);
+        const pending = vm.newThread();
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-        await pending;
-        await waitFor(() => expect(controller.activeType).toBe('settings'));
+        await act(() => pending);
+        await waitFor(() => expect(vm.active?.type).toBe('settings'));
     });
 
     it('Regression_2026_12_A shows settings without the right panel, and goes back with Back or X', async () => {
-        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
-        await controller.newThread();
-        controller.openPanelTab({ id: 'tab', kind: 'file', title: 'a.ts', path: 'a.ts' });
-        render(<AgentChat controller={controller} />);
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
+        vm.active!.panes.open(makeFilePane('a.ts', 'a.ts'));
+        render(<AgentChat vm={vm} />);
         for (const leave of ['Back', 'Close settings']) {
             fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
             await screen.findByRole('region', { name: 'Settings' });
@@ -635,77 +637,82 @@ describe('AgentChat end-to-end UI', () => {
     });
 
     it('shows conversations of a custom type in their view', async () => {
-        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
-        await controller.newThread('image');
-        render(<AgentChat controller={controller} conversationViews={{ image: () => <p>Image studio</p> }} />);
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
+        await vm.newThread({ type: 'image' });
+        render(<AgentChat vm={vm} conversationViews={{ image: () => <p>Image studio</p> }} />);
         expect(screen.getByText('Image studio')).toBeInTheDocument();
     });
 
-    it('supports pluggable renderPanelTabs', async () => {
-        const controller = new ChatController({
-            provider: makeMockProvider('ok'),
-            store: makeMemoryStore(),
-            autoTitle: false,
-        });
-        controller.openPanelTab({ id: 't1', kind: 'html', title: 'CustomReport.html', path: '/r.html' });
+    it('supports pluggable renderPaneTabs', async () => {
+        const vm = await startVm({ provider: makeMockProvider('ok'), store: makeMemoryStore(), autoTitle: false });
+        vm.active!.panes.open(makeHtmlPane('/r.html', 'CustomReport.html'));
 
         render(
             <AgentChat
-                controller={controller}
-                renderPanelTabs={({ tabs }) => (
-                    <div data-testid="custom-tabs">{tabs.map(t => t.title).join(',')}</div>
+                vm={vm}
+                renderPaneTabs={({ panes }) => (
+                    <div data-testid="custom-tabs">{panes.map(pane => pane.title).join(',')}</div>
                 )}
             />,
         );
         expect(screen.getByTestId('custom-tabs')).toHaveTextContent('CustomReport.html');
     });
 
-    it('shows a yellow-tinted New conversation draft at the top and preserves it across thread & tab switches', async () => {
-        const store = makeMemoryStore();
-        const controller = new ChatController({
-            provider: makeMockProvider('Saved reply'),
-            store,
-            autoTitle: false,
-            draftStorageKey: 'test.arc.drafts',
-        });
-        await controller.init();
-        await controller.send('Existing thread');
+    it('draws panes of a custom kind from paneKinds, as tabs that close', async () => {
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
+        const thread = vm.active!;
+        const paneKinds: PaneKinds = {
+            custom: (pane, paneThread) => (
+                <p>{`${pane.title} ${(pane.data as { size: number }).size} in ${paneThread.id}`}</p>
+            ),
+        };
+        render(<AgentChat vm={vm} paneKinds={paneKinds} />);
+        act(() => thread.panes.open({
+            id: 'chart', kind: 'custom', title: 'Chart', placement: 'right', data: { size: 3 },
+        }));
+        expect(screen.getByText(`Chart 3 in ${thread.id}`)).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: /Chart/ })).toHaveAttribute('aria-selected', 'true');
 
-        const { container, unmount } = render(<AgentChat controller={controller} />);
-        // Click "+" to start a new conversation and type a draft
+        fireEvent.click(screen.getByRole('button', { name: 'Close Chart' }));
+        expect(screen.queryByText(`Chart 3 in ${thread.id}`)).toBeNull();
+        expect(thread.panes.isOpen('right')).toBe(false);
+    });
+
+    it('keeps the unsent prompt of a new conversation, tinting its row, across thread switches and reloads',
+        async () => {
+        const options = { provider: makeMockProvider('Saved reply'), store: makeMemoryStore(), autoTitle: false };
+        const vm = await startVm(options);
+        const existing = vm.active!;
+        await existing.send('Existing thread');
+
+        const { container, unmount } = render(<AgentChat vm={vm} />);
         fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
-        const textarea = screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement;
-        fireEvent.change(textarea, { target: { value: 'Unsent prompt I do not want to lose' } });
+        await waitFor(() => expect(vm.active?.id).not.toBe(existing.id));
+        const draftId = vm.activeId!;
+        const getComposerText = () => (screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value;
+        const getRow = (id: string) => container.querySelector(`.arc-thread-item[data-thread-id="${id}"]`)!;
+        fireEvent.change(screen.getByRole('textbox', { name: /message/i }),
+            { target: { value: 'Unsent prompt I do not want to lose' } });
+        expect(getRow(draftId)).toHaveClass('arc-has-draft');
+        expect(getRow(draftId)).toHaveTextContent('New chat');
 
-        // Yellow-tinted draft item appears as the very first item in ThreadList
-        const items = container.querySelectorAll('.arc-thread-item');
-        expect(items[0]).toHaveClass('arc-thread-draft');
-        expect(items[0].textContent).toContain('New conversation');
-        expect(items[0].textContent).toContain('Unsent prompt I do not want to lose');
+        // Switching to the existing thread shows its own prompt, and keeps the new conversation, which
+        // has an unsent prompt
+        fireEvent.click(getRow(existing.id));
+        await waitFor(() => expect(getComposerText()).toBe(''));
+        await act(() => vm.catalog.settleWrites());
+        expect(getRow(draftId)).toHaveClass('arc-has-draft');
 
-        // Switch to existing thread: composer clears for that thread, draft row stays at top
-        fireEvent.click(items[1]);
-        await waitFor(() => {
-            expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('');
-        });
-        expect(container.querySelector('.arc-thread-item.arc-thread-draft')).toBeTruthy();
+        fireEvent.click(getRow(draftId));
+        await waitFor(() => expect(getComposerText()).toBe('Unsent prompt I do not want to lose'));
 
-        // Click New conversation draft row: restores unsent prompt
-        fireEvent.click(container.querySelector('.arc-thread-item.arc-thread-draft')!);
-        expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value)
-            .toBe('Unsent prompt I do not want to lose');
-
-        // Simulate tab switch (unmount + new controller mounting against same store & localStorage)
+        // As after reloading the page: a new view model of the same store
         unmount();
-        const controller2 = new ChatController({
-            provider: makeMockProvider('Saved reply'),
-            store,
-            autoTitle: false,
-            draftStorageKey: 'test.arc.drafts',
-        });
-        await controller2.init();
-        expect(controller2.newConversationDrafts).toHaveLength(1);
-        expect(controller2.composerDraft).toBe('Unsent prompt I do not want to lose');
+        await vm.catalog.settleWrites();
+        const reloaded = await startVm(options);
+        await reloaded.select(draftId);
+        expect(reloaded.catalog.getMeta(draftId)?.draftPreview).toBe('Unsent prompt I do not want to lose');
+        expect(reloaded.active!.draftText).toBe('Unsent prompt I do not want to lose');
     });
 });
 
@@ -722,13 +729,13 @@ describe('ThreadList rows', () => {
                 yield { kind: 'content', text: 'Reply' };
             },
         };
-        const controller = new ChatController({
-            provider, store: makeMemoryStore(), autoTitle: false, draftStorageKey: false,
+        const vm = await startVm({
+            provider, store: makeMemoryStore(), autoTitle: false,
             initialWorkingFolder: 'C:\\AI-models\\agentic-react-chat',
         });
-        await controller.init();
-        const { container } = render(<ThreadList controller={controller} />);
-        const sent = controller.send('First prompt');
+        const { container } = render(<ThreadList vm={vm} />);
+        const first = vm.active!;
+        const sent = first.send('First prompt');
         const row = await waitFor(() => getThreadRow(container, 'First prompt'));
         expect(row.querySelector('.arc-thread-path-head')).toHaveTextContent('C:\\AI-models');
         expect(row.querySelector('.arc-thread-path-tail')).toHaveTextContent('\\agentic-react-chat');
@@ -737,38 +744,39 @@ describe('ThreadList rows', () => {
         expect(within(row).queryByRole('button', { name: 'Settle' })).toBeNull();
 
         await act(async () => {
-            controller.startNewConversation();
+            await vm.newThread();
             release();
             await sent;
         });
         expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-status')).toHaveTextContent('Done');
         expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-harness')).toHaveTextContent('MO');
 
-        await act(() => controller.selectThread(controller.threads[0].id));
-        act(() => controller.setComposerDraft('Unsent'));
+        await act(() => vm.select(first.id));
+        act(() => first.setDraftText('Unsent'));
         expect(getThreadRow(container, 'First prompt')).toHaveClass('arc-has-draft');
         expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-status')).toHaveTextContent('1m');
     });
 
     it('show how long threads with turns have been idle', async () => {
         const now = Date.now();
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'new' },
             { title: 'recent', turnCount: 2, updatedAt: now - 89 * 60_000 },
             { title: 'old', turnCount: 2, updatedAt: now - 37 * 3_600_000 },
         ]);
-        const { container } = render(<ThreadList controller={controller} />);
+        const { container } = render(<ThreadList vm={vm} />);
         expect(getThreadRow(container, 'new').querySelector('.arc-thread-status')).toBeNull();
         expect(getThreadRow(container, 'recent').querySelector('.arc-thread-status')).toHaveTextContent('89m');
         expect(getThreadRow(container, 'old').querySelector('.arc-thread-status')).toHaveTextContent('2d');
     });
 
     it('offer a Settle button in the corner that settles a thread without opening it', async () => {
-        const controller = await makeControllerWithThreads([{ title: 'a', turnCount: 1 }, { title: 'b', settled: true }]);
-        const { container } = render(<ThreadList controller={controller} />);
+        const vm = await makeVmWithThreads([{ title: 'a', turnCount: 1 }, { title: 'b', settled: true }]);
+        await vm.select('t1');
+        const { container } = render(<ThreadList vm={vm} />);
         fireEvent.click(within(getThreadRow(container, 'a')).getByRole('button', { name: 'Settle' }));
         await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['Settled', 'a', 'b']));
-        expect(controller.activeThreadId).toBeUndefined();
+        expect(vm.activeId).toBe('t1');
 
         fireEvent.click(within(getThreadRow(container, 'b')).getByRole('button', { name: 'Unsettle' }));
         await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['b', 'Settled', 'a']));
@@ -776,7 +784,7 @@ describe('ThreadList rows', () => {
 
     it('show a tooltip beside a thread with its folder, branch, model and subagents', async () => {
         const getBranch = vi.fn(async (folder?: string) => `branch of ${folder}`);
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'main', turnCount: 1, workingFolder: 'C:\\work\\proj', model: 'gpt-x', effort: 'high',
                 contextTokens: 42_000 },
             { title: 'Explorer', parentId: 't0', createdAt: 1, turnCount: 1, agent: { id: 'a1', status: 'done' } },
@@ -789,7 +797,7 @@ describe('ThreadList rows', () => {
                 writeFiles: async () => ({}),
             },
         }]);
-        const { container } = render(<ThreadList controller={controller} />);
+        const { container } = render(<ThreadList vm={vm} />);
         const row = getThreadRow(container, 'main');
         fireEvent.mouseEnter(row);
         const tip = await screen.findByRole('tooltip');
@@ -811,7 +819,7 @@ describe('ThreadList rows', () => {
         const readFiles = async (paths: readonly string[], folder?: string) => Object.fromEntries(paths.map(path => [
             path, folder === '/w/site' && path === 'favicon.svg' ? { content: '<svg/>' } : { content: '', error: 'No' },
         ]));
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'a', workingFolder: '/w/agentic-react-chat' },
             { title: 'b', workingFolder: '/w/site' },
             { title: 'c', workingFolder: '/w/myProject' },
@@ -821,8 +829,8 @@ describe('ThreadList rows', () => {
                 mode: 'folder', listFiles: async () => [], readFiles, writeFiles: async () => ({}),
             },
         }]);
-        controller.setGroupByFolder(true);
-        const { container } = render(<ThreadList controller={controller} />);
+        vm.setGroupByFolder(true);
+        const { container } = render(<ThreadList vm={vm} />);
         const getIcons = () => [...container.querySelectorAll('.arc-thread-folder .arc-folder-icon')]
             .map(icon => icon.getAttribute('data-initials') ?? icon.getAttribute('src'));
         expect(getIcons()).toEqual(['AC', 'S', 'MP', 'D']);
@@ -835,31 +843,31 @@ describe('ThreadList rows', () => {
     });
 
     it('starts a new chat in a folder from its + button', async () => {
-        const controller = await makeControllerWithThreads([
-            { title: 'a', workingFolder: '/w/alpha' },
-            { title: 'b', workingFolder: '/w/beta' },
+        const vm = await makeVmWithThreads([
+            { title: 'a', turnCount: 1, workingFolder: '/w/alpha' },
+            { title: 'b', turnCount: 1, workingFolder: '/w/beta' },
         ]);
-        await controller.selectThread('t1');
-        controller.setGroupByFolder(true);
-        render(<ThreadList controller={controller} />);
+        await vm.select('t1');
+        vm.setGroupByFolder(true);
+        const { container } = render(<ThreadList vm={vm} />);
         fireEvent.click(screen.getByRole('button', { name: 'New chat in alpha' }));
-        expect(controller.activeThreadId).toBeUndefined();
-        expect(controller.workingFolder).toBe('/w/alpha');
-        expect(controller.threads.find(thread => thread.id === 't1')?.workingFolder).toBe('/w/beta');
+        await waitFor(() => expect(vm.active?.workingFolder).toBe('/w/alpha'));
+        expect(getThreadRow(container, 'New chat')).toHaveClass('arc-active');
+        expect(vm.catalog.getMeta('t1')?.workingFolder).toBe('/w/beta');
         expect(screen.getByRole('button', { name: /alpha.*▾/ })).toHaveAttribute('aria-expanded', 'true');
     });
 
     it('Regression_2026_12_folder_initials: preserves letters outside the BMP', async () => {
-        const controller = await makeControllerWithThreads([{ title: 'a', workingFolder: '/w/𐐀-project' }]);
-        controller.setGroupByFolder(true);
-        const { container } = render(<ThreadList controller={controller} />);
+        const vm = await makeVmWithThreads([{ title: 'a', workingFolder: '/w/𐐀-project' }]);
+        vm.setGroupByFolder(true);
+        const { container } = render(<ThreadList vm={vm} />);
         expect(container.querySelector('.arc-folder-monogram')).toHaveAttribute('data-initials', '𐐀P');
     });
 
     it('Regression_2026_12_corner: honors a plugin corner action being disabled', async () => {
-        const controller = await makeControllerWithThreads([{ title: 'a' }]);
+        const vm = await makeVmWithThreads([{ title: 'a' }]);
         const onSelect = vi.fn();
-        render(<ThreadList controller={controller} plugins={[{
+        render(<ThreadList vm={vm} plugins={[{
             id: 'disabled-action',
             getCornerAction: () => ({ label: 'Unavailable', disabled: true, onSelect }),
         }]} />);
@@ -873,13 +881,13 @@ describe('ThreadList rows', () => {
         vi.useFakeTimers();
         try {
             const now = Date.now();
-            const controller = await makeControllerWithThreads([
+            const vm = await makeVmWithThreads([
                 { title: 'main', turnCount: 1, updatedAt: now - 100 * 86_400_000 },
                 { title: 'Explorer', parentId: 't0', turnCount: 1, updatedAt: now - 60_000,
                     agent: { id: 'a1', status: 'done' } },
             ]);
-            const { container } = render(<ThreadList controller={controller} />);
-            await act(() => controller.selectThread('t0'));
+            const { container } = render(<ThreadList vm={vm} />);
+            await act(() => vm.select('t0'));
             fireEvent.click(getThreadRow(container, 'main'));
             expect(getThreadRow(container, 'Explorer')).toHaveTextContent('1m');
             await act(() => vi.advanceTimersByTimeAsync(500));
@@ -890,45 +898,42 @@ describe('ThreadList rows', () => {
         }
     });
 
-    it('show each unsent new conversation, which opens on click and can be discarded', async () => {
-        const controller = new ChatController({
-            provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false, draftStorageKey: false,
-        });
-        await controller.init();
-        const { container } = render(<ThreadList controller={controller} />);
-        act(() => controller.setComposerDraft('first'));
+    it('show a new conversation as an ordinary row, deleted once left empty but kept with an unsent prompt',
+        async () => {
+        const vm = await startVm({ provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false });
+        const { container } = render(<ThreadList vm={vm} />);
+        const first = vm.active!;
+        expect(getSectionsAndTitles(container)).toEqual(['New chat']);
+        expect(getRow(first.id)).toHaveClass('arc-active');
+        act(() => first.setDraftText('first'));
+        expect(getRow(first.id)).toHaveClass('arc-has-draft');
+
         fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
-        expect(getDraftPreviews()).toEqual(['first']);
-        act(() => controller.setComposerDraft('second'));
-        expect(getDraftPreviews()).toEqual(['second', 'first']);
+        await waitFor(() => expect(vm.active?.id).not.toBe(first.id));
+        const second = vm.activeId!;
+        expect(getSectionsAndTitles(container)).toEqual(['New chat', 'New chat']);
+        expect(getRow(second)).toHaveClass('arc-active');
+        expect(getRow(second)).not.toHaveClass('arc-has-draft');
 
-        fireEvent.click(getDraftRows()[1]);
-        expect(controller.composerDraft).toBe('first');
-        expect(getDraftRows()[1]).toHaveClass('arc-active');
-        fireEvent.contextMenu(getDraftRows()[0]);
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Discard draft' }));
-        expect(getDraftPreviews()).toEqual(['first']);
+        fireEvent.click(getRow(first.id));
+        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['New chat']));
+        expect(vm.catalog.getMeta(second)).toBeUndefined();
+        expect(getRow(first.id)).toHaveClass('arc-active');
+        expect(vm.active!.draftText).toBe('first');
 
-        function getDraftRows(): Element[] {
-            return [...container.querySelectorAll('.arc-thread-draft')];
-        }
-
-        function getDraftPreviews(): Array<string | null> {
-            return getDraftRows().map(row => row.querySelector('.arc-thread-meta')!.textContent);
+        function getRow(id: string): Element {
+            return container.querySelector(`.arc-thread-item[data-thread-id="${id}"]`)!;
         }
     });
 
     it('show Ctrl+N on unsettled threads while Ctrl is held, and Ctrl+N opens one', async () => {
-        const controller = new ChatController({
-            provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false, draftStorageKey: false,
-        });
-        await controller.init();
-        for (const prompt of ['one', 'two', 'three']) {
-            controller.startNewConversation();
-            await controller.send(prompt);
+        const vm = await startVm({ provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false });
+        await vm.active!.send('one');
+        for (const prompt of ['two', 'three']) {
+            await (await vm.newThread()).send(prompt);
         }
-        await controller.setSettled(controller.threads.find(thread => thread.title === 'two')!.id, true);
-        const { container } = render(<ThreadList controller={controller} />);
+        await vm.catalog.setSettled(vm.catalog.threads.find(thread => thread.title === 'two')!.id, true);
+        const { container } = render(<ThreadList vm={vm} />);
 
         fireEvent.keyDown(window, { key: 'Control', ctrlKey: true });
         const rows = [...container.querySelectorAll('.arc-thread-item:not(.arc-settled)')];
@@ -942,19 +947,19 @@ describe('ThreadList rows', () => {
     });
 
     it('put threads in the sections of plugins, in order, or in the main section without them', async () => {
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'main' },
             { title: 'settled', settled: true },
             { title: 'snoozed', snoozedUntil: Date.now() + 60_000, settled: true },
             { title: 'archived', archived: true, snoozedUntil: Date.now() + 60_000 },
         ]);
-        await controller.setShowArchived(true);
-        const { container, rerender } = render(<ThreadList controller={controller} />);
+        await vm.catalog.setShowArchived(true);
+        const { container, rerender } = render(<ThreadList vm={vm} />);
         expect(getSectionsAndTitles(container)).toEqual([
             'main', 'Settled', 'settled', 'Snoozed', 'snoozed', 'Archived', 'archived',
         ]);
 
-        rerender(<ThreadList controller={controller} plugins={[]} />);
+        rerender(<ThreadList vm={vm} plugins={[]} />);
         expect(getSectionsAndTitles(container)).toEqual(['main', 'archived', 'settled', 'snoozed']);
         fireEvent.contextMenu(getThreadRow(container, 'settled'));
         expect(getMenuLabels()).toEqual(['Mark as unread', 'Rename', 'Delete']);
@@ -962,14 +967,14 @@ describe('ThreadList rows', () => {
 
     it('show compact rows in Settled, Snoozed and Archived, whose section\'s plugin restores them', async () => {
         const meta = { turnCount: 1, workingFolder: 'C:\\work', preview: 'Some preview', harness: 'mock' };
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'main', ...meta },
             { title: 'settled', settled: true, ...meta },
             { title: 'snoozed', snoozedUntil: Date.now() + 60_000, settled: true, ...meta },
             { title: 'archived', archived: true, settled: true, ...meta },
         ]);
-        await controller.setShowArchived(true);
-        const { container } = render(<ThreadList controller={controller} />);
+        await vm.catalog.setShowArchived(true);
+        const { container } = render(<ThreadList vm={vm} />);
         const main = getThreadRow(container, 'main');
         expect(main).not.toHaveClass('arc-compact');
         expect(main.querySelector('.arc-thread-meta')).not.toBeNull();
@@ -996,10 +1001,10 @@ describe('ThreadList rows', () => {
     });
 
     it('collapse and expand a section by clicking its header, which counts its threads', async () => {
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'main' }, { title: 'a', settled: true }, { title: 'b', settled: true },
         ]);
-        const { container, unmount } = render(<ThreadList controller={controller} />);
+        const { container, unmount } = render(<ThreadList vm={vm} />);
         const header = screen.getByRole('button', { name: /Settled \(2\)/ });
         expect(header).toHaveAttribute('aria-expanded', 'true');
         fireEvent.click(header);
@@ -1007,18 +1012,18 @@ describe('ThreadList rows', () => {
         expect(getSectionsAndTitles(container)).toEqual(['main', 'Settled']);
         unmount();
 
-        const { container: remounted } = render(<ThreadList controller={controller} />);
+        const { container: remounted } = render(<ThreadList vm={vm} />);
         expect(getSectionsAndTitles(remounted)).toEqual(['main', 'Settled']);
         fireEvent.click(screen.getByRole('button', { name: /Settled \(2\)/ }));
         expect(getSectionsAndTitles(remounted)).toEqual(['main', 'Settled', 'a', 'b']);
     });
 
     it('list all sections in one tree, leaving free space above the first compact section', async () => {
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'main' }, { title: 'settled', settled: true },
             { title: 'snoozed', snoozedUntil: Date.now() + 60_000 },
         ]);
-        const { container } = render(<ThreadList controller={controller} />);
+        const { container } = render(<ThreadList vm={vm} />);
         expect(container.querySelectorAll('.arc-thread-tree')).toHaveLength(1);
         const pushedDown = [...container.querySelectorAll('.arc-thread-push-down')];
         expect(pushedDown.map(row => row.textContent)).toEqual(['Settled (1)▾']);
@@ -1032,13 +1037,13 @@ describe('ThreadList rows', () => {
 
     it('lists search hits by relevance with up to 3 snippets, showing matches in bold', async () => {
         const turn = (role: ChatTurn['role'], content: string): ChatTurn => ({ id: content, role, content, createdAt: 0 });
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'agent', settled: true, turns: [turn('user', 'hi'), turn('assistant', 'Pixels: pix')] },
             { title: 'prompt', turns: [turn('user', 'a\n\npix 1'), turn('user', 'pix 2'), turn('user', 'pix 3'),
                 turn('user', 'pix 4')] },
         ]);
-        const { container } = render(<ThreadList controller={controller} />);
-        await act(() => controller.setSearchQuery('pix'));
+        const { container } = render(<ThreadList vm={vm} />);
+        await act(() => vm.catalog.setSearchQuery('pix'));
         expect(getSectionsAndTitles(container)).toEqual(['prompt', 'Settled', 'agent']);
         const snippets = [...container.querySelectorAll('.arc-thread-snippet')];
         expect(snippets.map(snippet => snippet.innerHTML)).toEqual([
@@ -1048,41 +1053,41 @@ describe('ThreadList rows', () => {
     });
 
     it('Regression_2026_12_search_collapse: shows counted hits without changing section collapse', async () => {
-        const controller = await makeControllerWithThreads([
+        const vm = await makeVmWithThreads([
             { title: 'main' }, { title: 'match', settled: true }, { title: 'other', settled: true },
         ]);
-        const { container } = render(<ThreadList controller={controller} />);
+        const { container } = render(<ThreadList vm={vm} />);
         fireEvent.click(screen.getByRole('button', { name: /Settled \(2\)/ }));
 
-        await act(() => controller.setSearchQuery('match'));
+        await act(() => vm.catalog.setSearchQuery('match'));
         const header = screen.getByRole('button', { name: /Settled \(1\)/ });
         expect(header).toHaveAttribute('aria-expanded', 'true');
         expect(header).toBeDisabled();
         expect(getSectionsAndTitles(container)).toEqual(['Settled', 'match']);
 
-        await act(() => controller.setSearchQuery(''));
+        await act(() => vm.catalog.setSearchQuery(''));
         expect(getSectionsAndTitles(container)).toEqual(['main', 'Settled']);
         expect(screen.getByRole('button', { name: /Settled \(2\)/ })).toBeEnabled();
     });
 
     it('snooze a thread from the menu until it wakes, showing Woke until it is opened', async () => {
-        const controller = await makeControllerWithThreads([{ title: 'later' }, { title: 'open' }]);
-        const { container } = render(<ThreadList controller={controller} />);
+        const vm = await makeVmWithThreads([{ title: 'later' }, { title: 'open' }]);
+        const { container } = render(<ThreadList vm={vm} />);
         fireEvent.contextMenu(getThreadRow(container, 'later'));
         const hourItem = screen.getByRole('menuitem', { name: /^1 hour \(/ });
         const before = Date.now();
         fireEvent.click(hourItem);
         await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['open', 'Snoozed', 'later']));
-        const laterId = controller.threads.find(thread => thread.title === 'later')!.id;
-        expect(controller.threads.find(thread => thread.id === laterId)!.snoozedUntil)
+        const laterId = vm.catalog.threads.find(thread => thread.title === 'later')!.id;
+        expect(vm.catalog.threads.find(thread => thread.id === laterId)!.snoozedUntil)
             .toBeGreaterThanOrEqual(before + 3_600_000);
 
-        await act(() => controller.updateThreadMeta(laterId, { snoozedUntil: Date.now() + 30 }));
+        await act(() => vm.catalog.update(laterId, { snoozedUntil: Date.now() + 30 }));
         await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['later', 'open']));
         expect(getThreadRow(container, 'later').querySelector('.arc-woke')).toHaveTextContent('Woke');
-        await act(() => controller.selectThread(laterId));
+        await act(() => vm.select(laterId));
         await waitFor(() => expect(getThreadRow(container, 'later').querySelector('.arc-woke')).toBeNull());
-        expect(controller.threads.find(thread => thread.id === laterId)!.snoozedUntil).toBeUndefined();
+        expect(vm.catalog.threads.find(thread => thread.id === laterId)!.snoozedUntil).toBeUndefined();
     });
 
     it('move working threads to a Working section if the user chooses', async () => {
@@ -1097,10 +1102,11 @@ describe('ThreadList rows', () => {
                 yield { kind: 'content', text: 'Reply' };
             },
         };
-        const controller = await makeControllerWithThreads([{ title: 'idle' }], provider);
-        controller.setSetting(GROUP_WORKING_SETTING, true);
-        const { container } = render(<ThreadList controller={controller} />);
-        const sent = controller.send('busy');
+        const vm = await makeVmWithThreads([{ title: 'idle' }], provider);
+        vm.settings.set(GROUP_WORKING_SETTING, true);
+        const thread = await vm.newThread();
+        const { container } = render(<ThreadList vm={vm} />);
+        const sent = thread.send('busy');
         await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['idle', 'Working', 'busy']));
         await act(async () => {
             release();
@@ -1110,15 +1116,15 @@ describe('ThreadList rows', () => {
     });
 
     it('offer the snooze times of the setting, pointing out ones it does not understand', async () => {
-        const controller = await makeControllerWithThreads([{ title: 'a' }]);
-        render(<SettingsView controller={controller} />);
+        const vm = await makeVmWithThreads([{ title: 'a' }]);
+        render(<SettingsView vm={vm} />);
         const field = screen.getByRole('textbox', { name: 'Snooze times' });
         expect(field).toHaveValue('1 hour, 3 hours, 1 day, 9am, Sat 9am, Mon 9am');
         fireEvent.change(field, { target: { value: '2 hours, someday' } });
         fireEvent.blur(field);
         expect(screen.getByText('Not understood: someday')).toBeInTheDocument();
 
-        const { container } = render(<ThreadList controller={controller} />);
+        const { container } = render(<ThreadList vm={vm} />);
         fireEvent.contextMenu(getThreadRow(container, 'a'));
         const submenu = screen.getByRole('menu', { name: 'Snooze' });
         expect(within(submenu).getAllByRole('menuitem').map(item => item.textContent)).toEqual([
@@ -1131,11 +1137,13 @@ describe('ThreadList rows', () => {
         expect(screen.queryByRole('menu', { name: 'Snooze' })).toBeNull();
     });
 
-    async function makeControllerWithThreads(
+    /** Makes a view model of conversations with `metas` (ids `t0`, `t1`...), loaded but with none
+     *  selected. */
+    async function makeVmWithThreads(
         metas: ReadonlyArray<Partial<ThreadMeta> & { turns?: ChatTurn[] }>,
         provider = makeMockProvider('Reply'),
         plugins: readonly ToolPlugin[] = [],
-    ): Promise<ChatController> {
+    ): Promise<ArcViewModel> {
         const store = makeMemoryStore();
         for (const [index, { turns, ...meta }] of metas.entries()) {
             const id = `t${index}`;
@@ -1146,10 +1154,14 @@ describe('ThreadList rows', () => {
                 await store.saveTurns(id, turns);
             }
         }
-        const controller = new ChatController({ provider, store, plugins, autoTitle: false, draftStorageKey: false });
-        await controller.init();
-        controller.startNewConversation();
-        return controller;
+        const vm = new ArcViewModel({
+            provider, store, plugins, autoTitle: false, settingsStorage: makeMemorySettingsStorage(),
+        });
+        // Unlike `init`, which would select a conversation
+        await vm.settings.load();
+        await vm.models.load();
+        await vm.catalog.refresh();
+        return vm;
     }
 
     /** Gets the section dividers and thread titles of `container`, from the top. */
@@ -1167,6 +1179,33 @@ describe('ThreadList rows', () => {
         return row;
     }
 });
+
+/** Makes a view model with settings in memory and initializes it, which selects the latest
+ *  conversation, or else a new one. */
+async function startVm(options: ArcViewModelOptions): Promise<ArcViewModel> {
+    const vm = new ArcViewModel({ settingsStorage: makeMemorySettingsStorage(), ...options });
+    await vm.init();
+    return vm;
+}
+
+/** Makes a provider whose first reply works until it is stopped, and whose later replies are
+ *  `reply`. */
+function makeBusyProvider(reply: string): InferenceProvider {
+    let calls = 0;
+    return {
+        id: 'busy',
+        async *streamChat({ signal }) {
+            calls += 1;
+            if (calls === 1) {
+                yield { kind: 'content', text: 'Working' };
+                await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
+                return;
+            }
+            yield { kind: 'content', text: reply };
+            yield { kind: 'done', finish: 'stop', metrics: {} };
+        },
+    };
+}
 
 /** Makes a provider whose first reply works (reasoning, two tool calls and a line between them)
  *  and whose later replies answer in two paragraphs. */

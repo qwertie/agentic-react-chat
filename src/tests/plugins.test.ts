@@ -17,7 +17,7 @@ import {
 import type {
     HtmlFileLink,
     InlineHtmlBlock,
-    PanelTab,
+    Pane,
     ProviderToolSpec,
     QuestionRecord,
     ToolDefinition,
@@ -130,10 +130,10 @@ describe('makeQuestionPlugin', () => {
 });
 
 describe('makeHtmlPreviewPlugin', () => {
-    it('display_html opens a right-panel html tab and emits a durable link', async () => {
+    it('display_html opens an html pane and emits a durable link', async () => {
         const plugin = makeHtmlPreviewPlugin();
         const tool = findTool(plugin.tools, 'display_html');
-        const openedTabs: PanelTab[] = [];
+        const openedTabs: Pane[] = [];
         const emittedLinks: Omit<HtmlFileLink, 'id'>[] = [];
         const folderWorkspace: WorkspaceAdapter = {
             mode: 'folder',
@@ -145,7 +145,7 @@ describe('makeHtmlPreviewPlugin', () => {
         const ctx = makeToolContext({
             workingFolder: '/projects/demo',
             workspace: folderWorkspace,
-            openPanelTab: (tab) => openedTabs.push(tab),
+            openPane: (tab) => openedTabs.push(tab),
             emitHtmlLink: (link) => {
                 emittedLinks.push(link);
                 return { ...link, id: 'link-42' };
@@ -171,9 +171,7 @@ describe('makeHtmlPreviewPlugin', () => {
             id: 'html:charts/report.html',
             kind: 'html',
             title: 'Sales Report',
-            path: 'charts/report.html',
-            workingFolder: '/projects/demo',
-            data: { linkId: 'link-42' },
+            data: { path: 'charts/report.html', workingFolder: '/projects/demo', linkId: 'link-42' },
         }]);
     });
 
@@ -579,7 +577,7 @@ function makeToolContext(overrides: Partial<ToolExecutionContext> = {}): ToolExe
         threadId: 'thread-1',
         turnId: 'turn-1',
         signal: new AbortController().signal,
-        openPanelTab: () => undefined,
+        openPane: () => undefined,
         emitHtmlLink: (link) => ({ ...link, id: 'link-1' }),
         emitInlineHtml: (html, title) => ({ id: 'inline-1', html, title }),
         askUser: async (input) => ({

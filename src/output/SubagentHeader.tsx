@@ -1,6 +1,5 @@
 import React from 'react';
 
-import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
 import type { SubagentRecord, SubagentStatus } from '../types.js';
 
@@ -14,8 +13,8 @@ const STATUS_LABELS: Record<SubagentStatus, string> = {
 /** Props for `SubagentHeader`. */
 export interface SubagentHeaderProps {
     agent: Pick<SubagentRecord, 'id' | 'name' | 'model' | 'status'>;
-    /** Stops the subagent, which must belong to the selected conversation. */
-    controller: ChatController;
+    /** Stops the subagent; without it, there is no Stop button. */
+    onStop?(): void;
 }
 
 /** A subagent's name, model and status, with a Stop button while it runs. */
@@ -27,8 +26,8 @@ export function SubagentHeader(p: SubagentHeaderProps) {
                 {[agent.name ?? t('Subagent'), agent.model].filter(Boolean).join(' · ')}
             </span>
             <span className="arc-subagent-status">{t(STATUS_LABELS[agent.status])}</span>
-            {agent.status === 'running' && (
-                <button type="button" className="arc-btn arc-btn-danger" onClick={() => p.controller.stopAgent(agent.id)}>
+            {agent.status === 'running' && p.onStop && (
+                <button type="button" className="arc-btn arc-btn-danger" onClick={p.onStop}>
                     {t('Stop')}
                 </button>
             )}

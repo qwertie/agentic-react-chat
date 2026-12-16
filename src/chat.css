@@ -1060,18 +1060,6 @@
     background: var(--arc-code-bg);
 }
 
-.arc-bottom-tray-header {
-    display: flex;
-    align-items: center;
-    padding: 0 4px 0 10px;
-    color: var(--arc-text-muted);
-    font-size: calc(var(--arc-font-size) * 0.857);
-}
-
-.arc-bottom-tray-title {
-    flex: 1;
-}
-
 /* xterm.js fits the terminal to this box */
 .arc-terminal {
     flex: 1;
@@ -2401,7 +2389,28 @@
     background: rgba(128, 128, 128, 0.2);
 }
 
-.arc-right-panel-body {
+.arc-pane-group {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+}
+
+.arc-pane-group-head {
+    display: flex;
+    align-items: center;
+    background: var(--arc-surface-subtle);
+    border-bottom: 1px solid var(--arc-border);
+}
+
+.arc-pane-group-head > .arc-tab-bar {
+    flex: 1;
+    min-width: 0;
+    border-bottom: none;
+}
+
+.arc-pane-group-body {
     flex: 1;
     min-height: 0;
     display: flex;

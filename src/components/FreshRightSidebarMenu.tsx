@@ -1,31 +1,31 @@
 import React, { useId } from 'react';
 
 import { useChatConfig } from '../config.js';
-import type { ChatController } from '../core/ChatController.js';
+import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../i18n.js';
-import { reactive, useWatched } from '../reactivity.js';
+import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
 
 /** Props for `FreshRightSidebarMenu`. */
 export interface FreshRightSidebarMenuProps {
-    controller: ChatController;
+    thread: ThreadViewModel;
     className?: string;
 }
 
 /** What the right panel offers when it has no tabs: the selected conversation's subagents, and a
- *  new terminal (if the controller has `terminals`), with a button that closes the panel. */
+ *  new terminal (if the view model has `terminals`), with a button that closes the panel. */
 export const FreshRightSidebarMenu = reactive(function FreshRightSidebarMenu(p: FreshRightSidebarMenuProps) {
-    const controller = useWatched(p.controller);
+    const thread = p.thread;
+    const vm = thread.vm;
     const config = useChatConfig();
     const headingId = useId();
-    const threadId = controller.activeThreadId;
-    const subagents = threadId === undefined ? [] : controller.getSubagents(threadId);
-    const isEmpty = subagents.length === 0 && !controller.terminals;
+    const subagents = thread.subagents;
+    const isEmpty = subagents.length === 0 && !vm.terminals;
     return (
         <div className={cx('arc-fresh-sidebar-menu', p.className)}>
             <button type="button" className="arc-icon-btn arc-fresh-sidebar-menu-close"
                 aria-label={t('Close right panel')} title={t('Close right panel')}
-                onClick={() => controller.setRightPanelOpen(false)}>
+                onClick={() => thread.panes.setOpen('right', false)}>
                 {config.icons.close}
             </button>
             {subagents.length > 0 && (
@@ -33,15 +33,15 @@ export const FreshRightSidebarMenu = reactive(function FreshRightSidebarMenu(p: 
                     <div className="arc-fresh-sidebar-menu-heading" id={headingId}>{t('Subagent:')}</div>
                     {subagents.map(meta => (
                         <button key={meta.id} type="button" className="arc-fresh-sidebar-menu-item"
-                            onClick={() => void controller.openSubagent(meta.id)}>
+                            onClick={() => void vm.openSubagent(meta.id)}>
                             {meta.title}
                         </button>
                     ))}
                 </div>
             )}
-            {controller.terminals && (
+            {vm.terminals && (
                 <button type="button" className="arc-fresh-sidebar-menu-item"
-                    onClick={() => controller.openTerminalTab()}>
+                    onClick={() => thread.openTerminal()}>
                     {config.icons.bottomTray}
                     {t('Open terminal')}
                 </button>

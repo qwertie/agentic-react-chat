@@ -51,7 +51,7 @@ Do TDD with vitest tests (can skip this for cosmetic changes & pure refactors):
 While making changes:
 
 - "When in Rome": mimic existing patterns.
-- Reuse shared functions/types (`reactive`, `makePartProps`, `t`, `Watchable`, `holders`). Put new code in the lowest
+- Reuse shared functions/types (`reactive`, `makePartProps`, `t`, `makeReactiveState`, `holders`). Put new code in the lowest
   code level it can reasonably go in (AGENTS.md, "Code levels").
 - Do not make major assumptions without confirmation. If necessary, stop and ask questions in the middle of
   implementation. Small assumptions are what timed questions are for: ask, keep working on independent parts, and

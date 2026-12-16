@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { SettingToggle } from '../components/SettingControls.js';
-import type { ChatController } from '../core/ChatController.js';
+import type { ArcViewModel } from '../core/ArcViewModel.js';
 import { t } from '../i18n.js';
 import type { ThreadMeta } from '../types.js';
 import type { ThreadCornerAction, ThreadListPlugin } from './thread-list-plugin.js';
@@ -18,19 +18,19 @@ export function makeSettlePlugin(): ThreadListPlugin {
             id: 'settled', label: 'Settled', order: 200, priority: 200, isCompact: true,
             includes: thread => !!thread.settled,
         }],
-        getMenuItems: (thread, { controller }) => [makeSettleItem(thread, controller)],
-        getCornerAction(thread, { controller }) {
-            const item = makeSettleItem(thread, controller);
+        getMenuItems: (thread, { vm }) => [makeSettleItem(thread, vm)],
+        getCornerAction(thread, { vm }) {
+            const item = makeSettleItem(thread, vm);
             return item.disabled ? undefined : item;
         },
     };
 
-    function makeSettleItem(thread: ThreadMeta, controller: ChatController): ThreadCornerAction {
+    function makeSettleItem(thread: ThreadMeta, vm: ArcViewModel): ThreadCornerAction {
         return {
             label: thread.settled ? t('Unsettle') : t('Settle'),
             icon: thread.settled ? 'restore' : undefined,
-            disabled: controller.isThreadBusy(thread.id),
-            onSelect: () => void controller.setSettled(thread.id, !thread.settled),
+            disabled: !!vm.findConversation(thread.id)?.isBusy,
+            onSelect: () => void vm.catalog.setSettled(thread.id, !thread.settled),
         };
     }
 }
@@ -44,23 +44,23 @@ export function makeArchivePlugin(): ThreadListPlugin {
             id: 'archived', label: 'Archived', order: 400, priority: 400, isCompact: true,
             includes: thread => !!thread.archived,
         }],
-        getMenuItems: (thread, { controller }) => [makeArchiveItem(thread, controller)],
-        getCornerAction(thread, { controller }) {
-            const item = makeArchiveItem(thread, controller);
+        getMenuItems: (thread, { vm }) => [makeArchiveItem(thread, vm)],
+        getCornerAction(thread, { vm }) {
+            const item = makeArchiveItem(thread, vm);
             return thread.archived && !item.disabled ? item : undefined;
         },
-        renderSettings: controller => (
-            <SettingToggle key="archive" label={t('Show archived')} checked={controller.showArchived}
-                onChange={checked => void controller.setShowArchived(checked)} />
+        renderSettings: vm => (
+            <SettingToggle key="archive" label={t('Show archived')} checked={vm.catalog.showArchived}
+                onChange={checked => void vm.catalog.setShowArchived(checked)} />
         ),
     };
 
-    function makeArchiveItem(thread: ThreadMeta, controller: ChatController): ThreadCornerAction {
+    function makeArchiveItem(thread: ThreadMeta, vm: ArcViewModel): ThreadCornerAction {
         return {
             label: thread.archived ? t('Unarchive') : t('Archive'),
             icon: thread.archived ? 'restore' : undefined,
-            disabled: controller.isThreadBusy(thread.id),
-            onSelect: () => void controller.archiveThread(thread.id, !thread.archived),
+            disabled: !!vm.findConversation(thread.id)?.isBusy,
+            onSelect: () => void vm.archiveThread(thread.id, !thread.archived),
         };
     }
 }
@@ -76,13 +76,13 @@ export function makeWorkingSectionPlugin(): ThreadListPlugin {
             order: 100,
             priority: 300,
             hasHotkeys: true,
-            includes: (thread, { controller }) => controller.getSetting(GROUP_WORKING_SETTING, false)
-                && ['working', 'waiting'].includes(controller.getThreadStatus(thread.id) ?? ''),
+            includes: (thread, { vm }) => vm.settings.get(GROUP_WORKING_SETTING, false)
+                && ['working', 'waiting'].includes(vm.getThreadStatus(thread.id) ?? ''),
         }],
-        renderSettings: controller => (
+        renderSettings: vm => (
             <SettingToggle key="working-section" label={t('Group working threads')}
-                checked={controller.getSetting(GROUP_WORKING_SETTING, false)}
-                onChange={checked => controller.setSetting(GROUP_WORKING_SETTING, checked)} />
+                checked={vm.settings.get(GROUP_WORKING_SETTING, false)}
+                onChange={checked => vm.settings.set(GROUP_WORKING_SETTING, checked)} />
         ),
     };
 }

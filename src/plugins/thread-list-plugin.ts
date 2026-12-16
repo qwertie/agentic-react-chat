@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { ChatIcons } from '../config.js';
-import type { ChatController } from '../core/ChatController.js';
+import type { ArcViewModel } from '../core/ArcViewModel.js';
 import type { ThreadMeta } from '../types.js';
 import { makeIdleTimePlugin } from './idle-time-plugin.js';
 import { makeArchivePlugin, makeSettlePlugin, makeWorkingSectionPlugin } from './section-plugins.js';
@@ -15,7 +15,7 @@ export interface ThreadListPlugin {
     sections?: readonly ThreadSection[];
     /** Adds items to the context menu of `thread`. */
     getMenuItems?(thread: ThreadMeta, ctx: ThreadListContext): readonly ThreadMenuItem[];
-    /** Gets the status shown at the top right of `thread` when `ChatController.getThreadStatus`
+    /** Gets the status shown at the top right of `thread` when `ArcViewModel.getThreadStatus`
      *  reports none. */
     getStatus?(thread: ThreadMeta, ctx: ThreadListContext): ThreadRowStatus | undefined;
     /** Gets a button shown at the top right of `thread` in place of its status while the pointer
@@ -29,12 +29,12 @@ export interface ThreadListPlugin {
      *  redrawn for a time from `getNextChange`. */
     onViewThread?(thread: ThreadMeta, ctx: ThreadListContext): void;
     /** Adds settings to `SettingsView`. */
-    renderSettings?(controller: ChatController): ReactNode;
+    renderSettings?(vm: ArcViewModel): ReactNode;
 }
 
 /** What `ThreadListPlugin` methods see. */
 export interface ThreadListContext {
-    controller: ChatController;
+    vm: ArcViewModel;
     /** The time `ThreadList` is drawn for (ms since the epoch). */
     now: number;
 }

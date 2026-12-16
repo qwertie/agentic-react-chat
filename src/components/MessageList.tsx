@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
-import type { ChatController } from '../core/ChatController.js';
+import { makeHtmlPane } from '../core/panes.js';
+import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../i18n.js';
 import { BlockGutter, type HiddenSize, measureTextSize, sumHiddenSizes } from '../output/BlockGutter.js';
 import { InlineHtmlFrame } from '../output/InlineHtmlFrame.js';
@@ -12,7 +13,7 @@ import { makeRepeatDetector } from '../output/repeat-detector.js';
 import { SubagentHeader } from '../output/SubagentHeader.js';
 import { measureToolSize, ToolCallCard } from '../output/ToolCallCard.js';
 import { findWorkGroups, formatWorkDuration, type WorkGroup } from '../output/work-groups.js';
-import { reactive, useWatched } from '../reactivity.js';
+import { reactive } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import type {
     BlockAnnotation,
@@ -31,7 +32,8 @@ import type {
 
 /** Props for `MessageList`. */
 export interface MessageListProps {
-    controller: ChatController;
+    /** The conversation to show; a subagent's is read-only. */
+    thread: ThreadViewModel;
     emptyState?: React.ReactNode;
     markdownRenderers?: MarkdownRenderers;
     outputPlugins?: readonly OutputPlugin[];
@@ -39,9 +41,6 @@ export interface MessageListProps {
     enableRepeatDetector?: boolean;
     onClickPath?(path: string, line?: number): void;
     onClickSymbol?(symbol: string): void;
-    /** Shows the conversation of this subagent of the selected conversation (read-only) instead of
-     *  the selected conversation. */
-    subagentThreadId?: string;
     /** Content before the transcript, e.g. a `ChatToolbar` that pins itself to the scroll area's top. */
     header?: ReactNode;
     /** Content pinned to the bottom of the scroll area (e.g. the `Composer`), sharing the
@@ -62,7 +61,8 @@ const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : use
  *  rewindable user turns, and rich assistant turns (reasoning, Markdown, tools, questions,
  *  and HTML previews). */
 export const MessageList = reactive(function MessageList(p: MessageListProps) {
-    const controller = useWatched(p.controller);
+    const thread = p.thread;
+    const vm = thread.vm;
     const config = useChatConfig();
 
     const listRef = useRef<HTMLDivElement>(null);
@@ -95,17 +95,12 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
     }, [config.outputPlugins, p.outputPlugins]);
 
     const toolRenderMap = useMemo(
-        () => buildToolRenderMap(controller.plugins),
-        [controller.plugins],
+        () => buildToolRenderMap(vm.plugins),
+        [vm.plugins],
     );
 
-    const subagentId = p.subagentThreadId;
-    const turns = subagentId === undefined ? controller.turns : controller.getSubagentTurns(subagentId) ?? NO_TURNS;
-    useEffect(() => {
-        if (subagentId !== undefined) {
-            void controller.loadSubagentTurns(subagentId);
-        }
-    }, [controller, subagentId]);
+    const isReadOnly = thread.isSubagent;
+    const turns = thread.turns;
 
     const priorTurnsByTurnId = useMemo(
         () => buildStablePriorTurns(turns, priorCacheRef.current),
@@ -125,29 +120,23 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
 
     const handleOpenHtmlLink = useCallback(
         (link: HtmlFileLink) => {
-            controller.openPanelTab({
-                id: `html:${link.path}`,
-                kind: 'html',
-                title: link.title ?? link.path,
-                path: link.path,
+            thread.panes.open(makeHtmlPane(link.path, link.title ?? link.path, {
                 workingFolder: link.workingFolder,
-                data: { linkId: link.id, workspaceMode: link.workspaceMode },
-            });
+                linkId: link.id,
+            }));
         },
-        [controller],
+        [thread],
     );
 
     const handleAnswerQuestion = useCallback(
         (questionId: string, answer: string, selectedOptions?: string[]) => {
-            void controller.answerQuestion(questionId, answer, selectedOptions);
+            void thread.answerQuestion(questionId, answer, selectedOptions);
         },
-        [controller],
+        [thread],
     );
 
     const lastTurn = turns[turns.length - 1];
-    const isActiveThreadBusy = subagentId === undefined
-        ? controller.busy && controller.busyThreadId === controller.activeThreadId
-        : controller.getSubagent(subagentId)?.agent?.status === 'running';
+    const isActiveThreadBusy = isReadOnly ? thread.meta?.agent?.status === 'running' : thread.isBusy;
 
     useEffect(() => {
         pendingScrollAdjustRef.current = undefined;
@@ -156,7 +145,7 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
         if (el) {
             el.scrollTop = el.scrollHeight;
         }
-    }, [controller.activeThreadId, subagentId]);
+    }, [thread.id]);
 
     useIsoLayoutEffect(() => {
         const pending = pendingScrollAdjustRef.current;
@@ -192,7 +181,7 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
             onScroll={handleScroll}
         >
             {p.header}
-            {controller.hasEarlierTurns && subagentId === undefined && (
+            {thread.hasEarlierTurns && (
                 <button
                     type="button"
                     className="arc-btn arc-load-earlier"
@@ -228,11 +217,9 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
                                 )}
                                 <UserTurnView
                                     turn={turn}
-                                    busy={controller.busy}
+                                    busy={thread.isBusy}
                                     rewindIcon={config.icons.rewind}
-                                    onRewind={subagentId === undefined
-                                        ? turnId => void controller.rewindTo(turnId)
-                                        : undefined}
+                                    onRewind={isReadOnly ? undefined : turnId => void thread.rewindTo(turnId)}
                                 />
                             </React.Fragment>
                         );
@@ -244,8 +231,8 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
                             turn={turn}
                             turnIndex={idx}
                             isStreaming={isActiveThreadBusy && isLast}
-                            canRetry={!isActiveThreadBusy && isLast && subagentId === undefined}
-                            controller={controller}
+                            canRetry={!isActiveThreadBusy && isLast && !isReadOnly}
+                            thread={thread}
                             priorAssistantTurns={priorTurnsByTurnId.get(turn.id) ?? EMPTY_PRIOR}
                             markdownRenderers={p.markdownRenderers}
                             postProcessors={effectivePostProcessors}
@@ -266,8 +253,8 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
 
     /** Names the model of `turn`, prefixed by its harness's name if `withHarness`. */
     function describeModel(turn: ChatTurn, withHarness: boolean): string {
-        const harness = controller.harnesses.find(item => item.id === turn.harness);
-        const model = controller.models.find(item => item.harnessId === turn.harness && item.id === turn.model);
+        const harness = vm.models.harnesses.find(item => item.id === turn.harness);
+        const model = vm.models.models.find(item => item.harnessId === turn.harness && item.id === turn.model);
         const modelName = model?.name ?? turn.model;
         return withHarness || !modelName
             ? [harness?.name ?? turn.harness, modelName].filter(Boolean).join(' · ')
@@ -281,19 +268,19 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
         }
         const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
         stickToBottomRef.current = distanceFromBottom <= NEAR_BOTTOM_PX;
-        if (controller.hasEarlierTurns && !loadingEarlierRef.current && el.scrollTop <= NEAR_TOP_PX) {
+        if (thread.hasEarlierTurns && !loadingEarlierRef.current && el.scrollTop <= NEAR_TOP_PX) {
             void handleLoadEarlier();
         }
     }
 
     async function handleLoadEarlier() {
-        if (!controller.hasEarlierTurns || loadingEarlierRef.current) {
+        if (!thread.hasEarlierTurns || loadingEarlierRef.current) {
             return;
         }
         loadingEarlierRef.current = true;
         stickToBottomRef.current = false;
         const el = listRef.current;
-        const prevFirstId = controller.turns[0]?.id;
+        const prevFirstId = thread.turns[0]?.id;
         if (el) {
             pendingScrollAdjustRef.current = {
                 prevScrollHeight: el.scrollHeight,
@@ -301,8 +288,8 @@ export const MessageList = reactive(function MessageList(p: MessageListProps) {
             };
         }
         try {
-            await controller.loadEarlierTurns();
-            if (controller.turns[0]?.id === prevFirstId) {
+            await thread.loadEarlierTurns();
+            if (thread.turns[0]?.id === prevFirstId) {
                 pendingScrollAdjustRef.current = undefined;
             }
         } catch {
@@ -390,7 +377,7 @@ interface AssistantTurnViewProps {
     isStreaming: boolean;
     /** Whether a failed turn offers to retry, which only the idle thread's last turn does. */
     canRetry: boolean;
-    controller: ChatController;
+    thread: ThreadViewModel;
     priorAssistantTurns: readonly PriorTurnEntry[];
     markdownRenderers?: MarkdownRenderers;
     postProcessors?: readonly TextPostProcessor[];
@@ -402,43 +389,43 @@ interface AssistantTurnViewProps {
     onClickSymbol?: (symbol: string) => void;
 }
 
-function AssistantTurnView(p: AssistantTurnViewProps) {
-    const { turn, controller } = p;
+const AssistantTurnView = reactive(function AssistantTurnView(p: AssistantTurnViewProps) {
+    const { turn, thread } = p;
     const isActivelyThinking = p.isStreaming && turn.content.length === 0;
 
     const handleSetAnnotation = useCallback(
         (blockKey: string, patch: Partial<BlockAnnotation>) => {
-            void controller.setBlockAnnotation(turn.id, blockKey, patch);
+            void thread.setBlockAnnotation(turn.id, blockKey, patch);
         },
-        [controller, turn.id],
+        [thread, turn.id],
     );
 
     const handleAddNote = useCallback(
         (blockKey: string) => {
-            void controller.addMarginNote(turn.id, blockKey, '');
+            thread.addMarginNote(turn.id, blockKey, '');
         },
-        [controller, turn.id],
+        [thread, turn.id],
     );
 
     const handleUpdateNote = useCallback(
         (noteId: string, text: string) => {
-            void controller.updateMarginNote(noteId, text);
+            void thread.updateMarginNote(noteId, text);
         },
-        [controller],
+        [thread],
     );
 
     const handleDeleteNote = useCallback(
         (noteId: string) => {
-            void controller.deleteMarginNote(noteId);
+            void thread.deleteMarginNote(noteId);
         },
-        [controller],
+        [thread],
     );
 
     const handleCopyNoteToChat = useCallback(
         (noteId: string) => {
-            void controller.copyNoteToComposer(noteId);
+            thread.copyNoteToDraft(noteId);
         },
-        [controller],
+        [thread],
     );
 
     const pluginCtx = useMemo(
@@ -486,7 +473,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                 <div className="arc-error arc-turn-error" role="alert">
                     <span>{turn.error}</span>
                     {p.canRetry && (
-                        <button type="button" className="arc-btn" onClick={() => void controller.retry(turn.id)}>
+                        <button type="button" className="arc-btn" onClick={() => void thread.retry(turn.id)}>
                             {t('Retry')}
                         </button>
                     )}
@@ -547,7 +534,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
     }
 
     function getAnnotation(blockKey: string | undefined): BlockAnnotation | undefined {
-        return blockKey === undefined ? undefined : controller.annotations.blocks[`${turn.id}:${blockKey}`];
+        return blockKey === undefined ? undefined : thread.annotations.blocks[`${turn.id}:${blockKey}`];
     }
 
     function getBlockKey(part: TurnPart, index: number): string | undefined {
@@ -580,9 +567,9 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
             const annotation = getAnnotation(blockKey);
             const thinking = isActivelyThinking && index === parts.length - 1;
             const collapsed = annotation?.collapsed ?? !thinking;
-            const notes = findNotesForBlock(controller.annotations.notes, turn.id, blockKey);
+            const notes = findNotesForBlock(thread.annotations.notes, turn.id, blockKey);
             // Harnesses don't send reasoning to models of another harness
-            const label = turn.harness !== undefined && turn.harness !== controller.harness.id
+            const label = turn.harness !== undefined && turn.harness !== thread.harness.id
                 ? <span className="arc-unseen" title={t("This isn't visible to the agent")}>{t('Reasoning')}</span>
                 : t('Reasoning');
             return (
@@ -612,8 +599,8 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                     priorAssistantTurns={p.priorAssistantTurns}
                     renderers={p.markdownRenderers}
                     postProcessors={p.postProcessors}
-                    annotations={controller.annotations.blocks}
-                    notes={controller.annotations.notes}
+                    annotations={thread.annotations.blocks}
+                    notes={thread.annotations.notes}
                     onSetAnnotation={handleSetAnnotation}
                     onAddNote={handleAddNote}
                     onUpdateNote={handleUpdateNote}
@@ -631,7 +618,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
             }
             const blockKey = `tool:${tc.id}`;
             const annotation = getAnnotation(blockKey);
-            const toolNotes = findNotesForBlock(controller.annotations.notes, turn.id, blockKey);
+            const toolNotes = findNotesForBlock(thread.annotations.notes, turn.id, blockKey);
             const marginNotes = toolNotes.length > 0 ? (
                 <MarginNotes
                     notes={toolNotes}
@@ -650,7 +637,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
                         onAddNote={() => handleAddNote(blockKey)}
                         marginNotes={marginNotes}
                     />
-                    {tc.agent && <SubagentChip agent={tc.agent} controller={controller} />}
+                    {tc.agent && <SubagentChip agent={tc.agent} thread={thread} />}
                 </React.Fragment>
             );
         }
@@ -682,7 +669,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
             return block && <InlineHtmlFrame html={block.html} title={block.title} />;
         }
     }
-}
+});
 
 function getLegacyParts(turn: ChatTurn): TurnPart[] {
     const parts: TurnPart[] = [];
@@ -699,17 +686,16 @@ function getLegacyParts(turn: ChatTurn): TurnPart[] {
 }
 
 const EMPTY_PRIOR: readonly PriorTurnEntry[] = [];
-const NO_TURNS: readonly ChatTurn[] = [];
 
 /** Links a tool call to the run of the subagent it started, whose conversation it opens in the
  *  right panel, with a Stop button while it runs. */
-function SubagentChip(p: { agent: SubagentRecord; controller: ChatController }) {
-    const { agent, controller } = p;
+function SubagentChip(p: { agent: SubagentRecord; thread: ThreadViewModel }) {
+    const { agent, thread } = p;
     return (
         <div className={`arc-subagent arc-subagent-${agent.status}`}
             title={t("Only the subagent's report reaches the agent")}>
-            <SubagentHeader agent={agent} controller={controller} />
-            <button type="button" className="arc-btn" onClick={() => void controller.openSubagent(agent.threadId)}>
+            <SubagentHeader agent={agent} onStop={() => thread.stopAgent(agent.id)} />
+            <button type="button" className="arc-btn" onClick={() => void thread.vm.openSubagent(agent.threadId)}>
                 {t('Open')}
             </button>
         </div>

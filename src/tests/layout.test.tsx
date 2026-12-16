@@ -1,11 +1,15 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { chooseLanguage, mergeCatalogs, setTranslations, setTranslator, t, translate } from '../i18n.js';
 import { computeOverhangGeometry, OverhangSplitPane } from '../layout/OverhangSplitPane.js';
 import { SplitPane } from '../layout/SplitPane.js';
-import { plainReactivityAdapter, setReactivityAdapter, WatchableBase } from '../reactivity.js';
+import { legendReactivityAdapter } from '../adapters/legend-adapter.js';
+import { mobxReactivityAdapter } from '../adapters/mobx-adapter.js';
+import {
+    makeReactiveState, plainReactivityAdapter, reactive, runInAction, setReactivityAdapter, type ReactivityAdapter,
+} from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import { darkTheme, lightTheme, themeToCssVars } from '../theme.js';
 import { placePopover } from '../widgets/place-popover.js';
@@ -128,20 +132,103 @@ describe('i18n, styles, theme, and reactivity', () => {
         expect(themeToCssVars(lightTheme)['--arc-bg']).toBe('#f8fafc');
         expect(themeToCssVars(darkTheme)['--arc-bg']).toBe('#0f1117');
     });
+});
 
-    it('notifies WatchableBase subscribers and unsubscribes cleanly', () => {
-        class Counter extends WatchableBase {
-            bump() {
-                this.notify();
-            }
-        }
-        const c = new Counter();
-        const fn = vi.fn();
-        const unsub = c.subscribe(fn);
-        c.bump();
-        expect(fn).toHaveBeenCalledTimes(1);
-        unsub();
-        c.bump();
-        expect(fn).toHaveBeenCalledTimes(1);
+describe('reactive state', () => {
+    const adapters: [string, ReactivityAdapter][] = [
+        ['plain', plainReactivityAdapter],
+        ['MobX', mobxReactivityAdapter],
+        ['Legend', legendReactivityAdapter],
+    ];
+
+    it.each(adapters)('re-renders a reactive component when a field it read changes (%s)', (_name, adapter) => {
+        setReactivityAdapter(adapter);
+        const state = makeReactiveState({ count: 0, label: 'a' });
+        const renders = vi.fn();
+        const Counter = reactive(function Counter() {
+            renders();
+            return <span>{state.count}</span>;
+        });
+        render(<Counter />);
+        expect(screen.getByText('0')).toBeInTheDocument();
+
+        act(() => {
+            state.count = 1;
+        });
+        expect(screen.getByText('1')).toBeInTheDocument();
+        const count = renders.mock.calls.length;
+        act(() => {
+            state.label = 'b';
+        });
+        expect(renders).toHaveBeenCalledTimes(count);
+    });
+
+    it('compares values by identity, so the same value renders nothing again', () => {
+        const items = ['x'];
+        const state = makeReactiveState({ items });
+        const renders = vi.fn();
+        const List = reactive(function List() {
+            renders();
+            return <span>{state.items.join()}</span>;
+        });
+        render(<List />);
+        const count = renders.mock.calls.length;
+        act(() => {
+            state.items = items;
+        });
+        expect(renders).toHaveBeenCalledTimes(count);
+    });
+
+    it('stops following fields that the last render didn\'t read', () => {
+        const state = makeReactiveState({ showA: true, a: 'A', b: 'B' });
+        const renders = vi.fn();
+        const View = reactive(function View() {
+            renders();
+            return <span>{state.showA ? state.a : state.b}</span>;
+        });
+        render(<View />);
+        act(() => {
+            state.showA = false;
+        });
+        expect(screen.getByText('B')).toBeInTheDocument();
+        const count = renders.mock.calls.length;
+        act(() => {
+            state.a = 'A2';
+        });
+        expect(renders).toHaveBeenCalledTimes(count);
+    });
+
+    it('renders once for all changes made in runInAction', () => {
+        const state = makeReactiveState({ a: 1, b: 2 });
+        const renders = vi.fn();
+        const Sum = reactive(function Sum() {
+            renders();
+            return <span>{state.a + state.b}</span>;
+        });
+        render(<Sum />);
+        const count = renders.mock.calls.length;
+        act(() => {
+            runInAction(() => {
+                state.a = 10;
+                state.b = 20;
+            });
+        });
+        expect(screen.getByText('30')).toBeInTheDocument();
+        expect(renders).toHaveBeenCalledTimes(count + 1);
+    });
+
+    it('forgets an unmounted component', () => {
+        const state = makeReactiveState({ count: 0 });
+        const renders = vi.fn();
+        const Counter = reactive(function Counter() {
+            renders();
+            return <span>{state.count}</span>;
+        });
+        const { unmount } = render(<Counter />);
+        unmount();
+        const count = renders.mock.calls.length;
+        state.count = 1;
+        state.count = 2;
+        expect(renders).toHaveBeenCalledTimes(count);
     });
 });

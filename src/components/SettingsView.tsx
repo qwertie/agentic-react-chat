@@ -1,10 +1,11 @@
 import React, { useId, useState, type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
-import type { ChatController, FollowupMode } from '../core/ChatController.js';
+import type { FollowupMode } from '../core/ActiveConversation.js';
+import type { ArcViewModel } from '../core/ArcViewModel.js';
 import { t } from '../i18n.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
-import { reactive, useWatched } from '../reactivity.js';
+import { reactive } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import type { PartStyle } from '../types.js';
 import { Tabs } from '../widgets/Tabs.js';
@@ -26,7 +27,7 @@ export interface SettingsTab {
 
 /** Props for `SettingsView`. */
 export interface SettingsViewProps extends PartStyle {
-    controller: ChatController;
+    vm: ArcViewModel;
     /** Add their settings after the built-in ones (default: `makeDefaultThreadListPlugins()`). */
     threadListPlugins?: readonly ThreadListPlugin[];
     /** Builds the General tab from the built-in settings (default: just those), e.g. to add or omit
@@ -41,25 +42,25 @@ export interface SettingsViewProps extends PartStyle {
  *  Generate titles, Group by working folder, Followup behavior and the settings of
  *  `threadListPlugins`, plus whatever `renderSettings` adds; each harness has a tab of its own. */
 export const SettingsView = reactive(function SettingsView(p: SettingsViewProps) {
-    const controller = useWatched(p.controller);
+    const vm = p.vm;
     const { icons } = useChatConfig();
     const panelIdPrefix = useId();
     const [selectedId, setSelectedId] = useState(GENERAL_SETTINGS_TAB);
     const defaultItems = (
         <>
-            <SettingToggle label={t('Generate titles')} checked={controller.autoTitleEnabled}
-                onChange={checked => controller.setAutoTitle(checked)} />
-            <SettingToggle label={t('Group by working folder')} checked={controller.groupByFolder}
-                onChange={checked => controller.setGroupByFolder(checked)} />
-            <SettingSelect<FollowupMode> label={t('Followup behavior')} value={controller.followupMode}
+            <SettingToggle label={t('Generate titles')} checked={vm.autoTitleEnabled}
+                onChange={checked => vm.setAutoTitle(checked)} />
+            <SettingToggle label={t('Group by working folder')} checked={vm.groupByFolder}
+                onChange={checked => vm.setGroupByFolder(checked)} />
+            <SettingSelect<FollowupMode> label={t('Followup behavior')} value={vm.followupMode}
                 info={t('What happens to a message sent while the agent is working.')}
                 options={[
                     { value: 'queue', label: t('Queue message (send when agent stops)') },
                     { value: 'soon', label: t('Send soon (let thinking finish)') },
                     { value: 'now', label: t('Send immediately (interrupt tool calls)') },
                 ]}
-                onChange={mode => controller.setFollowupMode(mode)} />
-            {(p.threadListPlugins ?? DEFAULT_PLUGINS).map(plugin => plugin.renderSettings?.(controller))}
+                onChange={mode => vm.setFollowupMode(mode)} />
+            {(p.threadListPlugins ?? DEFAULT_PLUGINS).map(plugin => plugin.renderSettings?.(vm))}
         </>
     );
     const defaultTabs: SettingsTab[] = [
@@ -68,10 +69,10 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
             label: t('General'),
             content: p.renderSettings ? p.renderSettings(defaultItems) : defaultItems,
         },
-        ...controller.harnesses.map(harness => ({
+        ...vm.models.harnesses.map(harness => ({
             id: harness.id,
             label: getHarnessName(harness),
-            content: <ModelSettings controller={controller} harnessId={harness.id} />,
+            content: <ModelSettings catalog={vm.models} harnessId={harness.id} />,
         })),
     ];
     const tabs = p.renderTabs ? p.renderTabs(defaultTabs) : defaultTabs;
@@ -81,9 +82,9 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
         <section {...makePartProps(p, 'arc-settings')} aria-label={t('Settings')}>
             <div className="arc-settings-head">
                 <h2 className="arc-settings-title">{t('Settings')}</h2>
-                {controller.canGoBack && (
+                {vm.canGoBack && (
                     <button type="button" className="arc-icon-btn" title={t('Close settings')}
-                        aria-label={t('Close settings')} onClick={() => void controller.goBack()}>
+                        aria-label={t('Close settings')} onClick={() => void vm.goBack()}>
                         {icons.close}
                     </button>
                 )}

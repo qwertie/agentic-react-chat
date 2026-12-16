@@ -1,25 +1,26 @@
 import React, { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import type { ChatController } from '../core/ChatController.js';
+import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../i18n.js';
-import { reactive, useWatched } from '../reactivity.js';
+import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
 import type { AgentHarness, EffortLevel, HarnessBilling } from '../types.js';
 
 /** Props for `ModelPicker`. */
 export interface ModelPickerProps {
-    controller: ChatController;
+    thread: ThreadViewModel;
 }
 
 /** A button showing the model and effort level of the next prompt, which opens a popup with three
  *  lists: the harnesses (as icons, if there are several), the models of the chosen harness that are
  *  enabled in Settings, and the effort levels of the chosen model. Choosing a harness chooses its
- *  default model (`ChatController.getDefaultModel`), and choosing a model chooses its default
- *  effort level (`ChatController.setModel`). Above the lists, it tells how the chosen harness is
- *  billed (`ChatController.getBilling`), if known. The popup keeps its width and its right edge, which
+ *  default model (`ModelCatalog.getDefaultModel`), and choosing a model chooses its default
+ *  effort level (`ThreadViewModel.setModel`). Above the lists, it tells how the chosen harness is
+ *  billed (`ModelCatalog.getBilling`), if known. The popup keeps its width and its right edge, which
  *  is next to the Send button, so it doesn't move as choices change. */
 export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
-    const controller = useWatched(p.controller);
+    const thread = p.thread;
+    const models = thread.vm.models;
     const [open, setOpen] = useState(false);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const popupRef = useRef<HTMLDivElement>(null);
@@ -37,20 +38,20 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
             focusSelectedOption(popupRef.current);
         }
     }, [open]);
-    const choices = listModelChoices(controller);
-    const efforts = listEffortChoices(controller, controller.harness.id, controller.model);
-    const currentKey = makeChoiceKey(controller.harness.id, controller.model);
-    const harnesses = controller.harnesses.filter(harness => choices.some(choice => choice.harness === harness));
-    const billing = controller.getBilling(controller.harness.id);
+    const choices = listModelChoices(thread);
+    const efforts = listEffortChoices(thread, thread.harness.id, thread.model);
+    const currentKey = makeChoiceKey(thread.harness.id, thread.model);
+    const harnesses = models.harnesses.filter(harness => choices.some(choice => choice.harness === harness));
+    const billing = models.getBilling(thread.harness.id);
     const billingText = billing && describeBilling(billing);
     const needsSignIn = billing?.kind === 'signedOut' || billing?.kind === 'metered';
-    const canSignIn = needsSignIn && !!controller.harness.signInCommand && !!controller.terminals;
+    const canSignIn = needsSignIn && !!thread.harness.signInCommand && !!thread.vm.terminals;
     if (choices.length <= 1 && efforts.length === 0 && !billingText) {
         return null;
     }
     const modelLabel = choices.find(choice => choice.key === currentKey)?.label
-        ?? controller.model ?? getHarnessName(controller.harness);
-    const label = efforts.length > 0 ? `${modelLabel} · ${getEffortLabel(controller.effort)}` : modelLabel;
+        ?? thread.model ?? getHarnessName(thread.harness);
+    const label = efforts.length > 0 ? `${modelLabel} · ${getEffortLabel(thread.effort)}` : modelLabel;
 
     return (
         <div className="arc-model-picker" onKeyDown={onKeyDown} onBlur={e => {
@@ -80,24 +81,24 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
                             <div className="arc-model-popup-list arc-model-popup-harnesses" role="listbox"
                                 aria-label={t('Harness')}>
                                 {harnesses.map(harness => renderOption(harness.id,
-                                    <HarnessIcon harness={harness} />, harness === controller.harness,
+                                    <HarnessIcon harness={harness} />, harness === thread.harness,
                                     () => chooseHarness(harness), getHarnessTitle(harness)))}
                             </div>
                         )}
                         {choices.length > 1 && (
                             <div className="arc-model-popup-list arc-model-popup-models" role="listbox"
                                 aria-label={t('Model')}>
-                                {choices.filter(choice => choice.harness === controller.harness).map(choice => (
+                                {choices.filter(choice => choice.harness === thread.harness).map(choice => (
                                     renderOption(choice.key, choice.label, choice.key === currentKey,
-                                        () => controller.setModel(choice.model, choice.harness.id), choice.label)))}
+                                        () => thread.setModel(choice.model, choice.harness.id), choice.label)))}
                             </div>
                         )}
                         {efforts.length > 0 ? (
                             <div className="arc-model-popup-list arc-model-popup-efforts" role="listbox"
                                 aria-label={t('Effort')}>
                                 {efforts.map(effort => renderOption(effort ?? '', getEffortLabel(effort),
-                                    effort === controller.effort, () => {
-                                        controller.setEffort(effort);
+                                    effort === thread.effort, () => {
+                                        thread.setEffort(effort);
                                         close();
                                     }))}
                             </div>
@@ -120,28 +121,28 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     function toggle() {
         // Signing in from a terminal can change the account while this picker is closed
         if (!open && needsSignIn) {
-            void controller.refreshBilling(controller.harness.id);
+            void models.refreshBilling(thread.harness.id);
         }
         setOpen(!open);
     }
 
     /** Runs the harness's sign-in command in a new terminal. */
     function signIn() {
-        const harness = controller.harness;
-        controller.openTerminalTab(t('Sign in: {name}', { name: getHarnessName(harness) }),
+        const harness = thread.harness;
+        thread.openTerminal(t('Sign in: {name}', { name: getHarnessName(harness) }),
             `${harness.signInCommand}\r`);
         close();
     }
 
     function getHarnessTitle(harness: AgentHarness): string {
-        const billing = controller.getBilling(harness.id);
+        const billing = models.getBilling(harness.id);
         const description = billing && describeBilling(billing);
         return description ? `${getHarnessName(harness)} (${description})` : getHarnessName(harness);
     }
 
     function chooseHarness(harness: AgentHarness) {
-        if (harness !== controller.harness) {
-            controller.setModel(controller.getDefaultModel(harness.id), harness.id);
+        if (harness !== thread.harness) {
+            thread.setModel(models.getDefaultModel(harness.id), harness.id);
         }
     }
 
@@ -205,15 +206,16 @@ export function getEffortLabel(effort: EffortLevel | undefined): string {
 }
 
 /** Lists the effort levels a user can choose for a model, starting with `undefined` ("Default") if
- *  the model's default level is unknown (`ChatController.getDefaultEffort`): first, so that it's
+ *  the model's default level is unknown (`ModelCatalog.getDefaultEffort`): first, so that it's
  *  farthest from the picker's button, below the bottom-aligned list. */
 export function listEffortChoices(
-    controller: ChatController,
+    thread: ThreadViewModel,
     harnessId: string,
     model: string | undefined,
 ): readonly (EffortLevel | undefined)[] {
-    const efforts = controller.getEfforts(harnessId, model);
-    return efforts.length > 0 && !controller.getDefaultEffort(harnessId, model) ? [undefined, ...efforts] : efforts;
+    const efforts = thread.vm.models.getEfforts(harnessId, model);
+    const hasDefault = !!thread.vm.models.getDefaultEffort(harnessId, model);
+    return efforts.length > 0 && !hasDefault ? [undefined, ...efforts] : efforts;
 }
 
 /** Gets the display name of a harness. */
@@ -241,9 +243,10 @@ interface ModelChoice {
 
 /** Lists the shown models of each harness (or the harness itself if it lists none), and the
  *  chosen model even if it is hidden. */
-function listModelChoices(controller: ChatController): ModelChoice[] {
-    return controller.harnesses.flatMap((harness): ModelChoice[] => {
-        const listed = controller.models.filter(model => model.harnessId === harness.id);
+function listModelChoices(thread: ThreadViewModel): ModelChoice[] {
+    const models = thread.vm.models;
+    return models.harnesses.flatMap((harness): ModelChoice[] => {
+        const listed = models.models.filter(model => model.harnessId === harness.id);
         const choices = listed.length > 0
             ? listed.map(model => ({
                 key: makeChoiceKey(harness.id, model.id), harness, model: model.id, label: model.name ?? model.id,
@@ -251,8 +254,8 @@ function listModelChoices(controller: ChatController): ModelChoice[] {
             : [{
                 key: makeChoiceKey(harness.id, undefined), harness, model: undefined, label: getHarnessName(harness),
             }];
-        return choices.filter(choice => controller.isModelShown(harness.id, choice.model)
-            || (harness === controller.harness && choice.model === controller.model));
+        return choices.filter(choice => models.isModelShown(harness.id, choice.model)
+            || (harness === thread.harness && choice.model === thread.model));
     });
 }
 

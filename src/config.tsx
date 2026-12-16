@@ -3,7 +3,7 @@ import React, { createContext, useContext, useMemo, type ReactNode } from 'react
 import type { TranslatorFn } from './i18n.js';
 import type { ChatTheme } from './theme.js';
 import type {
-    FileContextAction, MarkdownRenderers, OutputPlugin, PanelTabBarProps, TextPostProcessor,
+    FileContextAction, MarkdownRenderers, OutputPlugin, PaneTabBarProps, TextPostProcessor,
 } from './types.js';
 
 /** Customizable SVG icons used throughout the chat UI. */
@@ -56,7 +56,7 @@ export interface ChatConfigValue {
     markdownRenderers?: MarkdownRenderers;
     outputPlugins?: readonly OutputPlugin[];
     postProcessors?: readonly TextPostProcessor[];
-    renderPanelTabs?: (props: PanelTabBarProps) => ReactNode;
+    renderPaneTabs?: (props: PaneTabBarProps) => ReactNode;
     renderFileEditor?: (props: FileEditorRenderProps) => ReactNode;
     fileContextActions?: readonly FileContextAction[];
     /** How often streamed text is re-rendered as Markdown, besides right after each newline
@@ -77,7 +77,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
         ...outer,
         ...(p.theme !== undefined && { theme: p.theme }),
         ...(p.translator !== undefined && { translator: p.translator }),
-        ...(p.renderPanelTabs !== undefined && { renderPanelTabs: p.renderPanelTabs }),
+        ...(p.renderPaneTabs !== undefined && { renderPaneTabs: p.renderPaneTabs }),
         ...(p.renderFileEditor !== undefined && { renderFileEditor: p.renderFileEditor }),
         ...(p.outputPlugins !== undefined && { outputPlugins: p.outputPlugins }),
         ...(p.postProcessors !== undefined && { postProcessors: p.postProcessors }),
@@ -93,7 +93,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
         }),
     }), [
         outer, p.theme, p.icons, p.harnessIcons, p.translator, p.markdownRenderers, p.outputPlugins,
-        p.postProcessors, p.renderPanelTabs, p.renderFileEditor, p.fileContextActions,
+        p.postProcessors, p.renderPaneTabs, p.renderFileEditor, p.fileContextActions,
         p.streamRenderIntervalMs, p.streamSpanIntervalMs,
     ]);
     return <ChatConfigContext.Provider value={merged}>{p.children}</ChatConfigContext.Provider>;

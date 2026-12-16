@@ -213,7 +213,7 @@ export interface ThreadMeta {
     /** Active working folder remembered for this thread. */
     workingFolder?: string;
     /** The git branch checked out in `workingFolder` when it was last looked up (see
-     *  `ChatController.refreshBranch`). */
+     *  `ConversationCatalog.refreshBranch`). */
     lastKnownBranch?: string;
     /** Harness, model and effort of the latest prompt, restored when the thread is selected. */
     harness?: string;
@@ -229,11 +229,40 @@ export interface ThreadMeta {
     unread?: boolean;
     /** When a snoozed conversation wakes up (ms since the epoch). */
     snoozedUntil?: number;
-    /** The conversation whose agent started this one, a subagent's. `ChatController.threads`
-     *  leaves such threads out (see `ChatController.getSubagents`). */
+    /** The conversation whose agent started this one, a subagent's. `ConversationCatalog.threads`
+     *  leaves such threads out (see `ConversationCatalog.getSubagents`). */
     parentId?: string;
     /** The subagent whose conversation this is, and the status of its latest run. */
     agent?: Pick<SubagentRecord, 'id' | 'name' | 'model' | 'status'>;
+    /** First line of the unsent prompt, if any (the prompt itself is `ThreadAnnotations.draft`). */
+    draftPreview?: string;
+    /** Messages sent while the agent worked, awaiting delivery. They survive Stop and restarts. */
+    followups?: QueuedFollowup[];
+    /** True while the agent runs. If it is still set when nothing runs, the app closed during the
+     *  run, so the conversation can be resumed (`ThreadViewModel.isResumable`). */
+    running?: boolean;
+}
+
+/** How a prompt runs: which harness, model and effort level, in which folder. */
+export interface RunSettings {
+    /** `AgentHarness.id`. */
+    harness?: string;
+    model?: string;
+    effort?: EffortLevel;
+    workingFolder?: string;
+    temperature?: number;
+    maxTokens?: number;
+}
+
+/** A message sent while the agent was working, waiting to be delivered. */
+export interface QueuedFollowup {
+    id: string;
+    text: string;
+    pictures?: ImageAttachment[];
+    /** Delivered at the next safe point instead of when the agent stops. */
+    soon: boolean;
+    /** The settings captured when it was sent. */
+    settings: RunSettings;
 }
 
 /** What a conversation is doing, shown in `ThreadList`: `working` while the agent runs,
@@ -354,10 +383,10 @@ export interface InferenceProvider {
     streamChat(request: InferenceRequest): AsyncIterable<InferenceEvent>;
 }
 
-/** Runs agent turns for `ChatController`: an inference API wrapped by `makeApiHarness`, or an
+/** Runs agent turns for an `ArcViewModel`: an inference API wrapped by `makeApiHarness`, or an
  *  agent harness such as Claude Code or Codex that runs its own loop. */
 export interface AgentHarness {
-    /** Unique among the harnesses of a `ChatController`. */
+    /** Unique among the harnesses of an `ArcViewModel`. */
     readonly id: string;
     /** Display name (default: `id`). */
     readonly name?: string;
@@ -486,8 +515,8 @@ export interface ToolExecutionContext {
     workingFolder?: string;
     signal: AbortSignal;
     workspace?: WorkspaceAdapter;
-    /** Opens or focuses a tab in the right panel (e.g. HTML preview or file editor). */
-    openPanelTab(tab: PanelTab): void;
+    /** Opens or focuses a pane beside the conversation (e.g. an HTML preview or a file editor). */
+    openPane(pane: Pane): void;
     /** Emits a durable HTML file link onto the current assistant turn. */
     emitHtmlLink(link: Omit<HtmlFileLink, 'id'>): HtmlFileLink;
     /** Emits an inline HTML block onto the current assistant turn. */
@@ -641,25 +670,28 @@ export interface OutputPlugin {
     }): ReactNode;
 }
 
-/** Tab shown inside the right panel. */
-export interface PanelTab {
+/** Where a `Pane` goes in the layout. `AgentChat` shows `'right'` panes in its right sidebar and
+ *  `'bottom'` panes in its bottom tray; other layouts can put any other placements anywhere. */
+export type PanePlacement = string | 'right' | 'bottom';
+
+/** Something shown in a pane beside a conversation, e.g. a file, an HTML preview, a terminal or a
+ *  subagent's conversation. `kind` picks what draws it (`AgentChat.paneKinds`), and `data` is
+ *  whatever that needs, e.g. `FilePaneData`. */
+export interface Pane<D = unknown> {
     id: string;
-    kind: 'html' | 'file' | 'search' | 'workspace-files' | string;
+    kind: string;
     title: string;
-    /** Optional path, query, or plugin-specific payload. */
-    path?: string;
-    line?: number;
-    query?: string;
-    workingFolder?: string;
-    data?: unknown;
+    /** Default `'right'`. */
+    placement?: PanePlacement;
+    data?: D;
 }
 
-/** Props passed to a custom `renderPanelTabs` tab-bar renderer. */
-export interface PanelTabBarProps {
-    tabs: readonly PanelTab[];
-    activeTabId: string | undefined;
-    onSelect(tabId: string): void;
-    onClose(tabId: string): void;
+/** Props passed to a custom `renderPaneTabs` tab-bar renderer. */
+export interface PaneTabBarProps {
+    panes: readonly Pane[];
+    activePaneId: string | undefined;
+    onSelect(paneId: string): void;
+    onClose(paneId: string): void;
 }
 
 /** Context-window fill metrics shown in the composer's `ContextMeter`. */

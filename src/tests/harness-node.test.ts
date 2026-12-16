@@ -11,7 +11,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ChatController } from '../core/ChatController.js';
+import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js';
+import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import {
     makeClaudeCodeHarness,
     makeCodexHarness,
@@ -25,6 +26,7 @@ import {
 import { makeApiHarness } from '../harnesses/api-harness.js';
 import { makeRemoteHarnesses } from '../harnesses/remote-harness.js';
 import { makeMemoryStore } from '../store/memory-store.js';
+import { makeMemorySettingsStorage } from '../store/settings-store.js';
 import type {
     AgentHarness,
     AgentRunRequest,
@@ -87,24 +89,23 @@ describe('remote harnesses', () => {
                 },
             }],
         };
-        const ctrl = makeRemoteController(provider, [probe]);
-        await ctrl.init();
-        expect(ctrl.models).toEqual([{ id: 'm1', isDefault: true, harnessId: 'remote' }]);
+        const thread = await startRemoteChat(provider, [probe]);
+        expect(thread.vm.models.models).toEqual([{ id: 'm1', isDefault: true, harnessId: 'remote' }]);
 
-        await ctrl.send('go');
-        expect(ctrl.turns[1]).toMatchObject({
+        await thread.send('go');
+        expect(thread.turns[1]).toMatchObject({
             content: 'Done',
             toolCalls: [{ id: 'c1', running: false, result: { ok: true, text: 'probed {"x":1}' } }],
         });
-        expect(toolTurnIds).toEqual([ctrl.turns[1].id]);
+        expect(toolTurnIds).toEqual([thread.turns[1].id]);
         expect(calls[1].model).toBe('m1');
     });
 
     it('tells how a harness on a host is billed', async () => {
         const { provider } = makeScriptedProvider(async function* () {});
-        const ctrl = makeRemoteController(provider, [], { kind: 'unmetered', label: 'llama.cpp' });
-        await ctrl.init();
-        await vi.waitFor(() => expect(ctrl.getBilling('remote')).toEqual({ kind: 'unmetered', label: 'llama.cpp' }));
+        const thread = await startRemoteChat(provider, [], { kind: 'unmetered', label: 'llama.cpp' });
+        await vi.waitFor(() => expect(thread.vm.models.getBilling('remote'))
+            .toEqual({ kind: 'unmetered', label: 'llama.cpp' }));
     });
 
     it('Bug_2026_12_billingRefresh keeps a fresh reply when an older lookup finishes later', async () => {
@@ -120,14 +121,13 @@ describe('remote harnesses', () => {
         const harnesses = makeRemoteHarnesses({
             connect: async () => client, harnesses: [{ id: harness.id }],
         });
-        const ctrl = new ChatController({ harnesses, store: makeMemoryStore() });
-        await ctrl.init();
-        await ctrl.refreshBilling();
-        expect(ctrl.getBilling(harness.id)).toEqual({ kind: 'subscription' });
+        const thread = await startChat({ harnesses, store: makeMemoryStore() });
+        await thread.vm.models.refreshBilling();
+        expect(thread.vm.models.getBilling(harness.id)).toEqual({ kind: 'subscription' });
         finishInitial({ kind: 'signedOut' });
         await initial;
         await new Promise(resolve => setTimeout(resolve, 0));
-        expect(ctrl.getBilling(harness.id)).toEqual({ kind: 'subscription' });
+        expect(thread.vm.models.getBilling(harness.id)).toEqual({ kind: 'subscription' });
     });
 
     it('passes Stop and its reason to the host', async () => {
@@ -138,13 +138,13 @@ describe('remote harnesses', () => {
             reasons.push(signal!.reason);
             throw new Error('aborted');
         });
-        const ctrl = makeRemoteController(provider);
-        const run = ctrl.send('go');
-        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.content).toBe('Working'));
-        ctrl.stop();
+        const thread = await startRemoteChat(provider);
+        const run = thread.send('go');
+        await vi.waitFor(() => expect(thread.turns.at(-1)?.content).toBe('Working'));
+        thread.stop();
         await run;
         expect(reasons).toEqual([new Error('the user stopped the agent')]);
-        expect(ctrl.turns[1].error).toBeUndefined();
+        expect(thread.turns[1].error).toBeUndefined();
     });
 });
 
@@ -167,11 +167,11 @@ describe('remote sessions between runs', () => {
         };
         const host = makeHarnessHost([harness]);
         const store = makeMemoryStore();
-        const connectBrowser = () => {
+        const connectBrowser = async () => {
             const [client, server] = makeSocketPair();
             host.serve(server);
             const harnesses = makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] });
-            return { client, ctrl: new ChatController({ harnesses, store, autoTitle: false }) };
+            return { client, thread: await startChat({ harnesses, store, autoTitle: false }) };
         };
         const wakeWith = (notice: string) => session.options!.onWake!({
             notice,
@@ -180,22 +180,21 @@ describe('remote sessions between runs', () => {
             },
         });
 
-        const first = connectBrowser();
-        await first.ctrl.send('go');
+        const first = await connectBrowser();
+        await first.thread.send('go');
         session.options!.onEvent!({ kind: 'agent_end', status: 'done', agentId: 'b1' });
         wakeWith('Bg done');
-        await vi.waitFor(() => expect(summarizeTurns(first.ctrl.turns)).toEqual([
+        await vi.waitFor(() => expect(summarizeTurns(first.thread.turns)).toEqual([
             'go', 'A:', 'Bg done', 'A:Woke with 2 turns',
         ]));
-        await vi.waitFor(() => expect(first.ctrl.turns[1].toolCalls![0].agent?.status).toBe('done'));
+        await vi.waitFor(() => expect(first.thread.turns[1].toolCalls![0].agent?.status).toBe('done'));
 
         // A turn while no browser is connected waits for the conversation's next run
         first.client.close();
         wakeWith('Done while away');
-        const second = connectBrowser();
-        await second.ctrl.init();
-        await second.ctrl.send('back');
-        await vi.waitFor(() => expect(summarizeTurns(second.ctrl.turns).slice(4)).toEqual([
+        const second = await connectBrowser();
+        await second.thread.send('back');
+        await vi.waitFor(() => expect(summarizeTurns(second.thread.turns).slice(4)).toEqual([
             'back', 'A:', 'Done while away', 'A:Woke with 2 turns',
         ]));
     });
@@ -219,13 +218,13 @@ describe('remote harness robustness', () => {
 
     it('Bug_2026_12_sessionToolRouting runs the tools of every run of a reused session', async () => {
         let count = 0;
-        const ctrl = makeRemoteController(probingProvider().provider, [probeTool(async () => {
+        const thread = await startRemoteChat(probingProvider().provider, [probeTool(async () => {
             count += 1;
             return { ok: true, text: `probe ${count}` };
         })]);
-        await ctrl.send('one');
-        await ctrl.send('two');
-        expect(summarizeTurns(ctrl.turns)).toEqual(['one', 'A:probe 1', 'two', 'A:probe 2']);
+        await thread.send('one');
+        await thread.send('two');
+        expect(summarizeTurns(thread.turns)).toEqual(['one', 'A:probe 1', 'two', 'A:probe 2']);
     });
 
     it('Bug_2026_12_staleHostReply drops a reply meant for a closed connection', async () => {
@@ -242,7 +241,7 @@ describe('remote harness robustness', () => {
         });
         const gate = makeGate();
         let calls = 0;
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses, store: makeMemoryStore(), autoTitle: false,
             plugins: [probeTool(async () => {
                 calls += 1;
@@ -252,17 +251,17 @@ describe('remote harness robustness', () => {
                 return { ok: true, text: `probe ${calls}` };
             })],
         });
-        const first = ctrl.send('one');
+        const first = thread.send('one');
         await vi.waitFor(() => expect(calls).toBe(1));
         sockets[0].close();
         await first;
-        expect(ctrl.turns[1].error).toBe('Lost the connection to the harness host.');
+        expect(thread.turns[1].error).toBe('Lost the connection to the harness host.');
 
-        const second = ctrl.send('two');
+        const second = thread.send('two');
         await vi.waitFor(() => expect(calls).toBe(2));
         gate.open();
         await second;
-        expect(ctrl.turns.at(-1)?.content).toBe('probe 2');
+        expect(thread.turns.at(-1)?.content).toBe('probe 2');
     });
 
     it('Bug_2026_12_overlappingRuns refuses a second run of a conversation that is running', async () => {
@@ -314,7 +313,7 @@ describe('remote harness robustness', () => {
         const seen: { turnId: string; reason?: unknown }[] = [];
         const [client, server] = makeSocketPair();
         makeHarnessHost([makeApiHarness({ ...provider, id: 'remote' }, { subagents: true })]).serve(server);
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] }),
             store: makeMemoryStore(), autoTitle: false,
             plugins: [probeTool(async (_args, ctx) => {
@@ -325,12 +324,12 @@ describe('remote harness robustness', () => {
                 return { ok: false, text: 'cancelled' };
             })],
         });
-        const run = ctrl.send('go');
+        const run = thread.send('go');
         await vi.waitFor(() => expect(seen).toHaveLength(1));
-        ctrl.stopAgent('s1');
+        thread.stopAgent('s1');
         await run;
         expect(seen).toEqual([{ turnId: 's1', reason: new Error('the user stopped this subagent') }]);
-        expect(ctrl.turns[1]).toMatchObject({ content: 'Main done', toolCalls: [{ agent: { status: 'stopped' } }] });
+        expect(thread.turns[1]).toMatchObject({ content: 'Main done', toolCalls: [{ agent: { status: 'stopped' } }] });
     });
 
     it('Bug_2026_12_malformedHostMessage closes the connection instead of throwing', async () => {
@@ -379,19 +378,19 @@ describe('makeClaudeCodeHarness', () => {
                 execute: async args => ({ ok: true, text: `probed ${args.x}` }),
             }],
         };
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({ query: fake.query, cwd: '/repo' })],
             store: makeMemoryStore(), autoTitle: false, plugins: [probe],
         });
-        const run = ctrl.send('List files');
-        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.questions).toHaveLength(1));
-        const question = ctrl.turns.at(-1)!.questions![0];
+        const run = thread.send('List files');
+        await vi.waitFor(() => expect(thread.turns.at(-1)?.questions).toHaveLength(1));
+        const question = thread.turns.at(-1)!.questions![0];
         expect(question).toMatchObject({ source: 'harness', question: 'Claude wants to run ls', status: 'pending' });
-        await ctrl.answerQuestion(question.id, '', ['Allow']);
+        await thread.answerQuestion(question.id, '', ['Allow']);
         await run;
 
-        expect(fake.options[0]).toMatchObject({ cwd: '/repo', permissionMode: 'default' });
-        expect(ctrl.turns[1]).toMatchObject({
+        expect(fake.sessions[0]).toMatchObject({ cwd: '/repo', permissionMode: 'default' });
+        expect(thread.turns[1]).toMatchObject({
             reasoning: 'Hmm',
             content: 'Allowed: allow',
             toolCalls: [{ id: 't1', name: 'probe', running: false, result: { ok: true, text: 'probed 1' } }],
@@ -408,14 +407,14 @@ describe('makeClaudeCodeHarness', () => {
             }
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({ query: fake.query, cwd: '/a' })], store: makeMemoryStore(),
             autoTitle: false,
         });
-        await ctrl.send('one');
-        expect(ctrl.turns[1].error).toBe('Claude Code crashed');
-        await ctrl.send('two');
-        expect(fake.options.map(options => options.cwd)).toEqual(['/a', '/a']);
+        await thread.send('one');
+        expect(thread.turns[1].error).toBe('Claude Code crashed');
+        await thread.send('two');
+        expect(fake.sessions.map(options => options.cwd)).toEqual(['/a', '/a']);
         const text = (fake.received.at(-1)!.message.content as { text: string }[])[0].text;
         expect(text).toMatch(/User: one\n\nAssistant: [\s\S]*new message:\n\ntwo$/);
     });
@@ -424,18 +423,18 @@ describe('makeClaudeCodeHarness', () => {
         const fake = makeFakeClaude(async function* () {
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({
                 query: fake.query, cwd: '/a',
                 sdkOptions: { settings: { permissions: { allow: ['Read'], additionalDirectories: ['/x'] } } },
             })],
             store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.send('one');
-        ctrl.setWorkingFolder('/b');
-        await ctrl.send('two');
-        await ctrl.send('three');
-        expect(fake.options).toHaveLength(1);
+        await thread.send('one');
+        thread.setWorkingFolder('/b');
+        await thread.send('two');
+        await thread.send('three');
+        expect(fake.sessions).toHaveLength(1);
         expect(fake.applyFlagSettings.mock.calls).toEqual([
             [{ permissions: { allow: ['Read'], additionalDirectories: ['/x', '/b'] } }],
         ]);
@@ -450,13 +449,13 @@ describe('makeClaudeCodeHarness', () => {
         const fake = makeFakeClaude(async function* () {
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.send('one');
-        ctrl.setModel('haiku', 'claude-code');
-        await ctrl.send('two');
-        expect(fake.options).toHaveLength(1);
+        await thread.send('one');
+        thread.setModel('haiku', 'claude-code');
+        await thread.send('two');
+        expect(fake.sessions).toHaveLength(1);
         expect(fake.setModel).toHaveBeenCalledWith('haiku');
         expect(fake.received.map(message => message.message.content)).toEqual([
             [{ type: 'text', text: 'one' }], [{ type: 'text', text: 'two' }],
@@ -492,10 +491,9 @@ describe('Claude Code billing', () => {
                 yield sdk({ type: 'result', subtype: 'success', errors: [], usage: {} });
             }, { apiKeySource: 'apiKeyHelper' });
             const harness = makeClaudeCodeHarness({ query: fake.query, requireSubscription: true });
-            const ctrl = new ChatController({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false });
-            await ctrl.init();
-            await ctrl.send('Hi');
-            expect(ctrl.turns[1].error).toMatch(/billed through API key \(apiKeyHelper\).*claude auth login/);
+            const thread = await startChat({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false });
+            await thread.send('Hi');
+            expect(thread.turns[1].error).toMatch(/billed through API key \(apiKeyHelper\).*claude auth login/);
             expect(fake.received).toEqual([]);
             expect(fake.options.every(options => options.env && !('ANTHROPIC_API_KEY' in options.env))).toBe(true);
             expect(await harness.getBilling!()).toMatchObject({ kind: 'metered' });
@@ -531,23 +529,22 @@ describe('Claude Code subagents', () => {
                 { type: 'tool_result', tool_use_id: 'task1', content: 'Stopped' } ] } });
             yield sdk({ type: 'result', subtype: 'success', errors: [], usage: { output_tokens: 1 } });
         });
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
         });
-        const run = ctrl.send('Search');
-        await vi.waitFor(() => expect(ctrl.runningSubagents).toBe(1));
-        ctrl.stopAgent('tk1');
+        const run = thread.send('Search');
+        await vi.waitFor(() => expect(thread.runningSubagents).toBe(1));
+        thread.stopAgent('tk1');
         expect(fake.stopTask).toHaveBeenCalledWith('tk1');
         release();
         await run;
 
-        expect(ctrl.turns[1].toolCalls).toMatchObject([{
+        expect(thread.turns[1].toolCalls).toMatchObject([{
             id: 'task1', result: { text: 'Stopped' }, agent: { id: 'tk1', name: 'Search', status: 'stopped' },
         }]);
-        const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
-        expect(ctrl.getSubagents(ctrl.activeThreadId!)[0].contextTokens).toBe(708);
-        await ctrl.loadSubagentTurns(threadId);
-        expect(ctrl.getSubagentTurns(threadId)).toMatchObject([{ role: 'assistant', content: 'sub text',
+        const { threadId } = thread.turns[1].toolCalls![0].agent!;
+        expect(thread.subagents[0].contextTokens).toBe(708);
+        expect(await loadTurns(thread.vm, threadId)).toMatchObject([{ role: 'assistant', content: 'sub text',
             toolCalls: [{ id: 'g1', name: 'Grep', result: { text: 'found' } }] }]);
     });
 });
@@ -558,7 +555,7 @@ describe('Claude Code background subagents', () => {
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
         const exited = vi.fn();
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({
                 query: params => {
                     const query = fake.query(params);
@@ -578,15 +575,15 @@ describe('Claude Code background subagents', () => {
             })],
             store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.send('first');
+        await thread.send('first');
         await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
-        const next = ctrl.send('second');
-        await vi.waitFor(() => expect(ctrl.busy).toBe(false));
+        const next = thread.send('second');
+        await vi.waitFor(() => expect(thread.isBusy).toBe(false));
         await next;
-        expect(ctrl.turns.at(-1)?.error).toBe('Claude Code stopped unexpectedly.');
-        await ctrl.send('third');
-        expect(fake.options).toHaveLength(2);
-        expect(ctrl.turns.at(-1)?.error).toBeUndefined();
+        expect(thread.turns.at(-1)?.error).toBe('Claude Code stopped unexpectedly.');
+        await thread.send('third');
+        expect(fake.sessions).toHaveLength(2);
+        expect(thread.turns.at(-1)?.error).toBeUndefined();
     });
 
     it('Bug_2026_12_claudeLateReply shows a reply made between runs, not as the reply to the next message', async () => {
@@ -619,27 +616,27 @@ describe('Claude Code background subagents', () => {
                 type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'It said blue.' } } });
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.send('Start it');
-        await vi.waitFor(() => expect(ctrl.turns).toHaveLength(4));
-        await vi.waitFor(() => expect(ctrl.busy).toBe(false));
-        await ctrl.send('next');
+        await thread.send('Start it');
+        await vi.waitFor(() => expect(thread.turns).toHaveLength(4));
+        await vi.waitFor(() => expect(thread.isBusy).toBe(false));
+        await thread.send('next');
 
-        expect(summarizeTurns(ctrl.turns)).toEqual([
+        expect(summarizeTurns(thread.turns)).toEqual([
             'Start it', 'A:launched', 'Background agent "Ask color" completed: Blue it is', 'A:It said blue.',
             'next', 'A:Reply to next',
         ]);
-        expect(ctrl.turns[2].sender).toBe('harness');
+        expect(thread.turns[2].sender).toBe('harness');
         // The session saw the turns of the wake, so it continues rather than starting over
-        expect(fake.options).toHaveLength(1);
+        expect(fake.sessions).toHaveLength(1);
         expect(fake.received.at(-1)!.message.content).toEqual([{ type: 'text', text: 'next' }]);
-        const agent = ctrl.turns[1].toolCalls![0].agent!;
+        const agent = thread.turns[1].toolCalls![0].agent!;
         expect(agent).toMatchObject({ id: 'k1', status: 'done', background: true });
-        await ctrl.loadSubagentTurns(agent.threadId);
-        expect(summarizeTurns(ctrl.getSubagentTurns(agent.threadId)!)).toEqual(['Color?', 'A:Blue']);
-        expect(ctrl.getSubagentTurns(agent.threadId)![1].reasoning).toBe('Hmm');
+        const subagentTurns = await loadTurns(thread.vm, agent.threadId);
+        expect(summarizeTurns(subagentTurns)).toEqual(['Color?', 'A:Blue']);
+        expect(subagentTurns[1].reasoning).toBe('Hmm');
     });
 
     it('adds a SendMessage resume to the subagent\'s conversation', async () => {
@@ -658,15 +655,14 @@ describe('Claude Code background subagents', () => {
                 { type: 'tool_result', tool_use_id: id, content: 'ok' } ] } });
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.send('first');
-        await ctrl.send('second');
-        const [first, second] = [ctrl.turns[1], ctrl.turns[3]].map(turn => turn.toolCalls![0].agent!);
+        await thread.send('first');
+        await thread.send('second');
+        const [first, second] = [thread.turns[1], thread.turns[3]].map(turn => turn.toolCalls![0].agent!);
         expect(second).toMatchObject({ id: 'k1', threadId: first.threadId, status: 'done' });
-        await ctrl.loadSubagentTurns(first.threadId);
-        expect(ctrl.getSubagentTurns(first.threadId)).toMatchObject([
+        expect(await loadTurns(thread.vm, first.threadId)).toMatchObject([
             { content: 'Hello' }, { toolCalls: [{ id: 'a1-g' }] }, { content: 'Again' }, { toolCalls: [{ id: 'm1-g' }] },
         ]);
     });
@@ -676,16 +672,16 @@ describe('Claude Code background subagents', () => {
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
         });
         fake.setModel.mockRejectedValueOnce(new Error('No such model'));
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.send('one');
-        ctrl.setModel('nonsense', 'claude-code');
-        await ctrl.send('two');
-        expect(ctrl.turns[3].error).toBe('No such model');
-        ctrl.setModel('haiku', 'claude-code');
-        await ctrl.send('three');
-        expect(fake.options.map(options => options.model)).toEqual([undefined, 'haiku']);
+        await thread.send('one');
+        thread.setModel('nonsense', 'claude-code');
+        await thread.send('two');
+        expect(thread.turns[3].error).toBe('No such model');
+        thread.setModel('haiku', 'claude-code');
+        await thread.send('three');
+        expect(fake.sessions.map(options => options.model)).toEqual([undefined, 'haiku']);
     });
 });
 
@@ -704,12 +700,11 @@ describe('makeCodexHarness', () => {
                 execute: async () => ({ ok: true, text: 'probed' }),
             }],
         };
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeCodexHarness({ connect: () => codex.transport, cwd: '/repo' })],
             store: makeMemoryStore(), autoTitle: false, plugins: [probe],
         });
-        await ctrl.init();
-        expect(ctrl.models).toEqual([
+        expect(thread.vm.models.models).toEqual([
             { id: 'gpt-luna', name: 'Luna', isDefault: true, efforts: ['low', 'high'], harnessId: 'codex' },
         ]);
         codex.onTurn = async () => {
@@ -723,17 +718,17 @@ describe('makeCodexHarness', () => {
             codex.notify('thread/tokenUsage/updated', { tokenUsage: { last: { inputTokens: 20, outputTokens: 7 } } });
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
-        const run = ctrl.send('List');
-        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.questions).toHaveLength(1));
-        const question = ctrl.turns.at(-1)!.questions![0];
+        const run = thread.send('List');
+        await vi.waitFor(() => expect(thread.turns.at(-1)?.questions).toHaveLength(1));
+        const question = thread.turns.at(-1)!.questions![0];
         expect(question).toMatchObject({ source: 'harness', detail: 'ls' });
-        await ctrl.answerQuestion(question.id, '', ['Allow for this session']);
+        await thread.answerQuestion(question.id, '', ['Allow for this session']);
         await run;
 
         expect(codex.requests.find(request => request.method === 'thread/start')?.params).toMatchObject({
             cwd: '/repo', dynamicTools: [{ type: 'function', name: 'probe' }],
         });
-        expect(ctrl.turns[1]).toMatchObject({
+        expect(thread.turns[1]).toMatchObject({
             content: 'Running.\n\n[{"decision":"acceptForSession"},'
                 + '{"success":true,"contentItems":[{"type":"inputText","text":"probed"}]}]',
             toolCalls: [{ id: 'i1', name: 'shell', arguments: { command: 'ls', cwd: '/repo' },
@@ -747,13 +742,13 @@ describe('makeCodexHarness', () => {
         codex.onTurn = async () => {
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeCodexHarness({ connect: () => codex.transport, cwd: '/repo' })],
             store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.send('one');
-        ctrl.setWorkingFolder('/other');
-        await ctrl.send('two');
+        await thread.send('one');
+        thread.setWorkingFolder('/other');
+        await thread.send('two');
 
         expect(codex.requests.filter(request => request.method === 'thread/start')).toHaveLength(1);
         expect(codex.requests.filter(request => request.method === 'turn/start').map(request => request.params))
@@ -770,15 +765,14 @@ describe('Codex billing', () => {
         codex.onTurn = async () => {
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeCodexHarness({ connect: () => codex.transport, requireSubscription: true })],
             store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.init();
-        await ctrl.send('Hi');
+        await thread.send('Hi');
         codex.account = { account: { type: 'apiKey' }, requiresOpenaiAuth: true };
-        await ctrl.send('Continue');
-        expect(ctrl.turns.at(-1)?.error).toMatch(/Codex would be billed through OpenAI API key/);
+        await thread.send('Continue');
+        expect(thread.turns.at(-1)?.error).toMatch(/Codex would be billed through OpenAI API key/);
         expect(codex.requests.filter(request => request.method === 'turn/start')).toHaveLength(1);
     });
 
@@ -796,13 +790,12 @@ describe('Codex billing', () => {
     it('with requireSubscription, refuses to start a thread billed to an API key', async () => {
         const codex = makeFakeCodex();
         codex.account = { account: { type: 'apiKey' }, requiresOpenaiAuth: true };
-        const ctrl = new ChatController({
+        const thread = await startChat({
             harnesses: [makeCodexHarness({ connect: () => codex.transport, requireSubscription: true })],
             store: makeMemoryStore(), autoTitle: false,
         });
-        await ctrl.init();
-        await ctrl.send('Hi');
-        expect(ctrl.turns[1].error).toMatch(/Codex would be billed through OpenAI API key.*codex login/);
+        await thread.send('Hi');
+        expect(thread.turns[1].error).toMatch(/Codex would be billed through OpenAI API key.*codex login/);
         expect(codex.requests.some(request => request.method === 'thread/start')).toBe(false);
     });
 });
@@ -843,7 +836,7 @@ describe('Codex subagents', () => {
 
     it('Bug_2026_12_codexSubagentCompletion keeps child events ordered when the parent ends', async () => {
         const codex = makeFakeCodex();
-        const ctrl = makeCodexController(codex);
+        const thread = await startCodexChat(codex);
         codex.onTurn = async () => {
             codex.notify('item/started', { item: spawnItem('started', 'call1') });
             codex.notify('item/completed', { item: spawnItem('started', 'call1') });
@@ -852,17 +845,16 @@ describe('Codex subagents', () => {
             codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: 'PONG' });
             codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct1', status: 'completed' } });
         };
-        await ctrl.send('Start it');
+        await thread.send('Start it');
 
-        const agent = ctrl.turns[1].toolCalls![0].agent!;
+        const agent = thread.turns[1].toolCalls![0].agent!;
         expect(agent.status).toBe('done');
-        await ctrl.loadSubagentTurns(agent.threadId);
-        expect(summarizeTurns(ctrl.getSubagentTurns(agent.threadId)!)).toEqual(['A:PONG']);
+        expect(summarizeTurns(await loadTurns(thread.vm, agent.threadId))).toEqual(['A:PONG']);
     });
 
     it('puts a spawned subagent\'s thread in its own conversation and asks its approvals in the chat', async () => {
         const codex = makeFakeCodex();
-        const ctrl = makeCodexController(codex);
+        const thread = await startCodexChat(codex);
         codex.onTurn = async () => {
             codex.notify('item/started', { item: spawnItem('started', 'call1') });
             codex.notify('item/completed', { item: spawnItem('started', 'call1') });
@@ -885,12 +877,12 @@ describe('Codex subagents', () => {
             codex.notify('item/agentMessage/delta', { delta: 'It said PONG.' });
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
-        const run = ctrl.send('Spawn');
-        await vi.waitFor(() => expect(ctrl.turns.at(-1)?.questions).toHaveLength(1));
-        await ctrl.answerQuestion(ctrl.turns.at(-1)!.questions![0].id, '', ['Allow']);
+        const run = thread.send('Spawn');
+        await vi.waitFor(() => expect(thread.turns.at(-1)?.questions).toHaveLength(1));
+        await thread.answerQuestion(thread.turns.at(-1)!.questions![0].id, '', ['Allow']);
         await run;
 
-        expect(ctrl.turns[1]).toMatchObject({
+        expect(thread.turns[1]).toMatchObject({
             content: 'It said PONG.',
             toolCalls: [
                 { id: 'call1', name: 'spawn_agent', arguments: { agent: '/root/pong', model: 'gpt-luna' },
@@ -898,27 +890,28 @@ describe('Codex subagents', () => {
                 { id: 'w1', name: 'wait', result: { ok: true, text: 'child1: completed: PONG' } },
             ],
         });
-        const { threadId } = ctrl.turns[1].toolCalls![0].agent!;
-        await ctrl.loadSubagentTurns(threadId);
-        expect(ctrl.getSubagent(threadId)?.contextTokens).toBe(6);
-        expect(ctrl.getSubagentTurns(threadId)).toMatchObject([{ role: 'assistant', content: '{"decision":"accept"}',
-            toolCalls: [{ id: 'c1', name: 'shell', result: { text: 'a.ts\n(exit code 0)' } }] }]);
+        const { threadId } = thread.turns[1].toolCalls![0].agent!;
+        expect(thread.vm.catalog.getMeta(threadId)?.contextTokens).toBe(6);
+        expect(await loadTurns(thread.vm, threadId)).toMatchObject([{
+            role: 'assistant', content: '{"decision":"accept"}',
+            toolCalls: [{ id: 'c1', name: 'shell', result: { text: 'a.ts\n(exit code 0)' } }],
+        }]);
     });
 
     it('records a subagent that works between runs, adds follow-ups to it and stops it', async () => {
         const codex = makeFakeCodex();
-        const ctrl = makeCodexController(codex);
+        const thread = await startCodexChat(codex);
         codex.onTurn = async () => {
             codex.notify('item/started', { item: spawnItem('started', 'call1') });
             codex.notify('item/completed', { item: spawnItem('started', 'call1') });
             codex.notify('turn/started', { threadId: 'child1', turn: { id: 'ct1', status: 'inProgress' } });
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
-        await ctrl.send('Start it');
-        await vi.waitFor(() => expect(ctrl.busy).toBe(false));
+        await thread.send('Start it');
+        await vi.waitFor(() => expect(thread.isBusy).toBe(false));
         codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: 'PONG' });
         codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct1', status: 'completed' } });
-        const agent = () => ctrl.turns[1].toolCalls![0].agent!;
+        const agent = () => thread.turns[1].toolCalls![0].agent!;
         await vi.waitFor(() => expect(agent().status).toBe('done'));
 
         codex.onTurn = async () => {
@@ -928,21 +921,20 @@ describe('Codex subagents', () => {
             codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: 'PING' });
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
-        await ctrl.send('Again');
-        const resumed = ctrl.turns[3].toolCalls![0];
+        await thread.send('Again');
+        const resumed = thread.turns[3].toolCalls![0];
         expect(resumed).toMatchObject({ id: 'call2', name: 'send_input',
             agent: { id: 'child1', threadId: agent().threadId, status: 'running' } });
-        ctrl.stopAgent('child1');
+        thread.stopAgent('child1');
         expect(codex.requests.at(-1)).toMatchObject({
             method: 'turn/interrupt', params: { threadId: 'child1', turnId: 'ct2' } });
         codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct2', status: 'interrupted' } });
-        await vi.waitFor(() => expect(ctrl.turns[3].toolCalls![0].agent!.status).toBe('stopped'));
-        await ctrl.loadSubagentTurns(agent().threadId);
-        expect(summarizeTurns(ctrl.getSubagentTurns(agent().threadId)!)).toEqual(['A:PONG', 'A:PING']);
+        await vi.waitFor(() => expect(thread.turns[3].toolCalls![0].agent!.status).toBe('stopped'));
+        expect(summarizeTurns(await loadTurns(thread.vm, agent().threadId))).toEqual(['A:PONG', 'A:PING']);
     });
 
-    function makeCodexController(codex: ReturnType<typeof makeFakeCodex>): ChatController {
-        return new ChatController({
+    function startCodexChat(codex: ReturnType<typeof makeFakeCodex>): Promise<ThreadViewModel> {
+        return startChat({
             harnesses: [makeCodexHarness({ connect: () => codex.transport, cwd: '/repo' })],
             store: makeMemoryStore(), autoTitle: false,
         });
@@ -958,7 +950,7 @@ function makeRunRequest(): AgentRunRequest {
     const context: ToolExecutionContext = {
         threadId: 't', turnId: 'a1', signal: new AbortController().signal,
         askUser: async () => { throw new Error('unused'); },
-        openPanelTab() {}, emitHtmlLink: () => { throw new Error('unused'); },
+        openPane() {}, emitHtmlLink: () => { throw new Error('unused'); },
         emitInlineHtml: () => { throw new Error('unused'); },
     };
     return { history: [{ id: 'u1', role: 'user', content: 'Hi', createdAt: 0 }], context };
@@ -982,15 +974,30 @@ function summarizeTurns(turns: readonly ChatTurn[]): string[] {
     return turns.map(turn => (turn.role === 'user' ? turn.content : `A:${turn.content}`));
 }
 
-function makeRemoteController(
+/** Makes a view model with settings in memory, initializes it, and returns its selected (new)
+ *  conversation. */
+async function startChat(options: ArcViewModelOptions): Promise<ThreadViewModel> {
+    const vm = new ArcViewModel({ settingsStorage: makeMemorySettingsStorage(), ...options });
+    await vm.init();
+    return vm.active!;
+}
+
+function startRemoteChat(
     provider: InferenceProvider,
     plugins: ToolPlugin[] = [],
     billing?: HarnessBilling,
-): ChatController {
+): Promise<ThreadViewModel> {
     const [client, server] = makeSocketPair();
     makeHarnessHost([makeApiHarness({ ...provider, id: 'remote' }, { billing })]).serve(server);
     const harnesses = makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] });
-    return new ChatController({ harnesses, store: makeMemoryStore(), autoTitle: false, plugins });
+    return startChat({ harnesses, store: makeMemoryStore(), autoTitle: false, plugins });
+}
+
+/** Loads the turns of conversation `threadId`, e.g. a subagent's. */
+async function loadTurns(vm: ArcViewModel, threadId: string): Promise<readonly ChatTurn[]> {
+    const thread = vm.getThread(threadId);
+    await thread.load();
+    return thread.turns;
 }
 
 /** Two connected in-memory sockets. */
@@ -1054,8 +1061,11 @@ function makeFakeClaude(
     const setModel = vi.fn(async () => {});
     const applyFlagSettings = vi.fn(async (_settings: object) => {});
     const stopTask = vi.fn(async () => {});
+    /** The options of the queries that ran turns, unlike the probes for models and billing. */
+    const sessions: Options[] = [];
     return {
         options,
+        sessions,
         received,
         setModel,
         applyFlagSettings,
@@ -1064,6 +1074,7 @@ function makeFakeClaude(
             options.push(params.options ?? {});
             return {
                 async *[Symbol.asyncIterator]() {
+                    sessions.push(params.options ?? {});
                     for await (const message of params.prompt) {
                         received.push(message);
                         yield* turn(message, params.options ?? {});

@@ -1,38 +1,35 @@
 import React from 'react';
 
 import { useChatConfig } from '../config.js';
-import type { ChatController } from '../core/ChatController.js';
+import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../i18n.js';
-import { reactive, useWatched } from '../reactivity.js';
+import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
-import { TerminalView } from '../widgets/TerminalView.js';
+import type { PaneTabBarProps } from '../types.js';
+import type { PaneKinds } from './pane-kinds.js';
+import { PaneGroup } from './PaneGroup.js';
 
 /** Props for `BottomTray`. */
 export interface BottomTrayProps {
-    controller: ChatController;
+    thread: ThreadViewModel;
+    /** Draws the panes by kind (default: `makeDefaultPaneKinds()`). */
+    paneKinds?: PaneKinds;
+    renderPaneTabs?: (props: PaneTabBarProps) => React.ReactNode;
     className?: string;
 }
 
-/** The area below the conversation (`ChatController.bottomTrayOpen`), which holds the selected
- *  conversation's terminal. */
+/** The area below the conversation, which holds its `'bottom'` panes, e.g. its terminal
+ *  (`ThreadViewModel.setBottomTrayOpen`). */
 export const BottomTray = reactive(function BottomTray(p: BottomTrayProps) {
-    const controller = useWatched(p.controller);
     const config = useChatConfig();
-    const terminals = controller.terminals;
-    const terminalId = controller.trayTerminalId;
     return (
-        <div className={cx('arc-bottom-tray', p.className)}>
-            <div className="arc-bottom-tray-header">
-                <span className="arc-bottom-tray-title">{t('Terminal')}</span>
-                <button type="button" className="arc-icon-btn" aria-label={t('Hide terminal')}
-                    title={t('Hide terminal')} onClick={() => controller.setBottomTrayOpen(false)}>
+        <PaneGroup thread={p.thread} placement="bottom" paneKinds={p.paneKinds} renderTabs={p.renderPaneTabs}
+            className={cx('arc-bottom-tray', p.className)}
+            actions={(
+                <button type="button" className="arc-icon-btn" aria-label={t('Hide bottom tray')}
+                    title={t('Hide bottom tray')} onClick={() => p.thread.setBottomTrayOpen(false)}>
                     {config.icons.close}
                 </button>
-            </div>
-            {terminals && (
-                <TerminalView key={terminalId} backend={terminals} terminalId={terminalId}
-                    cwd={controller.workingFolder} />
-            )}
-        </div>
+            )} />
     );
 });

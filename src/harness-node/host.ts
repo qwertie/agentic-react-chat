@@ -189,7 +189,7 @@ export function makeHarnessHost(harnesses: readonly AgentHarness[]): HarnessHost
                             questionSignal ?? abort.signal);
                         return reply?.type === 'answer' ? reply.record : cancelledQuestion(input);
                     },
-                    openPanelTab: unavailable,
+                    openPane: unavailable,
                     emitHtmlLink: unavailable,
                     emitInlineHtml: unavailable,
                 };

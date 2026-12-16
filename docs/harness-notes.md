@@ -22,7 +22,7 @@ entries last within each step.
   again: delivering a message *inside* a running turn would need the transcript to split the
   turn, which no harness needs yet. Send soon = interrupt at the next safe point + new turn, for
   every harness. Revisit if Claude Code/Codex native steering proves clearly better.
-- **Abort reasons reach the agent.** `ChatController` aborts runs with `Error` reasons ("the user
+- **Abort reasons reach the agent.** `ArcViewModel` aborts runs with `Error` reasons ("the user
   stopped the agent", "the user interrupted to send a new message"); harnesses use the reason's
   message. Tools that were requested but not run get the result `Not run: <reason>.`
 - **Stop/Interrupt keeps requested calls.** If a response is stopped after it finished

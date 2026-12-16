@@ -6,7 +6,7 @@ import {
 } from '../shared/api.js';
 
 /** The demo's settings being edited, which take effect when the user leaves Settings, because
- *  changing the harnesses makes `AgentChat` start a new `ChatController`. */
+ *  changing the harnesses makes `AgentChat` start a new `ArcViewModel`. */
 export interface DemoSettingsDraft {
     settings: DemoSettings;
     change(changes: Partial<DemoSettings>): void;

@@ -4,7 +4,8 @@ This repo holds a modular, stylable, reactive React library for building agentic
 `AgentChat`, `ThreadList`, `MessageList`, `MarkdownView`, `Composer`, `ModelPicker`, `QuestionCard`,
 `RightPanel`, `FreshRightSidebarMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`,
 `SearchTab`, `ContextMeter`, `SplitPane`, `OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`,
-`Tabs`, `TerminalView`, `ChatController`, terminals (`makeRemoteTerminals`, `makeTerminalHost`),
+`Tabs`, `TerminalView`, `PaneGroup`, `ArcViewModel` (with `ConversationCatalog`, `ThreadViewModel`,
+`ActiveConversation`, `TurnRunner`, `ModelCatalog`, `ThreadPanes`), terminals (`makeRemoteTerminals`, `makeTerminalHost`),
 inference provider plugins (OpenAI & Anthropic built in), tool and workspace plugins (browser
 QuickJS/IndexedDB sandbox and remote/desktop workspace), output plugins, adornments, and pluggable
 storage and translation.
@@ -15,8 +16,10 @@ storage and translation.
   Node, SSR, and vitest can load the library without a CSS bundler.
 - **Explicit `.js` extensions** on all relative imports (enforced by `tsconfig.build.json` with
   `moduleResolution: "nodenext"`).
-- **Pluggable reactivity** via `ReactivityAdapter` + `reactive()` + `Watchable` + `holders`, with
-  zero hard state-library dependencies and optional `./legend` and `./mobx` subpaths.
+- **Pluggable reactivity** via `ReactivityAdapter` + `reactive()` + `makeReactiveState`/`box` +
+  `holders`, with zero hard state-library dependencies and optional `./legend` and `./mobx`
+  subpaths. State lives in boxes that `reactive()` components track, so view models never notify
+  listeners.
 - **CSS-variable theming** via `.arc-*` classes and `--arc-*` variables (`ChatColors & ChatMetrics`),
   plus append-by-default `className` and typed `parts` style overrides.
 - **Factory naming:** Prefer `make*` over `create*` (e.g., `makeOpenAIProvider`, `makeQuestionPlugin`).
@@ -26,7 +29,7 @@ storage and translation.
   transcript (no hidden injected messages), and anything shown that the model can't see (e.g.
   reasoning by an earlier model after a handoff) is marked with the tooltip "This isn't visible to
   the agent".
-- **Harnesses:** `ChatController` runs turns through an `AgentHarness` (`makeApiHarness` for
+- **Harnesses:** `ArcViewModel`'s `TurnRunner` runs turns through an `AgentHarness` (`makeApiHarness` for
   inference APIs; Claude Code / Codex adapters in `./harness-node`). Design decisions and open
   questions for the harness work are logged in `docs/harness-notes.md`.
 
@@ -45,7 +48,7 @@ Code is split into four levels, from general to specific. Lower levels never imp
    homepage in `site/` and the demo app in `demo/`. Modularity is optional here.
 
 Design new code for the lowest level it can reasonably go in, and consider splitting a feature
-across levels: e.g. `ChatController` (3) supports conversation types, while the Settings
+across levels: e.g. `ArcViewModel` (3) supports conversation types, while the Settings
 conversation exists only in `AgentChat` (4). This makes code more reusable, keeps lower levels
 easy to understand, and makes higher levels simpler. Brand-new code may start higher than it
 needs to if you're unsure how to generalize it; then add a comment like
