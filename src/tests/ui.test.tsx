@@ -732,6 +732,7 @@ describe('ThreadList rows', () => {
         const row = await waitFor(() => getThreadRow(container, 'First prompt'));
         expect(row.querySelector('.arc-thread-path-head')).toHaveTextContent('C:\\AI-models');
         expect(row.querySelector('.arc-thread-path-tail')).toHaveTextContent('\\agentic-react-chat');
+        expect(row.querySelector('.arc-thread-path .arc-folder-icon')).toHaveAttribute('data-initials', 'AC');
         expect(row.querySelector('.arc-thread-status')).toHaveTextContent('Working');
         expect(within(row).queryByRole('button', { name: 'Settle' })).toBeNull();
 

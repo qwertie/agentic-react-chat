@@ -296,7 +296,7 @@
 
 .arc-thread-item.arc-active {
     background: var(--arc-accent-soft);
-    border-color: rgba(37, 99, 235, 0.25);
+    border-color: color-mix(in srgb, var(--arc-accent) 25%, transparent);
 }
 
 .arc-thread-item > * {
@@ -327,13 +327,10 @@
 }
 
 .arc-thread-item.arc-thread-draft:hover {
-    background: var(--arc-draft-bg);
     filter: brightness(0.97);
 }
 
 .arc-thread-item.arc-thread-draft.arc-active {
-    background: var(--arc-draft-bg);
-    border-color: var(--arc-draft-border);
     box-shadow: inset 3px 0 0 var(--arc-draft-border);
 }
 
@@ -354,10 +351,17 @@
 /* The working folder above a thread's title, elided before its last folder */
 .arc-thread-path {
     display: flex;
+    align-items: center;
+    gap: 3px;
     min-width: 0;
     font-size: 11px;
     color: var(--arc-text-muted);
     white-space: nowrap;
+}
+
+.arc-thread-path-text {
+    display: flex;
+    min-width: 0;
 }
 
 .arc-thread-path-head,
@@ -556,8 +560,6 @@
     font-size: 11px;
     color: var(--arc-text-muted);
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .arc-thread-meta > span {

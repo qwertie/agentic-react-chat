@@ -564,7 +564,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 onMouseEnter={e => showTipSoon(thread.id, e.currentTarget)}
                 onMouseLeave={hideTip}
             >
-                {folder && renderFolderPath(folder)}
+                {folder && renderFolderPath(folder, controller.getFolderIconUrl(folder))}
                 {isRenaming ? (
                     <input
                         ref={renameInputRef}
@@ -862,7 +862,7 @@ function isCtrlOnly(event: KeyboardEvent): boolean {
     return event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
 }
 
-/** Shows a ThreadList folder row's favicon, falling back to a tile with the first and last
+/** Shows a ThreadList folder's favicon, falling back to a tile with the first and last
  *  words' initials and a color based on the folder path. */
 function FolderIcon({ path, url }: { path: string; url: string | undefined }) {
     const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
@@ -891,15 +891,19 @@ function getBaseName(path: string): string {
     return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
 }
 
-/** Renders `path` on one line, eliding the middle if needed so its last folder stays visible
- *  (CSS can only elide the end of a text, so the head is elided before the last folder). */
-function renderFolderPath(path: string) {
+/** Renders `path` on one line after its folder's icon, eliding the middle if needed so its last
+ *  folder stays visible (CSS can only elide the end of a text, so the head is elided before the
+ *  last folder). */
+function renderFolderPath(path: string, iconUrl: string | undefined) {
     const trimmed = path.replace(/(?<=[^\\/:])[\\/]+$/, '');
     const [, head, tail] = /^(.*?)([\\/]?[^\\/]*)$/.exec(trimmed)!;
     return (
         <div className="arc-thread-path" title={path}>
-            <span className="arc-thread-path-head">{head}</span>
-            <span className="arc-thread-path-tail">{tail}</span>
+            <FolderIcon path={path} url={iconUrl} />
+            <span className="arc-thread-path-text">
+                <span className="arc-thread-path-head">{head}</span>
+                <span className="arc-thread-path-tail">{tail}</span>
+            </span>
         </div>
     );
 }
