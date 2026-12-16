@@ -63,7 +63,8 @@ interface ContextMenuState {
  *  main section or the sections of `plugins`, each a `TreeList` that groups them under working
  *  folders if `controller.groupByFolder`, and which share one selection: the active thread (none
  *  if it is unlisted). Each thread row shows its working folder (unless grouped), status, title,
- *  preview and harness, and is tinted if it has an unsent draft. Holding Ctrl numbers the first
+ *  preview and harness, and is tinted if it has an unsent draft. Clicking the selected thread
+ *  shows or hides its subagents' conversations under it. Holding Ctrl numbers the first
  *  threads of the main section, which Ctrl+1, Ctrl+2... open. */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     const controller = useWatched(p.controller);
@@ -76,6 +77,8 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     const [renamingId, setRenamingId] = useState<string | undefined>(undefined);
     const [renameDraft, setRenameDraft] = useState('');
     const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(new Set());
+    /** The thread whose subagents are shown, until another thread is selected. */
+    const [expandedThreadId, setExpandedThreadId] = useState<string | undefined>(undefined);
     const menuRef = useRef<HTMLDivElement>(null);
     const renameInputRef = useRef<HTMLInputElement>(null);
     const renameCancelledRef = useRef(false);
@@ -113,8 +116,9 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
             expandedKeys.add(getNodeKey(node));
         }
     }
-    // The selected thread shows its subagents
-    expandedKeys.add(controller.activeKey);
+    if (expandedThreadId === controller.activeKey) {
+        expandedKeys.add(expandedThreadId);
+    }
 
     const nextChange = Math.min(...plugins.map(plugin => plugin.getNextChange?.(controller.threads, ctx) ?? Infinity));
     useEffect(() => {
@@ -422,7 +426,16 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         } else if (node.kind === 'subagent') {
             void controller.openSubagent(node.thread.id);
         } else if (renamingId !== node.thread.id) {
-            void controller.selectThread(node.thread.id);
+            handleSelectThread(node.thread.id);
+        }
+    }
+
+    /** Selects a thread, or shows or hides the subagents of the thread already selected. */
+    function handleSelectThread(id: string) {
+        if (id === controller.activeKey) {
+            setExpandedThreadId(expandedThreadId === id ? undefined : id);
+        } else {
+            void controller.selectThread(id);
         }
     }
 
@@ -470,7 +483,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 onKeyDown={e => {
                     if (!isRenaming && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                         e.preventDefault();
-                        void controller.selectThread(thread.id);
+                        handleSelectThread(thread.id);
                     }
                 }}
                 onContextMenu={e => {

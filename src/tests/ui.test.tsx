@@ -348,6 +348,14 @@ describe('AgentChat end-to-end UI', () => {
         expect(stopped).toEqual(['t1']);
 
         act(() => controller.closePanelTab(controller.panelTabs[0].id));
+        // Clicking the selected conversation shows its subagents, and again hides them
+        expect(container.querySelector('.arc-thread-subagent')).toBeNull();
+        const parentRow = () => container.querySelector<HTMLElement>(
+            `.arc-thread-item[data-thread-id="${controller.activeThreadId}"]`)!;
+        fireEvent.click(parentRow());
+        fireEvent.click(parentRow());
+        expect(container.querySelector('.arc-thread-subagent')).toBeNull();
+        fireEvent.click(parentRow());
         const row = container.querySelector<HTMLElement>('.arc-thread-subagent')!;
         expect(row).toHaveTextContent('helperWorking');
         fireEvent.click(row);
