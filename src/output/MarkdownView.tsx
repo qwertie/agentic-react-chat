@@ -1142,7 +1142,9 @@ function renderInlineToken(token: ArcToken, ctx: RenderContext, keyPrefix: strin
         }
 
         case 'inlineFootnote':
-            return <FootnoteRef label="*" renderNote={() => renderInlineTokens(token.tokens, ctx, keyPrefix)} />;
+            return (
+                <FootnoteRef label={t('footnote')} renderNote={() => renderInlineTokens(token.tokens, ctx, keyPrefix)} />
+            );
 
         case 'html': {
             const fallback = () => <span className="arc-md-raw-html">{token.text}</span>;

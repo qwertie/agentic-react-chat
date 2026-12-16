@@ -458,7 +458,7 @@ describe('MarkdownView', () => {
 
         rerender(<MarkdownView text="Text^[a note [with brackets] *here*] after." turnId="t1" turnIndex={0} />);
         const ref = container.querySelector('.arc-footnote-ref')!;
-        expect(ref.closest('p')).toHaveTextContent('Text* after.');
+        expect(ref.closest('p')).toHaveTextContent('Textfootnote after.');
         fireEvent.focus(ref);
         expect(screen.getByRole('tooltip')).toHaveTextContent('a note [with brackets] here');
     });
@@ -478,7 +478,7 @@ describe('MarkdownView', () => {
         vi.useFakeTimers();
         const { container } = render(<MarkdownView text={'Use^[the `]` key] after.'} turnId="t1" turnIndex={0} />);
         const ref = container.querySelector('.arc-footnote-ref')!;
-        expect(ref.closest('p')).toHaveTextContent('Use* after.');
+        expect(ref.closest('p')).toHaveTextContent('Usefootnote after.');
 
         fireEvent.focus(ref);
         fireEvent.mouseEnter(ref);

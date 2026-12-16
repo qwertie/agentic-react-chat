@@ -1330,15 +1330,15 @@
 }
 
 /* Markdown Typography & Plugins */
-.arc-md p {
+.arc-markdown p {
     margin: 0 0 0.55em;
 }
 
-.arc-md p:last-child {
+.arc-markdown p:last-child {
     margin-bottom: 0;
 }
 
-.arc-md pre {
+.arc-markdown pre {
     margin: 4px 0;
     padding: 10px 12px;
     border-radius: var(--arc-radius-sm);
@@ -1349,7 +1349,7 @@
     font-size: 12.5px;
 }
 
-.arc-md code {
+.arc-markdown code {
     font-family: var(--arc-mono);
     font-size: 0.9em;
     padding: 1px 4px;
@@ -1357,7 +1357,7 @@
     background: var(--arc-code-bg);
 }
 
-.arc-md pre code {
+.arc-markdown pre code {
     padding: 0;
     background: transparent;
 }
