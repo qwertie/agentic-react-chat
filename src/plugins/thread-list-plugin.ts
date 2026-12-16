@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { ChatController } from '../core/ChatController.js';
 import type { ThreadMeta } from '../types.js';
+import { makeIdleTimePlugin } from './idle-time-plugin.js';
 import { makeArchivePlugin, makeSettlePlugin, makeWorkingSectionPlugin } from './section-plugins.js';
 import { makeSnoozePlugin } from './snooze-plugin.js';
 
@@ -16,6 +17,9 @@ export interface ThreadListPlugin {
     /** Gets the status shown at the top right of `thread` when `ChatController.getThreadStatus`
      *  reports none. */
     getStatus?(thread: ThreadMeta, ctx: ThreadListContext): ThreadRowStatus | undefined;
+    /** Gets a button shown at the top right of `thread` in place of its status while the pointer
+     *  is over the thread or it has the focus, e.g. Settle. The first plugin's button wins. */
+    getCornerAction?(thread: ThreadMeta, ctx: ThreadListContext): Omit<ThreadMenuItem, 'submenu'> | undefined;
     /** Gets the earliest time after `ctx.now` when the plugin's sections or statuses of `threads`
      *  change, so that `ThreadList` is redrawn then. */
     getNextChange?(threads: readonly ThreadMeta[], ctx: ThreadListContext): number | undefined;
@@ -65,7 +69,10 @@ export interface ThreadRowStatus {
     className: string;
 }
 
-/** Makes the built-in thread list plugins: Settle, Group working threads, Snooze and Archive. */
+/** Makes the built-in thread list plugins: Settle, Group working threads, Snooze, Archive and
+ *  Idle time. */
 export function makeDefaultThreadListPlugins(): ThreadListPlugin[] {
-    return [makeSettlePlugin(), makeWorkingSectionPlugin(), makeSnoozePlugin(), makeArchivePlugin()];
+    return [
+        makeSettlePlugin(), makeWorkingSectionPlugin(), makeSnoozePlugin(), makeArchivePlugin(), makeIdleTimePlugin(),
+    ];
 }

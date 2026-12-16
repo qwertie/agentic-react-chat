@@ -14,7 +14,7 @@ import { makeRemoteWorkspacePlugin } from '../plugins/remote-workspace.js';
 import { GROUP_WORKING_SETTING } from '../plugins/section-plugins.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { InfoTip } from '../widgets/InfoTip.js';
-import type { AgentHarness, InferenceEvent, InferenceProvider, ThreadMeta } from '../types.js';
+import type { AgentHarness, InferenceEvent, InferenceProvider, ThreadMeta, ToolPlugin } from '../types.js';
 
 afterEach(() => {
     cleanup();
@@ -128,7 +128,7 @@ describe('AgentChat end-to-end UI', () => {
 
         expect(getMenuLabels()).toEqual(['Mark as unread', 'Settle', 'Snooze▸', 'Archive', 'Rename', 'Delete']);
 
-        fireEvent.click(screen.getByText(/^Settle$/i));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Settle' }));
         await waitFor(() => {
             expect(screen.getByText(/^Settled$/i)).toBeInTheDocument();
         });
@@ -701,6 +701,7 @@ describe('ThreadList rows', () => {
         expect(row.querySelector('.arc-thread-path-head')).toHaveTextContent('C:\\AI-models');
         expect(row.querySelector('.arc-thread-path-tail')).toHaveTextContent('\\agentic-react-chat');
         expect(row.querySelector('.arc-thread-status')).toHaveTextContent('Working');
+        expect(within(row).queryByRole('button', { name: 'Settle' })).toBeNull();
 
         await act(async () => {
             controller.startNewConversation();
@@ -713,7 +714,92 @@ describe('ThreadList rows', () => {
         await act(() => controller.selectThread(controller.threads[0].id));
         act(() => controller.setComposerDraft('Unsent'));
         expect(getThreadRow(container, 'First prompt')).toHaveClass('arc-has-draft');
-        expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-status')).toBeNull();
+        expect(getThreadRow(container, 'First prompt').querySelector('.arc-thread-status')).toHaveTextContent('1m');
+    });
+
+    it('show how long threads with turns have been idle', async () => {
+        const now = Date.now();
+        const controller = await makeControllerWithThreads([
+            { title: 'new' },
+            { title: 'recent', turnCount: 2, updatedAt: now - 89 * 60_000 },
+            { title: 'old', turnCount: 2, updatedAt: now - 37 * 3_600_000 },
+        ]);
+        const { container } = render(<ThreadList controller={controller} />);
+        expect(getThreadRow(container, 'new').querySelector('.arc-thread-status')).toBeNull();
+        expect(getThreadRow(container, 'recent').querySelector('.arc-thread-status')).toHaveTextContent('89m');
+        expect(getThreadRow(container, 'old').querySelector('.arc-thread-status')).toHaveTextContent('2d');
+    });
+
+    it('offer a Settle button in the corner that settles a thread without opening it', async () => {
+        const controller = await makeControllerWithThreads([{ title: 'a', turnCount: 1 }, { title: 'b', settled: true }]);
+        const { container } = render(<ThreadList controller={controller} />);
+        fireEvent.click(within(getThreadRow(container, 'a')).getByRole('button', { name: 'Settle' }));
+        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['Settled', 'a', 'b']));
+        expect(controller.activeThreadId).toBeUndefined();
+
+        fireEvent.click(within(getThreadRow(container, 'b')).getByRole('button', { name: 'Unsettle' }));
+        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['b', 'Settled', 'a']));
+    });
+
+    it('show a tooltip beside a thread with its folder, branch, model and subagents', async () => {
+        const getBranch = vi.fn(async (folder?: string) => `branch of ${folder}`);
+        const controller = await makeControllerWithThreads([
+            { title: 'main', turnCount: 1, workingFolder: 'C:\\work\\proj', model: 'gpt-x', effort: 'high' },
+            { title: 'Explorer', parentId: 't0', createdAt: 1, turnCount: 1, updatedAt: Date.now() - 2 * 3_600_000,
+                agent: { id: 'a1', status: 'done' } },
+            { title: 'Tester', parentId: 't0', createdAt: 2, turnCount: 1, agent: { id: 'a2', status: 'running' } },
+        ], undefined, [{
+            id: 'workspace', tools: [], workspace: {
+                mode: 'folder', getBranch, listFiles: async () => [], readFiles: async () => ({}),
+                writeFiles: async () => ({}),
+            },
+        }]);
+        const { container } = render(<ThreadList controller={controller} />);
+        const row = getThreadRow(container, 'main');
+        fireEvent.mouseEnter(row);
+        const tip = await screen.findByRole('tooltip');
+        await waitFor(() => expect(tip).toHaveTextContent('Branchbranch of C:\\work\\proj'));
+        expect(getBranch).toHaveBeenCalledWith('C:\\work\\proj');
+        expect(row).toHaveAttribute('aria-describedby', tip.id);
+        expect(tip).toHaveTextContent('FolderC:\\work\\proj');
+        expect(tip).toHaveTextContent(/Model.*gpt-x · High/);
+        expect([...tip.querySelectorAll('li')].map(item => item.textContent)).toEqual(['Explorer2h', 'TesterWorking']);
+
+        fireEvent.mouseLeave(row);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('Regression_2026_12_corner: honors a plugin corner action being disabled', async () => {
+        const controller = await makeControllerWithThreads([{ title: 'a' }]);
+        const onSelect = vi.fn();
+        render(<ThreadList controller={controller} plugins={[{
+            id: 'disabled-action',
+            getCornerAction: () => ({ label: 'Unavailable', disabled: true, onSelect }),
+        }]} />);
+        const button = screen.getByRole('button', { name: 'Unavailable' });
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+        expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('Regression_2026_12_subagent_idle: refreshes a subagent idle label at its own boundary', async () => {
+        vi.useFakeTimers();
+        try {
+            const now = Date.now();
+            const controller = await makeControllerWithThreads([
+                { title: 'main', turnCount: 1, updatedAt: now - 100 * 86_400_000 },
+                { title: 'Explorer', parentId: 't0', turnCount: 1, updatedAt: now - 60_000,
+                    agent: { id: 'a1', status: 'done' } },
+            ]);
+            const { container } = render(<ThreadList controller={controller} />);
+            fireEvent.mouseEnter(getThreadRow(container, 'main'));
+            await act(() => vi.advanceTimersByTimeAsync(500));
+            expect(screen.getByRole('tooltip').querySelector('li')).toHaveTextContent('Explorer1m');
+            await act(() => vi.advanceTimersByTimeAsync(29_500));
+            expect(screen.getByRole('tooltip').querySelector('li')).toHaveTextContent('Explorer2m');
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('show each unsent new conversation, which opens on click and can be discarded', async () => {
@@ -855,6 +941,7 @@ describe('ThreadList rows', () => {
     async function makeControllerWithThreads(
         metas: ReadonlyArray<Partial<ThreadMeta>>,
         provider = makeMockProvider('Reply'),
+        plugins: readonly ToolPlugin[] = [],
     ): Promise<ChatController> {
         const store = makeMemoryStore();
         for (const [index, meta] of metas.entries()) {
@@ -862,7 +949,7 @@ describe('ThreadList rows', () => {
                 id: `t${index}`, title: '', createdAt: 0, updatedAt: metas.length - index, turnCount: 0, ...meta,
             });
         }
-        const controller = new ChatController({ provider, store, autoTitle: false, draftStorageKey: false });
+        const controller = new ChatController({ provider, store, plugins, autoTitle: false, draftStorageKey: false });
         await controller.init();
         controller.startNewConversation();
         return controller;

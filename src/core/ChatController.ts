@@ -858,7 +858,26 @@ export class ChatController extends WatchableBase {
         if (!trimmed) {
             return;
         }
-        await this.updateThreadMeta(id, { title: trimmed, titleManual: true, updatedAt: Date.now() });
+        await this.updateThreadMeta(id, { title: trimmed, titleManual: true });
+    }
+
+    /** Asks the workspace for the git branch of the working folder of thread `id`, and keeps it
+     *  in the thread's `lastKnownBranch`. Does nothing if the workspace can't tell. */
+    async refreshBranch(id: string): Promise<void> {
+        const thread = this._threads.find(item => item.id === id);
+        const getBranch = this._workspace?.getBranch?.bind(this._workspace);
+        if (thread && getBranch) {
+            try {
+                const folder = thread.workingFolder;
+                const branch = await getBranch(folder);
+                await this.updateThreadMeta(id, meta => (
+                    meta.workingFolder === folder && meta.lastKnownBranch !== branch
+                        ? { lastKnownBranch: branch } : undefined
+                ));
+            } catch {
+                // The branch is a nicety, e.g. for a tooltip, so failures to find it are ignored
+            }
+        }
     }
 
     /** Marks a thread as settled or active. */

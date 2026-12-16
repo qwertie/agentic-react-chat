@@ -1,7 +1,8 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import type { RemoteScriptResult, WorkspaceFileEntry, WorkspaceSearchHit } from 'agentic-react-chat';
 
@@ -27,9 +28,10 @@ type ReadResult = { content: string; encoding?: 'utf8' | 'base64'; error?: strin
 type WriteItem = { path: string; content: string; encoding?: 'utf8' | 'base64' };
 
 /** Adds the routes that `makeRemoteWorkspacePlugin` calls under its `baseUrl`, with the same paths
- *  and bodies as Strataq's server, serving real folders of this computer. Relative paths resolve
- *  in the request's working folder; absolute paths are allowed, since the agents that use these
- *  routes can already run any command. So check that requests come from a trusted page first. */
+ *  and bodies as Strataq's server (plus `/branch`, which it lacks), serving real folders of this
+ *  computer. Relative paths resolve in the request's working folder; absolute paths are allowed,
+ *  since the agents that use these routes can already run any command. So check that requests
+ *  come from a trusted page first. */
 export function addWorkspaceRoutes(router: Router, options: WorkspaceRouteOptions): void {
     const base = options.basePath ?? '/api/agent';
 
@@ -100,6 +102,11 @@ export function addWorkspaceRoutes(router: Router, options: WorkspaceRouteOption
         await serveFile(res, resolvePath(params.get('folder') ?? undefined, file));
     });
 
+    router.add('POST', `${base}/branch`, async (req, res) => {
+        const body = await readJson<{ workingFolder?: string }>(req);
+        sendJson(res, 200, { branch: await getGitBranch(getFolder(body.workingFolder)) });
+    });
+
     router.add('POST', `${base}/run-script`, async (req, res) => {
         const body = await readJson<{ code?: string; language?: 'js' | 'ts'; workingFolder?: string;
             timeoutMs?: number }>(req);
@@ -117,6 +124,14 @@ export function addWorkspaceRoutes(router: Router, options: WorkspaceRouteOption
     function resolvePath(folder: string | undefined, target: string): string {
         return path.resolve(getFolder(folder), target);
     }
+}
+
+/** Gets the git branch checked out in `folder`, or `undefined` if it isn't in a repository or has
+ *  no branch checked out. */
+async function getGitBranch(folder: string): Promise<string | undefined> {
+    const result = await promisify(execFile)('git', ['branch', '--show-current'], { cwd: folder, timeout: 5000 })
+        .catch(() => undefined);
+    return result?.stdout.trim() || undefined;
 }
 
 /** Reads a file as UTF-8, or as base64 if it looks binary (has a zero byte near the start). */

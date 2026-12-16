@@ -1,25 +1,36 @@
 import React from 'react';
 
 import { SettingToggle } from '../components/SettingControls.js';
+import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
-import type { ThreadListPlugin } from './thread-list-plugin.js';
+import type { ThreadMeta } from '../types.js';
+import type { ThreadListPlugin, ThreadMenuItem } from './thread-list-plugin.js';
 
 /** Key of the setting that turns on the Working section of `makeWorkingSectionPlugin`. */
 export const GROUP_WORKING_SETTING = 'groupWorking';
 
-/** Makes a `ThreadListPlugin` that settles threads, moving them to a Settled section. */
+/** Makes a `ThreadListPlugin` that settles threads, moving them to a Settled section, from the
+ *  context menu or a button that replaces the status of a thread under the pointer. */
 export function makeSettlePlugin(): ThreadListPlugin {
     return {
         id: 'settle',
         sections: [{
             id: 'settled', label: 'Settled', order: 200, priority: 200, includes: thread => !!thread.settled,
         }],
-        getMenuItems: (thread, { controller }) => [{
+        getMenuItems: (thread, { controller }) => [makeSettleItem(thread, controller)],
+        getCornerAction(thread, { controller }) {
+            const item = makeSettleItem(thread, controller);
+            return item.disabled ? undefined : item;
+        },
+    };
+
+    function makeSettleItem(thread: ThreadMeta, controller: ChatController): ThreadMenuItem {
+        return {
             label: thread.settled ? t('Unsettle') : t('Settle'),
             disabled: controller.isThreadBusy(thread.id),
             onSelect: () => void controller.setSettled(thread.id, !thread.settled),
-        }],
-    };
+        };
+    }
 }
 
 /** Makes a `ThreadListPlugin` that archives threads, showing them (if the user chooses) in an

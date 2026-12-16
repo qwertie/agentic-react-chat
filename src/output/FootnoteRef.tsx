@@ -71,7 +71,7 @@ export function FootnoteRef(p: FootnoteRefProps) {
     /** Keeps the popover inside the window, flipping it above the marker if it doesn't fit below. */
     function place(popover: HTMLDivElement | null) {
         if (shown) {
-            placePopover(popover, shown.anchor, MARGIN);
+            placePopover(popover, shown.anchor, { margin: MARGIN });
         }
     }
 }

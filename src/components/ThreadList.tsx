@@ -1,5 +1,5 @@
 import { TreeList, type TreeItemProps } from 'datatable-tree';
-import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
@@ -15,6 +15,8 @@ import {
 import { reactive, useWatched } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import type { ThreadMeta, ThreadSearchHit, ThreadStatus } from '../types.js';
+import { placePopover } from '../widgets/place-popover.js';
+import { getEffortLabel } from './ModelPicker.js';
 
 /** Props for `ThreadList`. */
 export interface ThreadListProps {
@@ -45,6 +47,8 @@ const MAIN_SECTION: ThreadSection = {
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 /** Number of threads that Ctrl+1, Ctrl+2... open. */
 const HOTKEY_COUNT = 8;
+/** How long the pointer stays on a thread before its tooltip shows. */
+const TIP_DELAY_MS = 500;
 const STATUS_LABELS: Record<ThreadStatus, string> = {
     working: 'Working',
     waiting: 'Waiting',
@@ -58,14 +62,22 @@ interface ContextMenuState {
     y: number;
 }
 
+/** The thread whose tooltip is shown, beside `anchor`, its row's bounds. */
+interface TipState {
+    threadId: string;
+    anchor: DOMRect;
+}
+
 /** Sidebar listing threads with full-conversation search, inline rename, a right-click context
  *  menu (Mark as unread, plugins' items, Rename, Delete) and a Back button. Threads go in the
  *  main section or the sections of `plugins`, each a `TreeList` that groups them under working
  *  folders if `controller.groupByFolder`, and which share one selection: the active thread (none
  *  if it is unlisted). Each thread row shows its working folder (unless grouped), status, title,
- *  preview and harness, and is tinted if it has an unsent draft. Clicking the selected thread
- *  shows or hides its subagents' conversations under it. Holding Ctrl numbers the first
- *  threads of the main section, which Ctrl+1, Ctrl+2... open. */
+ *  preview and harness, and is tinted if it has an unsent draft. While the pointer is on a
+ *  thread, a plugin's button (e.g. Settle) replaces its status, and a tooltip beside it shows
+ *  its folder, branch, model and subagents. Clicking the selected thread shows or hides its
+ *  subagents' conversations under it. Holding Ctrl numbers the first threads of the main
+ *  section, which Ctrl+1, Ctrl+2... open. */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     const controller = useWatched(p.controller);
     const { icons, harnessIcons } = useChatConfig();
@@ -82,6 +94,10 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     const menuRef = useRef<HTMLDivElement>(null);
     const renameInputRef = useRef<HTMLInputElement>(null);
     const renameCancelledRef = useRef(false);
+    const [tip, setTip] = useState<TipState | undefined>(undefined);
+    const tipTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+    const tipId = useId();
+    useEffect(() => () => clearTimeout(tipTimerRef.current), []);
 
     const hasSearch = controller.searchQuery.trim().length > 0;
 
@@ -120,7 +136,8 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         expandedKeys.add(expandedThreadId);
     }
 
-    const nextChange = Math.min(...plugins.map(plugin => plugin.getNextChange?.(controller.threads, ctx) ?? Infinity));
+    const statusThreads = controller.threads.flatMap(thread => [thread, ...controller.getSubagents(thread.id)]);
+    const nextChange = Math.min(...plugins.map(plugin => plugin.getNextChange?.(statusThreads, ctx) ?? Infinity));
     useEffect(() => {
         if (nextChange === Infinity) {
             return;
@@ -214,6 +231,9 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     }, [renamingId]);
 
     const menuThread = controller.threads.find(thread => thread.id === menu?.threadId);
+    const tipThread = !menu && tip?.threadId !== renamingId
+        ? controller.threads.find(thread => thread.id === tip?.threadId)
+        : undefined;
     const draftNodes = controller.newConversationDrafts.map(key => ({ kind: 'draft', key }) as const);
     const menuDraftKey = draftNodes.find(node => node.key === menu?.threadId)?.key;
     const menuItems = menuDraftKey !== undefined
@@ -255,7 +275,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 </button>
             </div>
 
-            <div className="arc-thread-items" role="list">
+            <div className="arc-thread-items" role="list" onScroll={hideTip}>
                 {visibleThreads.length === 0 && draftNodes.length === 0 ? (
                     <div className="arc-thread-meta" style={{ padding: '12px 8px' }}>
                         {hasSearch ? t('No matching chats') : t('No chats yet')}
@@ -289,6 +309,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     {renderMenuItems(menuItems)}
                 </div>
             )}
+            {tipThread && renderThreadTip(tipThread)}
         </aside>
     );
 
@@ -473,6 +494,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 role="listitem"
                 tabIndex={isRenaming ? undefined : 0}
                 aria-current={isActive ? 'true' : undefined}
+                aria-describedby={tipThread?.id === thread.id ? tipId : undefined}
                 data-thread-id={thread.id}
                 className={cx(
                     'arc-thread-item',
@@ -490,6 +512,8 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     e.preventDefault();
                     setMenu({ threadId: thread.id, x: e.clientX, y: e.clientY });
                 }}
+                onMouseEnter={e => showTipSoon(thread.id, e.currentTarget)}
+                onMouseLeave={hideTip}
             >
                 {folder && renderFolderPath(folder)}
                 {isRenaming ? (
@@ -523,13 +547,14 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                         {thread.harness && renderHarnessBadge(thread.harness, thread.model)}
                     </div>
                 )}
-                {renderCorner(thread)}
+                {renderCorner(thread, true)}
             </div>
         );
     }
 
-    /** Renders the Ctrl+N hint while Ctrl is held, or else the thread's status. */
-    function renderCorner(thread: ThreadMeta) {
+    /** Renders the Ctrl+N hint while Ctrl is held, or else the thread's status and, if `hasAction`,
+     *  a plugin's button that CSS shows instead of the status while the thread is hovered. */
+    function renderCorner(thread: ThreadMeta, hasAction = false) {
         const hotkeyIndex = isCtrlHeld ? hotkeyThreadIds.indexOf(thread.id) : -1;
         if (hotkeyIndex >= 0) {
             return (
@@ -538,10 +563,26 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 </span>
             );
         }
-        const status = getRowStatus(thread);
-        return status && (
-            <span className={cx('arc-thread-corner arc-thread-status', status.className)}>{status.label}</span>
+        const action = hasAction ? findPluginResult(plugins, plugin => plugin.getCornerAction?.(thread, ctx)) : undefined;
+        return (
+            <>
+                {action && (
+                    <button type="button" disabled={action.disabled}
+                        className={cx('arc-thread-corner arc-thread-action', action.isDangerous && 'arc-danger')}
+                        onClick={e => {
+                            e.stopPropagation();
+                            action.onSelect?.();
+                        }}>
+                        {action.label}
+                    </button>
+                )}
+                {renderStatus(getRowStatus(thread), 'arc-thread-corner')}
+            </>
         );
+    }
+
+    function renderStatus(status: ThreadRowStatus | undefined, className?: string) {
+        return status && <span className={cx(className, 'arc-thread-status', status.className)}>{status.label}</span>;
     }
 
     function getRowStatus(thread: ThreadMeta): ThreadRowStatus | undefined {
@@ -549,17 +590,61 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         if (status) {
             return { label: t(STATUS_LABELS[status]), className: `arc-${status}` };
         }
-        for (const plugin of plugins) {
-            const pluginStatus = plugin.getStatus?.(thread, ctx);
-            if (pluginStatus) {
-                return pluginStatus;
-            }
-        }
-        return undefined;
+        return findPluginResult(plugins, plugin => plugin.getStatus?.(thread, ctx));
+    }
+
+    /** Shows the tooltip of `card`, the row of thread `threadId`, unless the pointer leaves it
+     *  first, and looks up the thread's branch for it. */
+    function showTipSoon(threadId: string, card: HTMLElement) {
+        clearTimeout(tipTimerRef.current);
+        tipTimerRef.current = setTimeout(() => {
+            setTip({ threadId, anchor: card.getBoundingClientRect() });
+            void controller.refreshBranch(threadId);
+        }, TIP_DELAY_MS);
+    }
+
+    function hideTip() {
+        clearTimeout(tipTimerRef.current);
+        setTip(undefined);
+    }
+
+    /** Renders the tooltip of `thread`, beside its row: its title, folder, branch, harness, model
+     *  and effort, and its subagents with their statuses. */
+    function renderThreadTip(thread: ThreadMeta) {
+        const model = thread.harness && thread.model
+            ? controller.findModelInfo(thread.harness, thread.model)?.name ?? thread.model
+            : thread.model;
+        const runSettings = [
+            thread.harness && getHarnessName(thread.harness), model, thread.effort && getEffortLabel(thread.effort),
+        ].filter(Boolean).join(' · ');
+        const subagents = controller.getSubagents(thread.id);
+        return (
+            <div id={tipId} role="tooltip" className="arc-infotip-bubble arc-thread-tip"
+                ref={bubble => placePopover(bubble, tip!.anchor, { beside: true })}>
+                <div className="arc-thread-tip-title">{thread.title}</div>
+                {renderTipLine(t('Folder'), thread.workingFolder)}
+                {renderTipLine(t('Branch'), thread.lastKnownBranch)}
+                {renderTipLine(t('Model'), runSettings)}
+                {subagents.length > 0 && (
+                    <ul className="arc-thread-tip-subagents" aria-label={t('Subagents')}>
+                        {subagents.map(subagent => (
+                            <li key={subagent.id}>
+                                <span>{subagent.title}</span>
+                                {renderStatus(getRowStatus(subagent))}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        );
+    }
+
+    function getHarnessName(harnessId: string): string {
+        return controller.harnesses.find(harness => harness.id === harnessId)?.name ?? harnessId;
     }
 
     function renderHarnessBadge(harnessId: string, model: string | undefined) {
-        const name = controller.harnesses.find(harness => harness.id === harnessId)?.name ?? harnessId;
+        const name = getHarnessName(harnessId);
         return (
             <span className="arc-thread-harness" title={model ? `${name} · ${model}` : name}>
                 {harnessIcons?.[harnessId] ?? name.slice(0, 2).toUpperCase()}
@@ -585,6 +670,30 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         }
     }
 });
+
+/** Returns the first result from the plugins, in order. */
+function findPluginResult<T>(
+    plugins: readonly ThreadListPlugin[],
+    get: (plugin: ThreadListPlugin) => T | undefined,
+): T | undefined {
+    for (const plugin of plugins) {
+        const result = get(plugin);
+        if (result) {
+            return result;
+        }
+    }
+    return undefined;
+}
+
+/** Renders a line of a thread's tooltip, if it has a `value`. */
+function renderTipLine(label: string, value: string | undefined) {
+    return value && (
+        <>
+            <span className="arc-thread-tip-label">{label}</span>
+            <span>{value}</span>
+        </>
+    );
+}
 
 /** Lists `threads` as thread nodes, or under folder nodes in order of first appearance. */
 function makeThreadNodes(threads: readonly ThreadMeta[], groupByFolder: boolean, sectionId: string): ThreadNode[] {

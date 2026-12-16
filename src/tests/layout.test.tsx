@@ -8,6 +8,7 @@ import { SplitPane } from '../layout/SplitPane.js';
 import { plainReactivityAdapter, setReactivityAdapter, WatchableBase } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import { darkTheme, lightTheme, themeToCssVars } from '../theme.js';
+import { placePopover } from '../widgets/place-popover.js';
 
 afterEach(() => {
     cleanup();
@@ -45,6 +46,36 @@ describe('computeOverhangGeometry', () => {
         expect(leftFocused.leftWidth).toBe(600);
         expect(leftFocused.rightWidth).toBe(700);
         expect(leftFocused.dividerX).toBe(600);
+    });
+});
+
+describe('placePopover', () => {
+    it('Regression_2026_12_beside: keeps a tall fallback clear of its anchor', () => {
+        const popover = document.createElement('div');
+        Object.defineProperties(popover, {
+            offsetWidth: { value: 200 },
+            offsetHeight: { get: () => Math.min(600, parseFloat(popover.style.maxHeight) || Infinity) },
+        });
+        const anchor = { left: 10, top: 300, right: 910, bottom: 340 } as DOMRect;
+        placePopover(popover, anchor, { beside: true });
+        expect(popover.style.top).toBe('344px');
+        expect(popover.style.maxHeight).toBe('416px');
+        expect(popover.style.overflowY).toBe('auto');
+    });
+
+    it('places a popover beside its anchor, or on the left if the right has no room', () => {
+        const popover = document.createElement('div');
+        Object.defineProperties(popover, { offsetWidth: { value: 200 }, offsetHeight: { value: 100 } });
+        const place = (left: number, top: number, width = 300) => {
+            const anchor = { left, top, right: left + width, bottom: top + 40 } as DOMRect;
+            placePopover(popover, anchor, { beside: true });
+            return [popover.style.left, popover.style.top];
+        };
+        expect([window.innerWidth, window.innerHeight]).toEqual([1024, 768]);
+        expect(place(10, 50)).toEqual(['314px', '50px']);
+        expect(place(700, 700)).toEqual(['496px', '660px']);
+        // Fits on neither side, so it goes under the anchor
+        expect(place(10, 50, 900)).toEqual(['10px', '94px']);
     });
 });
 

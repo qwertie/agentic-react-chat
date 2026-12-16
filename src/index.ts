@@ -48,6 +48,7 @@ export * from './plugins/html-preview-plugin.js';
 export * from './plugins/remote-workspace.js';
 export * from './plugins/mcp-plugin.js';
 export * from './plugins/thread-list-plugin.js';
+export * from './plugins/idle-time-plugin.js';
 export * from './plugins/section-plugins.js';
 export * from './plugins/snooze-plugin.js';
 

@@ -362,6 +362,10 @@
 .arc-thread-corner {
     grid-column: 2;
     grid-row: 1;
+}
+
+.arc-thread-corner,
+.arc-thread-status {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -399,8 +403,77 @@
     color: var(--arc-draft-border);
 }
 
+.arc-thread-status.arc-idle,
 .arc-thread-hotkey {
     color: var(--arc-text-muted);
+}
+
+/* A plugin's button, e.g. Settle, shown in place of the status while a thread is hovered */
+.arc-thread-action {
+    display: none;
+    margin: -1px -4px;
+    padding: 1px 4px;
+    border: none;
+    border-radius: var(--arc-radius-sm);
+    background: none;
+    color: var(--arc-accent);
+    font-family: inherit;
+    line-height: inherit;
+    cursor: pointer;
+}
+
+.arc-thread-action:hover {
+    background: var(--arc-accent-soft);
+}
+
+.arc-thread-action.arc-danger {
+    color: var(--arc-danger);
+}
+
+.arc-thread-item:is(:hover, :focus-visible, :has(:focus-visible)) > .arc-thread-action {
+    display: flex;
+}
+
+.arc-thread-item:is(:hover, :focus-visible, :has(:focus-visible)) > .arc-thread-action ~ .arc-thread-status {
+    display: none;
+}
+
+/* The tooltip of a thread, beside it: its title, folder, branch, model and subagents */
+.arc-thread-tip {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 10px;
+    max-width: min(28rem, calc(100vw - 16px));
+}
+
+.arc-thread-tip-title {
+    grid-column: 1 / -1;
+    font-weight: 600;
+}
+
+.arc-thread-tip-label {
+    color: var(--arc-text-muted);
+}
+
+.arc-thread-tip > span {
+    overflow-wrap: anywhere;
+}
+
+.arc-thread-tip-subagents {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 3px 0 0;
+    padding: 5px 0 0;
+    border-top: 1px solid var(--arc-border);
+    list-style: none;
+}
+
+.arc-thread-tip-subagents > li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
 }
 
 /* The harness of a thread's latest prompt, at the right of its last line */

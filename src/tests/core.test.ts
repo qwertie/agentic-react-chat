@@ -1620,6 +1620,65 @@ describe('thread status', () => {
     }
 });
 
+describe('thread metadata', () => {
+    it('Regression_2026_12_branch: ignores a lookup after the thread changes folders', async () => {
+        const store = makeMemoryStore();
+        await store.saveThreadMeta({
+            id: 't', title: 'T', createdAt: 0, updatedAt: 5, turnCount: 1, workingFolder: '/old',
+        });
+        let finishLookup: ((branch: string) => void) | undefined;
+        const workspace: WorkspaceAdapter = {
+            mode: 'folder',
+            getBranch: () => new Promise(resolve => { finishLookup = resolve; }),
+            listFiles: async () => [], readFiles: async () => ({}), writeFiles: async () => ({}),
+        };
+        const ctrl = new ChatController({
+            provider: makeSimpleProvider({}, () => 'Hi'), store, plugins: [{ id: 'ws', tools: [], workspace }],
+        });
+        await ctrl.init();
+        const lookup = ctrl.refreshBranch('t');
+        await ctrl.updateThreadMeta('t', { workingFolder: '/new' });
+        finishLookup!('old-branch');
+        await lookup;
+        expect(ctrl.threads[0].lastKnownBranch).toBeUndefined();
+    });
+
+    it('keeps the branch the workspace reports for a thread, ignoring failures', async () => {
+        const store = makeMemoryStore();
+        await store.saveThreadMeta({ id: 't', title: 'T', createdAt: 0, updatedAt: 5, turnCount: 1, workingFolder: '/w' });
+        let branch: () => Promise<string | undefined> = async () => 'main';
+        const workspace: WorkspaceAdapter = {
+            mode: 'folder',
+            getBranch: folder => (folder === '/w' ? branch() : Promise.resolve(undefined)),
+            listFiles: async () => [],
+            readFiles: async () => ({}),
+            writeFiles: async () => ({}),
+        };
+        const ctrl = new ChatController({
+            provider: makeSimpleProvider({}, () => 'Hi'), store, plugins: [{ id: 'ws', tools: [], workspace }],
+        });
+        await ctrl.init();
+
+        await ctrl.refreshBranch('t');
+        expect(ctrl.threads[0]).toMatchObject({ lastKnownBranch: 'main', updatedAt: 5 });
+        branch = () => Promise.reject(new Error('offline'));
+        await ctrl.refreshBranch('t');
+        expect(ctrl.threads[0].lastKnownBranch).toBe('main');
+        branch = async () => undefined;
+        await ctrl.refreshBranch('t');
+        expect(ctrl.threads[0].lastKnownBranch).toBeUndefined();
+    });
+
+    it('renames a thread without changing when it was last active', async () => {
+        const store = makeMemoryStore();
+        await store.saveThreadMeta({ id: 't', title: 'T', createdAt: 0, updatedAt: 5, turnCount: 1 });
+        const ctrl = new ChatController({ provider: makeSimpleProvider({}, () => 'Hi'), store });
+        await ctrl.init();
+        await ctrl.renameThread('t', 'Renamed');
+        expect(ctrl.threads[0]).toMatchObject({ title: 'Renamed', updatedAt: 5 });
+    });
+});
+
 describe('navigation', () => {
     const page = { id: 'page', title: 'Page', type: 'page' };
 

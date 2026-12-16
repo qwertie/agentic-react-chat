@@ -1,8 +1,10 @@
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import { makeRemoteHarnesses, makeRemoteStore, type AgentHarness, type ThreadMeta } from 'agentic-react-chat';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -89,6 +91,16 @@ describe('demo server', () => {
                 workingFolder: folder },
         });
         expect(run.body).toMatchObject({ ok: true, stdout: `42 ${folder}` });
+    });
+
+    it('tells the git branch of a working folder, if it has one', async () => {
+        const server = await startServer();
+        const repo = await makeTempDir();
+        await promisify(execFile)('git', ['init', '--initial-branch', 'feature/tips'], { cwd: repo });
+        const branch = (workingFolder: string) =>
+            server.send('POST', `${API_PATHS.workspace}/branch`, { body: { workingFolder } });
+        expect(await branch(repo)).toEqual({ status: 200, body: { branch: 'feature/tips' } });
+        expect(await branch(await makeTempDir())).toEqual({ status: 200, body: {} });
     });
 
     it('hosts its harnesses over a WebSocket, for its own pages only', async () => {

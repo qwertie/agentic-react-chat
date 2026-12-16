@@ -209,6 +209,9 @@ export interface ThreadMeta {
     usedFolders?: string[];
     /** Active working folder remembered for this thread. */
     workingFolder?: string;
+    /** The git branch checked out in `workingFolder` when it was last looked up (see
+     *  `ChatController.refreshBranch`). */
+    lastKnownBranch?: string;
     /** Harness, model and effort of the latest prompt, restored when the thread is selected. */
     harness?: string;
     model?: string;
@@ -543,6 +546,9 @@ export interface WorkspaceAdapter {
     resolveHtmlPreview?(path: string, workingFolder?: string): Promise<{ html?: string; url?: string; error?: string }>;
     /** Searches files/symbols in the workspace for the right-hand Search tab. */
     searchWorkspace?(query: string, workingFolder?: string): Promise<WorkspaceSearchHit[]>;
+    /** Gets the git branch checked out in `workingFolder`, or `undefined` if it isn't in a
+     *  repository or has no branch checked out. */
+    getBranch?(workingFolder?: string): Promise<string | undefined>;
     /** Opens an OS folder picker (e.g. Tauri `pickPath`), returning the chosen path. */
     pickFolder?(current?: string): Promise<string | undefined>;
     /** Host-provided context menu actions for files (e.g. Open in VS Code, Reveal in Explorer). */
