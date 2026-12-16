@@ -15,7 +15,7 @@ import { makeRemoteWorkspacePlugin } from '../plugins/remote-workspace.js';
 import { GROUP_WORKING_SETTING } from '../plugins/section-plugins.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { InfoTip } from '../widgets/InfoTip.js';
-import type { AgentHarness, InferenceEvent, InferenceProvider, ThreadMeta, ToolPlugin } from '../types.js';
+import type { AgentHarness, ChatTurn, InferenceEvent, InferenceProvider, ThreadMeta, ToolPlugin } from '../types.js';
 
 afterEach(() => {
     cleanup();
@@ -1004,6 +1004,23 @@ describe('ThreadList rows', () => {
         expect(getSectionsAndTitles(remounted)).toEqual(['main', 'Settled', 'a', 'b']);
     });
 
+    it('lists search hits by relevance with up to 3 snippets, showing matches in bold', async () => {
+        const turn = (role: ChatTurn['role'], content: string): ChatTurn => ({ id: content, role, content, createdAt: 0 });
+        const controller = await makeControllerWithThreads([
+            { title: 'agent', turns: [turn('user', 'hi'), turn('assistant', 'Pixels: pix')] },
+            { title: 'prompt', turns: [turn('user', 'a\n\npix 1'), turn('user', 'pix 2'), turn('user', 'pix 3'),
+                turn('user', 'pix 4')] },
+        ]);
+        const { container } = render(<ThreadList controller={controller} />);
+        await act(() => controller.setSearchQuery('pix'));
+        expect(getSectionsAndTitles(container)).toEqual(['prompt', 'agent']);
+        const snippets = [...container.querySelectorAll('.arc-thread-snippet')];
+        expect(snippets.map(snippet => snippet.innerHTML)).toEqual([
+            '<strong>pix</strong> 1', '<strong>pix</strong> 2', '<strong>pix</strong> 4',
+            '<strong>Pix</strong>els: <strong>pix</strong>',
+        ]);
+    });
+
     it('Regression_2026_12_search_collapse: shows counted hits without changing section collapse', async () => {
         const controller = await makeControllerWithThreads([
             { title: 'main' }, { title: 'match', settled: true }, { title: 'other', settled: true },
@@ -1089,15 +1106,19 @@ describe('ThreadList rows', () => {
     });
 
     async function makeControllerWithThreads(
-        metas: ReadonlyArray<Partial<ThreadMeta>>,
+        metas: ReadonlyArray<Partial<ThreadMeta> & { turns?: ChatTurn[] }>,
         provider = makeMockProvider('Reply'),
         plugins: readonly ToolPlugin[] = [],
     ): Promise<ChatController> {
         const store = makeMemoryStore();
-        for (const [index, meta] of metas.entries()) {
+        for (const [index, { turns, ...meta }] of metas.entries()) {
+            const id = `t${index}`;
             await store.saveThreadMeta({
-                id: `t${index}`, title: '', createdAt: 0, updatedAt: metas.length - index, turnCount: 0, ...meta,
+                id, title: '', createdAt: 0, updatedAt: metas.length - index, turnCount: 0, ...meta,
             });
+            if (turns) {
+                await store.saveTurns(id, turns);
+            }
         }
         const controller = new ChatController({ provider, store, plugins, autoTitle: false, draftStorageKey: false });
         await controller.init();

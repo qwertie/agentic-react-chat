@@ -14,6 +14,7 @@ import {
     type ThreadSection,
 } from '../plugins/thread-list-plugin.js';
 import { reactive, useWatched } from '../reactivity.js';
+import { findSearchMatches } from '../store/thread-search.js';
 import { cx, makePartProps } from '../styles.js';
 import type { ThreadMeta, ThreadSearchHit, ThreadStatus } from '../types.js';
 import { placePopover } from '../widgets/place-popover.js';
@@ -77,9 +78,11 @@ interface TipState {
  *  with a button for a new chat in it) if `controller.groupByFolder`, and which share one
  *  selection: the active thread (none if it is unlisted). Each thread row shows its working folder
  *  (unless grouped), status, title, preview and harness (just the title and status in a compact
- *  section, e.g. Settled), and is tinted if it has an unsent draft. While the pointer is on a
- *  thread, a plugin's button (e.g. Settle) replaces its status, and a tooltip beside it shows its
- *  folder, branch, model and subagents. Clicking the selected thread shows or hides its
+ *  section, e.g. Settled), and is tinted if it has an unsent draft. A search lists matching
+ *  threads by relevance, and shows up to three snippets in place of each preview, with the
+ *  matches in bold. While the pointer is on a thread, a plugin's button (e.g. Settle) replaces
+ *  its status, and a tooltip beside it shows its folder, branch, model and subagents.
+ *  Clicking the selected thread shows or hides its
  *  subagents' conversations under it. Holding Ctrl numbers the first threads of the main
  *  section, which Ctrl+1, Ctrl+2... open. */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
@@ -113,12 +116,14 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         return map;
     }, [controller.searchHits]);
 
+    /** All threads, or the threads that match the search, in order of relevance */
     const visibleThreads = useMemo(() => {
         if (!hasSearch) {
             return controller.threads;
         }
-        return controller.threads.filter(thread => hitByThreadId.has(thread.id));
-    }, [controller.threads, hasSearch, hitByThreadId]);
+        const threadById = new Map(controller.threads.map(thread => [thread.id, thread]));
+        return controller.searchHits.flatMap(hit => threadById.get(hit.threadId) ?? []);
+    }, [controller.threads, hasSearch, controller.searchHits]);
 
     const sections = useMemo(
         () => [MAIN_SECTION, ...plugins.flatMap(plugin => plugin.sections ?? [])].sort((a, b) => a.order - b.order),
@@ -520,8 +525,8 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     function renderThreadRow(thread: ThreadMeta, isActive: boolean) {
         const isRenaming = renamingId === thread.id;
         const section = findSection(thread);
-        const hit = hasSearch ? hitByThreadId.get(thread.id) : undefined;
-        const previewText = section.isCompact ? undefined : getThreadSubtitle(thread, hit);
+        const snippets = (!section.isCompact && hasSearch && hitByThreadId.get(thread.id)?.snippets) || [];
+        const previewText = section.isCompact || snippets.length > 0 ? undefined : getThreadSubtitle(thread);
         const harness = section.isCompact ? undefined : thread.harness;
         const folder = controller.groupByFolder || section.isCompact ? undefined : thread.workingFolder;
 
@@ -576,9 +581,11 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                         }}
                     />
                 ) : (
-                    <div className="arc-thread-title">{thread.title}</div>
+                    <div className="arc-thread-title">{renderHighlighted(thread.title)}</div>
                 )}
-
+                {snippets.map((snippet, i) => (
+                    <div key={i} className="arc-thread-snippet">{renderHighlighted(snippet)}</div>
+                ))}
                 {(previewText || harness) && (
                     <div className="arc-thread-meta">
                         {previewText && <span>{previewText}</span>}
@@ -588,6 +595,21 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 {renderCorner(thread, section)}
             </div>
         );
+    }
+
+    /** Renders `text` with the words of the search in bold. */
+    function renderHighlighted(text: string): ReactNode {
+        if (!hasSearch) {
+            return text;
+        }
+        const nodes: ReactNode[] = [];
+        let pos = 0;
+        for (const [start, end] of findSearchMatches(text, controller.searchQuery)) {
+            nodes.push(text.slice(pos, start), <strong key={start}>{text.slice(start, end)}</strong>);
+            pos = end;
+        }
+        nodes.push(text.slice(pos));
+        return nodes;
     }
 
     /** Renders the Ctrl+N hint while Ctrl is held, or else the thread's status. Passing its
@@ -871,10 +893,7 @@ function renderFolderPath(path: string) {
     );
 }
 
-function getThreadSubtitle(thread: ThreadMeta, hit: ThreadSearchHit | undefined): string | undefined {
-    if (hit?.snippet) {
-        return hit.snippet;
-    }
+function getThreadSubtitle(thread: ThreadMeta): string | undefined {
     if (thread.preview) {
         return thread.preview;
     }

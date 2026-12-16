@@ -28,6 +28,7 @@ export * from './harnesses/remote-harness.js';
 export type { HarnessSocket } from './harnesses/remote-protocol.js';
 
 export * from './store/memory-store.js';
+export * from './store/thread-search.js';
 export * from './store/indexeddb-store.js';
 export * from './store/remote-store.js';
 

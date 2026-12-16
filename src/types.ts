@@ -253,8 +253,10 @@ export interface ThreadWindow {
 /** Search result returned by `ThreadStore.searchThreads`. */
 export interface ThreadSearchHit {
     threadId: string;
+    /** How many paragraphs (counting the title as one) contain every word of the query. */
     matchCount: number;
-    snippet: string;
+    /** Text around the first, second and last matching paragraphs in the turns. */
+    snippets: string[];
 }
 
 /** Pluggable persistence backend for threads, turns, and out-of-band annotations. */
@@ -271,7 +273,8 @@ export interface ThreadStore {
     saveTurns(threadId: string, turns: readonly ChatTurn[]): Promise<void>;
     /** Truncates a thread starting at `turnId` (inclusive), used by rewind. */
     truncateFrom(threadId: string, turnId: string): Promise<ChatTurn | undefined>;
-    /** Searches across entire stored conversations to filter the thread list. */
+    /** Searches across entire stored conversations to filter the thread list, returning hits in
+     *  order of relevance (see `searchThreadList`). */
     searchThreads(query: string, options?: { includeArchived?: boolean }): Promise<ThreadSearchHit[]>;
     loadAnnotations(threadId: string): Promise<ThreadAnnotations>;
     saveAnnotations(threadId: string, annotations: ThreadAnnotations): Promise<void>;

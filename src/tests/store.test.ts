@@ -8,6 +8,7 @@ import { makeFileStore } from '../harness-node/index.js';
 import { makeIndexedDBStore } from '../store/indexeddb-store.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeRemoteStore, serveThreadStore } from '../store/remote-store.js';
+import { findSearchMatches, searchThreadList } from '../store/thread-search.js';
 import type { ChatTurn, ThreadMeta, ThreadStore } from '../types.js';
 
 const tempDirs: string[] = [];
@@ -90,7 +91,9 @@ describe.each([
         expect(widgetHits).toHaveLength(1);
         expect(widgetHits[0].threadId).toBe('t1');
         expect(widgetHits[0].matchCount).toBe(3);
-        expect(widgetHits[0].snippet.toLowerCase()).toContain('widgets');
+        expect(widgetHits[0].snippets).toEqual([
+            'First message about widgets', 'Widgets are great!', 'Third message about widgets again',
+        ]);
 
         const alphaWithoutArchived = await store.searchThreads('alpha');
         expect(alphaWithoutArchived.map(h => h.threadId)).toEqual(['t1']);
@@ -245,3 +248,66 @@ function makeMeta(id: string): ThreadMeta {
 function makeTurn(id: string, content: string): ChatTurn {
     return { id, role: id.startsWith('u') ? 'user' : 'assistant', content, createdAt: 1 };
 }
+
+describe('searchThreadList', () => {
+    it('requires every word of the query in one paragraph', () => {
+        const hits = search('red apple', {
+            split: [user('a red car\n\nan apple')],
+            joined: [user('a car\n\nan apple that is\nred')],
+        });
+        expect(hits.map(hit => hit.threadId)).toEqual(['joined']);
+        expect(hits[0].snippets).toEqual(['an apple that is red']);
+    });
+
+    it('ranks prompts first, then whole words, then earlier matches', () => {
+        const hits = search('pix', {
+            agentWhole: [user('hi'), agent('pix')],
+            promptPartialLate: [user('hi'), agent('ok'), user('pixel')],
+            promptWholeLate: [user('hi'), agent('ok'), user('a pix')],
+            promptPartialEarly: [user('pixel'), agent('ok'), user('hi')],
+            promptWholeEarly: [user('pix!'), agent('ok'), user('hi')],
+            titleOnly: [user('hi')],
+        }, { titleOnly: 'Partial: pixie' });
+        expect(hits.map(hit => hit.threadId)).toEqual([
+            'promptWholeEarly', 'promptWholeLate', 'promptPartialEarly', 'titleOnly', 'promptPartialLate',
+            'agentWhole',
+        ]);
+        expect(hits.find(hit => hit.threadId === 'titleOnly')?.snippets).toEqual([]);
+    });
+
+    it('counts harness notices as agent messages', () => {
+        const notice: ChatTurn = { ...user('subagent pix done'), sender: 'harness' };
+        const hits = search('pix', { notice: [notice], prompt: [user('hi'), agent('a'), agent('b'), user('pix')] });
+        expect(hits.map(hit => hit.threadId)).toEqual(['prompt', 'notice']);
+    });
+
+    it('snips the first, second and last matching paragraphs', () => {
+        const hits = search('cat', { t: [user('cat 1\n\ndog\n\ncat 2'), agent('cat 3'), user('cat 4')] });
+        expect(hits[0].matchCount).toBe(4);
+        expect(hits[0].snippets).toEqual(['cat 1', 'cat 2', 'cat 4']);
+    });
+
+    it('finds and merges matches for bolding', () => {
+        expect(findSearchMatches('The Pixel pix', 'pix pixe')).toEqual([[4, 8], [10, 13]]);
+        expect(findSearchMatches('a.b axb', 'a.b')).toEqual([[0, 3]]);
+    });
+
+    it('Regression_2026_12_overlapping_search_matches: bolds overlapping occurrences of a word', () => {
+        expect(findSearchMatches('banana', 'ana')).toEqual([[1, 6]]);
+    });
+
+    function search(query: string, turnsById: Record<string, ChatTurn[]>, titles: Record<string, string> = {}) {
+        const metas = Object.keys(turnsById).map(id => ({
+            id, title: titles[id] ?? 'Untitled', createdAt: 0, updatedAt: 0, turnCount: turnsById[id].length,
+        }));
+        return searchThreadList(metas, id => turnsById[id], query);
+    }
+
+    function user(content: string): ChatTurn {
+        return { id: content, role: 'user', content, createdAt: 0 };
+    }
+
+    function agent(content: string): ChatTurn {
+        return { id: content, role: 'assistant', content, createdAt: 0 };
+    }
+});
