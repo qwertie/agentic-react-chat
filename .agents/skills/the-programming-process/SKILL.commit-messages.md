@@ -13,6 +13,8 @@ Commit messages should mention
    or add a feature is usually obvious but the reason to refactor or remove/change is usually not and deserves a
    motivating explanation; if you don't know the reason, ask)
 
+If you made the changes based mainly on a clear prompt by the user, try to word the commit message in a way that matches the prompt almost verbatim, recast as changes made, e.g. "should live inside" -> "now lives inside" and add at least one internal symbol or file to each bullet to show what was edited. Also base the subject line on the prompt if the prompt contains a suitably short phrase.
+
 Always make changes sound like changes, not descriptions of a status quo or noun phrases, and connect changes to
 reasons:
 

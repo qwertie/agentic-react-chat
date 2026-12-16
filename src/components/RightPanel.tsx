@@ -9,7 +9,7 @@ import type { FileContextAction, PanelTab, PanelTabBarProps } from '../types.js'
 import { FileEditorTab } from './FileEditorTab.js';
 import { TerminalView } from '../widgets/TerminalView.js';
 import { HtmlSidebar } from './HtmlSidebar.js';
-import { PanelMenu } from './PanelMenu.js';
+import { FreshRightSidebarMenu } from './PanelMenu.js';
 import { SearchTab } from './SearchTab.js';
 import { SubagentTab } from './SubagentTab.js';
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel.js';
@@ -45,7 +45,7 @@ export const RightPanel = reactive(function RightPanel(p: RightPanelProps) {
             })}
 
             <div className="arc-right-panel-body">
-                {activeTab ? renderActiveTab(activeTab) : <PanelMenu controller={controller} />}
+                {activeTab ? renderActiveTab(activeTab) : <FreshRightSidebarMenu controller={controller} />}
             </div>
         </div>
     );

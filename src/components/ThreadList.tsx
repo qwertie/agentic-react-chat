@@ -837,9 +837,11 @@ function getNodeKey(node: ThreadNode): string {
 }
 
 /** Indents threads inside folders and subagents under their threads, without leaving room for
- *  expander buttons (folder rows show their own arrows). */
+ *  expander buttons (folder rows show their own arrows). Each level adds `--arc-thread-indent`. */
 function renderIndent(this: TreeItemProps<ThreadNode, string>) {
-    return this.item.depth > 0 ? <span className="arc-thread-indent" /> : null;
+    const depth = this.item.depth;
+    const style = { '--arc-depth': depth } as React.CSSProperties;
+    return depth > 0 ? <span className="arc-thread-indent" style={style} /> : null;
 }
 
 /** Whether `item` opens a submenu: it isn't disabled and its submenu has items. */

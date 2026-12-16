@@ -7,14 +7,14 @@ import { reactive, useWatched } from '../reactivity.js';
 import { cx } from '../styles.js';
 
 /** Props for `PanelMenu`. */
-export interface PanelMenuProps {
+export interface FreshRightSidebarMenuProps {
     controller: ChatController;
     className?: string;
 }
 
 /** What the right panel offers when it has no tabs: the selected conversation's subagents, and a
  *  new terminal (if the controller has `terminals`). */
-export const PanelMenu = reactive(function PanelMenu(p: PanelMenuProps) {
+export const FreshRightSidebarMenu = reactive(function FreshRightSidebarMenu(p: FreshRightSidebarMenuProps) {
     const controller = useWatched(p.controller);
     const config = useChatConfig();
     const headingId = useId();

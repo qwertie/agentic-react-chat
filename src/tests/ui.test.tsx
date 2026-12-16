@@ -455,6 +455,14 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.click(parentRow());
         const row = container.querySelector<HTMLElement>('.arc-thread-subagent')!;
         expect(row).toHaveTextContent('helperWorking');
+        // Bug_2026_12_subagentIndent: under a folder, a subagent is indented one level more than its thread
+        const getIndentDepth = (el: Element) =>
+            el.parentElement!.querySelector<HTMLElement>('.arc-thread-indent')?.style.getPropertyValue('--arc-depth');
+        expect(getIndentDepth(row)).toBe('1');
+        act(() => controller.setGroupByFolder(true));
+        expect(getIndentDepth(parentRow())).toBe('1');
+        expect(getIndentDepth(container.querySelector('.arc-thread-subagent')!)).toBe('2');
+        act(() => controller.setGroupByFolder(false));
         fireEvent.click(row);
         await waitFor(() => expect(container.querySelector('.arc-subagent-tab')).toHaveTextContent('Subagent at work'));
 

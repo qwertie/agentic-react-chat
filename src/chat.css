@@ -602,7 +602,7 @@
 
 .arc-thread-indent {
     flex: none;
-    width: 14px;
+    width: calc(var(--arc-thread-indent, 14px) * var(--arc-depth, 1));
 }
 
 .arc-thread-folder {
