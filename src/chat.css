@@ -580,8 +580,10 @@
     color: var(--arc-text);
 }
 
-/* The thread trees are datatable-tree TreeLists whose rows are styled here instead */
+/* The thread tree is a datatable-tree TreeList whose rows are styled here instead. It fills the
+   list so that the first compact section's top margin can take the free space. */
 .arc-thread-items > .arc-thread-tree {
+    flex: 1 0 auto;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -594,7 +596,12 @@
     --dtbl-item-padding: 0;
 }
 
+.arc-thread-push-down {
+    margin-top: auto;
+}
+
 .arc-thread-tree .arc-thread-item,
+.arc-thread-divider,
 .arc-thread-folder {
     flex: 1;
     min-width: 0;

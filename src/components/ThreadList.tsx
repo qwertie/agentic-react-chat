@@ -33,9 +33,11 @@ export interface ThreadListProps {
     renderFooter?: (defaultItems: ReactNode) => ReactNode;
 }
 
-/** A row of a thread tree: an unsent new conversation, a working folder (when grouping), a
+/** A row of the thread tree: the header of a section other than the main one (whose threads
+ *  follow it as its siblings), an unsent new conversation, a working folder (when grouping), a
  *  thread, or the conversation of a subagent of the selected thread. */
 type ThreadNode =
+    | { kind: 'section'; section: ThreadSection; count: number; isCollapsed: boolean }
     | { kind: 'draft'; key: string }
     | { kind: 'folder'; path: string; sectionId: string; threads: ThreadMeta[] }
     | { kind: 'thread'; thread: ThreadMeta }
@@ -74,9 +76,10 @@ interface TipState {
 /** Sidebar listing threads with full-conversation search, inline rename, a right-click context
  *  menu (Mark as unread, plugins' items, Rename, Delete) and a Back button. Threads go in the
  *  main section or the sections of `plugins` (under headers that show their thread counts and
- *  collapse them when clicked), each a `TreeList` that groups them under working folders (each
- *  with a button for a new chat in it) if `controller.groupByFolder`, and which share one
- *  selection: the active thread (none if it is unlisted). Each thread row shows its working folder
+ *  collapse them when clicked). One `TreeList` holds the headers and threads as siblings,
+ *  grouping threads under working folders (each with a button for a new chat in it) if
+ *  `controller.groupByFolder`. Its selection is the active thread (none if it is unlisted).
+ *  Each thread row shows its working folder
  *  (unless grouped), status, title, preview and harness (just the title and status in a compact
  *  section, e.g. Settled), and is tinted if it has an unsent draft. A search lists matching
  *  threads by relevance, and shows up to three snippets in place of each preview, with the
@@ -136,7 +139,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         const nodes = isCollapsed ? [] : makeThreadNodes(threads, controller.groupByFolder, section.id);
         return { section, count: threads.length, isCollapsed, nodes };
     });
-    // One set for the TreeLists' lifetime, since a new one would remount all their rows
+    // One set for the TreeList's lifetime, since a new one would remount all its rows
     const [expandedKeys] = useState(() => new Set<string>());
     expandedKeys.clear();
     for (const node of sectionNodes.flatMap(({ nodes }) => nodes)) {
@@ -247,6 +250,14 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         ? controller.threads.find(thread => thread.id === tip?.threadId)
         : undefined;
     const draftNodes = controller.newConversationDrafts.map(key => ({ kind: 'draft', key }) as const);
+    const treeNodes = sectionNodes.flatMap(({ section, count, isCollapsed, nodes }): ThreadNode[] => {
+        if (section === MAIN_SECTION) {
+            return [...draftNodes, ...nodes];
+        }
+        return count > 0 ? [{ kind: 'section', section, count, isCollapsed }, ...nodes] : [];
+    });
+    // Free space goes above the compact sections (e.g. Settled), keeping them at the bottom
+    const firstCompactNode = treeNodes.find(node => node.kind === 'section' && node.section.isCompact);
     const menuDraftKey = draftNodes.find(node => node.key === menu?.threadId)?.key;
     const menuItems = menuDraftKey !== undefined
         ? [{ label: t('Discard draft'), isDangerous: true,
@@ -293,16 +304,23 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                         {hasSearch ? t('No matching chats') : t('No chats yet')}
                     </div>
                 ) : (
-                    sectionNodes.map(({ section, count, isCollapsed, nodes }) => {
-                        const isMain = section === MAIN_SECTION;
-                        const list: ThreadNode[] = isMain ? [...draftNodes, ...nodes] : nodes;
-                        return (list.length > 0 || count > 0) && (
-                            <React.Fragment key={section.id}>
-                                {!isMain && renderSectionHeader(section, count, isCollapsed)}
-                                {list.length > 0 && renderTree(list)}
-                            </React.Fragment>
-                        );
-                    })
+                    <TreeList<ThreadNode, string>
+                        className="arc-thread-tree"
+                        style={{ overflow: 'visible' }}
+                        list={treeNodes}
+                        getChildren={getChildNodes}
+                        getKey={getNodeKey}
+                        getSelKey={getNodeKey}
+                        selection={selection}
+                        selMode="noSelect"
+                        expandedParents={expandedKeys}
+                        renderTreeIndent={renderIndent}
+                        itemProps={node => (node.item === firstCompactNode
+                            ? { className: 'arc-thread-push-down' }
+                            : undefined)}
+                        onClickItem={node => handleClickNode(node.item)}
+                        renderItem={(node, props) => renderNode(node.item, Boolean(props.isSelected))}
+                    />
                 )}
             </div>
 
@@ -324,20 +342,6 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
             {tipThread && renderThreadTip(tipThread)}
         </aside>
     );
-
-    /** Renders the header of `section`, which shows its label and its `count` of threads, and
-     *  collapses or expands it when clicked. */
-    function renderSectionHeader(section: ThreadSection, count: number, isCollapsed: boolean) {
-        return (
-            <button type="button" className="arc-thread-divider" aria-expanded={!isCollapsed} disabled={hasSearch}
-                onClick={() => controller.setSetting(makeCollapsedSettingKey(section), !isCollapsed)}>
-                <span className="arc-thread-folder-arrow" aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
-                <span className="arc-thread-divider-label">{t(section.label)}</span>
-                {' '}
-                <span className="arc-thread-divider-count">({count})</span>
-            </button>
-        );
-    }
 
     /** Finds the section that `thread` goes in: the one with the highest priority that includes
      *  it. */
@@ -389,25 +393,6 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         )));
     }
 
-    function renderTree(nodes: ThreadNode[]) {
-        return (
-            <TreeList<ThreadNode, string>
-                className="arc-thread-tree"
-                style={{ overflow: 'visible' }}
-                list={nodes}
-                getChildren={getChildNodes}
-                getKey={getNodeKey}
-                getSelKey={getNodeKey}
-                selection={selection}
-                selMode="noSelect"
-                expandedParents={expandedKeys}
-                renderTreeIndent={renderIndent}
-                onClickItem={node => handleClickNode(node.item)}
-                renderItem={(node, props) => renderNode(node.item, Boolean(props.isSelected))}
-            />
-        );
-    }
-
     function getChildNodes(node: ThreadNode): ThreadNode[] | undefined {
         if (node.kind === 'folder') {
             return node.threads.map(thread => ({ kind: 'thread', thread }));
@@ -422,6 +407,9 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         }
         if (node.kind === 'subagent') {
             return renderSubagentRow(node.thread);
+        }
+        if (node.kind === 'section') {
+            return renderSectionHeader(node.section, node.count, node.isCollapsed);
         }
         if (node.kind === 'folder') {
             const isExpanded = expandedKeys.has(getNodeKey(node));
@@ -474,8 +462,26 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         );
     }
 
+    /** Renders the header of `section`, which shows its label and its `count` of threads (a click
+     *  on its row collapses or expands it). */
+    function renderSectionHeader(section: ThreadSection, count: number, isCollapsed: boolean) {
+        return (
+            <button type="button" className="arc-thread-divider" aria-expanded={!isCollapsed} disabled={hasSearch}>
+                <span className="arc-thread-folder-arrow" aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
+                <span className="arc-thread-divider-label">{t(section.label)}</span>
+                {' '}
+                <span className="arc-thread-divider-count">({count})</span>
+            </button>
+        );
+    }
+
     function handleClickNode(node: ThreadNode) {
-        if (node.kind === 'draft') {
+        if (node.kind === 'section') {
+            // A search shows the hits of collapsed sections, so it disables their headers
+            if (!hasSearch) {
+                controller.setSetting(makeCollapsedSettingKey(node.section), !node.isCollapsed);
+            }
+        } else if (node.kind === 'draft') {
             controller.startNewConversation(node.key);
         } else if (node.kind === 'folder') {
             const key = getNodeKey(node);
@@ -830,6 +836,9 @@ function getHotkeyThreadIds(nodes: readonly ThreadNode[], expandedKeys: Readonly
 }
 
 function getNodeKey(node: ThreadNode): string {
+    if (node.kind === 'section') {
+        return `section:${node.section.id}`;
+    }
     if (node.kind === 'folder') {
         return `${node.sectionId}-folder:${node.path}`;
     }

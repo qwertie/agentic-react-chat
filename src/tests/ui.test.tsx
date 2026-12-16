@@ -1012,6 +1012,23 @@ describe('ThreadList rows', () => {
         expect(getSectionsAndTitles(remounted)).toEqual(['main', 'Settled', 'a', 'b']);
     });
 
+    it('list all sections in one tree, leaving free space above the first compact section', async () => {
+        const controller = await makeControllerWithThreads([
+            { title: 'main' }, { title: 'settled', settled: true },
+            { title: 'snoozed', snoozedUntil: Date.now() + 60_000 },
+        ]);
+        const { container } = render(<ThreadList controller={controller} />);
+        expect(container.querySelectorAll('.arc-thread-tree')).toHaveLength(1);
+        const pushedDown = [...container.querySelectorAll('.arc-thread-push-down')];
+        expect(pushedDown.map(row => row.textContent)).toEqual(['▾Settled (1)']);
+        expect(pushedDown[0].parentElement).toBe(getThreadRow(container, 'main').parentElement!.parentElement);
+        expect(pushedDown[0].parentElement).toBe(getThreadRow(container, 'settled').parentElement!.parentElement);
+
+        fireEvent.click(pushedDown[0]);
+        expect(getSectionsAndTitles(container)).toEqual(['main', 'Settled', 'Snoozed', 'snoozed']);
+        expect(screen.getByRole('button', { name: /Settled \(1\)/ })).toHaveAttribute('aria-expanded', 'false');
+    });
+
     it('lists search hits by relevance with up to 3 snippets, showing matches in bold', async () => {
         const turn = (role: ChatTurn['role'], content: string): ChatTurn => ({ id: content, role, content, createdAt: 0 });
         const controller = await makeControllerWithThreads([
