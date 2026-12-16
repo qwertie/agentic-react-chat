@@ -419,9 +419,9 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 <div className="arc-thread-folder-row">
                     <button type="button" className="arc-thread-folder" title={node.path || undefined}
                         aria-expanded={isExpanded}>
-                        <span className="arc-thread-folder-arrow">{isExpanded ? '▾' : '▸'}</span>
                         {node.path && <FolderIcon path={node.path} url={controller.getFolderIconUrl(node.path)} />}
                         <span className="arc-thread-title">{name}</span>
+                        <span className="arc-thread-folder-arrow">{isExpanded ? '▾' : '▸'}</span>
                         <span className="arc-thread-meta">{node.threads.length}</span>
                     </button>
                     <button type="button" className="arc-icon-btn arc-thread-folder-new"
@@ -467,10 +467,10 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     function renderSectionHeader(section: ThreadSection, count: number, isCollapsed: boolean) {
         return (
             <button type="button" className="arc-thread-divider" aria-expanded={!isCollapsed} disabled={hasSearch}>
-                <span className="arc-thread-folder-arrow" aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
                 <span className="arc-thread-divider-label">{t(section.label)}</span>
                 {' '}
                 <span className="arc-thread-divider-count">({count})</span>
+                <span className="arc-thread-folder-arrow" aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
             </button>
         );
     }

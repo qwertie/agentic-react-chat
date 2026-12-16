@@ -584,13 +584,13 @@ describe('AgentChat end-to-end UI', () => {
         expect(folderName()).toBeNull();
 
         const folders = [...container.querySelectorAll('.arc-thread-folder')].map(el => el.textContent);
-        expect(folders).toEqual(['▾beta1', '▾alpha1']);
+        expect(folders).toEqual(['beta▾1', 'alpha▾1']);
         const alphaRow = () => container.querySelector(`[data-thread-id="${alphaId}"]`)!;
         fireEvent.click(alphaRow());
         await waitFor(() => expect(alphaRow()).toHaveClass('arc-active'));
         expect(container.querySelectorAll('.arc-active')).toHaveLength(1);
 
-        const alphaFolder = screen.getByRole('button', { name: /▾.*alpha/ });
+        const alphaFolder = screen.getByRole('button', { name: /alpha.*▾/ });
         fireEvent.click(alphaFolder);
         expect(alphaFolder).toHaveAttribute('aria-expanded', 'false');
         expect(container.querySelector(`[data-thread-id="${alphaId}"]`)).toBeNull();
@@ -845,7 +845,7 @@ describe('ThreadList rows', () => {
         expect(controller.activeThreadId).toBeUndefined();
         expect(controller.workingFolder).toBe('/w/alpha');
         expect(controller.threads.find(thread => thread.id === 't1')?.workingFolder).toBe('/w/beta');
-        expect(screen.getByRole('button', { name: /▾.*alpha/ })).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('button', { name: /alpha.*▾/ })).toHaveAttribute('aria-expanded', 'true');
     });
 
     it('Regression_2026_12_folder_initials: preserves letters outside the BMP', async () => {
@@ -1020,7 +1020,7 @@ describe('ThreadList rows', () => {
         const { container } = render(<ThreadList controller={controller} />);
         expect(container.querySelectorAll('.arc-thread-tree')).toHaveLength(1);
         const pushedDown = [...container.querySelectorAll('.arc-thread-push-down')];
-        expect(pushedDown.map(row => row.textContent)).toEqual(['▾Settled (1)']);
+        expect(pushedDown.map(row => row.textContent)).toEqual(['Settled (1)▾']);
         expect(pushedDown[0].parentElement).toBe(getThreadRow(container, 'main').parentElement!.parentElement);
         expect(pushedDown[0].parentElement).toBe(getThreadRow(container, 'settled').parentElement!.parentElement);
 

@@ -632,8 +632,12 @@
 }
 
 .arc-thread-folder > .arc-thread-title {
-    flex: 1;
     min-width: 0;
+}
+
+.arc-thread-folder > .arc-thread-meta {
+    flex: none;
+    margin-left: auto;
 }
 
 /* A folder row: its expander, and a New chat button that replaces its count on hover or focus */
