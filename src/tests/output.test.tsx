@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatConfig } from '../config.js';
 import { BlockGutter, computeHiddenBars, sumHiddenSizes } from '../output/BlockGutter.js';
+import { InlineHtmlFrame } from '../output/InlineHtmlFrame.js';
 import { MarginNotes } from '../output/MarginNotes.js';
 import { getMarkdownTableColumnWidths, MarkdownTable } from '../output/MarkdownTable.js';
 import { MarkdownView } from '../output/MarkdownView.js';
@@ -1024,6 +1025,32 @@ describe('QuestionCard', () => {
         rerender(<QuestionCard record={{ ...base, status: 'cancelled', answer: undefined }} />);
         expect(screen.getByText('Cancelled')).toBeInTheDocument();
     });
+});
+
+describe('InlineHtmlFrame', () => {
+    it('resizes from the bar along its bottom by dragging or arrow keys, but not below 120px', () => {
+        render(<InlineHtmlFrame html="<p>hi</p>" />);
+        const handle = screen.getByRole('separator', { name: 'Resize HTML preview' });
+        const box = handle.parentElement!;
+        Object.defineProperty(box, 'offsetHeight', { value: 300 });
+        dragVertically(handle, 50);
+        expect(box).toHaveStyle({ height: '350px' });
+        fireEvent.keyDown(handle, { key: 'ArrowUp' });
+        expect(box).toHaveStyle({ height: '334px' });
+        fireEvent.keyDown(handle, { key: 'ArrowDown' });
+        expect(box).toHaveStyle({ height: '350px' });
+        dragVertically(handle, -600);
+        expect(box).toHaveStyle({ height: '120px' });
+        fireEvent.keyDown(handle, { key: 'ArrowUp' });
+        expect(box).toHaveStyle({ height: '120px' });
+    });
+
+    /** jsdom lacks `PointerEvent`, so send MouseEvents (which carry coordinates) by those names. */
+    function dragVertically(handle: HTMLElement, deltaY: number) {
+        fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientY: 100 }));
+        fireEvent(document, new MouseEvent('pointermove', { clientY: 100 + deltaY }));
+        fireEvent(document, new MouseEvent('pointerup'));
+    }
 });
 
 /** Moves the mouse over the first block in `container`, which reveals its buttons. */

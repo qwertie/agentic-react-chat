@@ -1851,14 +1851,26 @@
 }
 
 .arc-inline-html-resizer {
+    position: relative;
     margin-left: var(--arc-gutter-width);
     height: clamp(300px, 55vh, 640px);
     min-height: 120px;
     overflow: hidden;
-    resize: vertical;
     border: 1px solid var(--arc-border);
     border-radius: var(--arc-radius-sm);
     padding-bottom: 6px;
+}
+
+.arc-inline-html-handle {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 6px;
+    cursor: ns-resize;
+    touch-action: none;
+}
+
+.arc-inline-html-handle:hover, .arc-inline-html-handle:focus-visible {
+    background: var(--arc-accent);
 }
 
 .arc-inline-html-frame {

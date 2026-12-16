@@ -4,6 +4,7 @@ import { useChatConfig } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
 import { BlockGutter, type HiddenSize, measureTextSize, sumHiddenSizes } from '../output/BlockGutter.js';
+import { InlineHtmlFrame } from '../output/InlineHtmlFrame.js';
 import { MarginNotes } from '../output/MarginNotes.js';
 import { MarkdownView } from '../output/MarkdownView.js';
 import { QuestionCard } from '../output/QuestionCard.js';
@@ -675,16 +676,7 @@ function AssistantTurnView(p: AssistantTurnViewProps) {
         }
         if (part.kind === 'inlineHtml') {
             const block = turn.inlineHtml?.[part.index];
-            return block && (
-                <div className="arc-inline-html-resizer">
-                    <iframe
-                        className="arc-inline-html-frame"
-                        sandbox="allow-scripts"
-                        title={block.title ?? t('Inline HTML preview')}
-                        srcDoc={block.html}
-                    />
-                </div>
-            );
+            return block && <InlineHtmlFrame html={block.html} title={block.title} />;
         }
     }
 }

@@ -37,6 +37,7 @@ export * from './core/ChatController.js';
 
 export * from './output/repeat-detector.js';
 export * from './output/BlockGutter.js';
+export * from './output/InlineHtmlFrame.js';
 export * from './output/MarginNotes.js';
 export * from './output/MarkdownView.js';
 export * from './output/MarkdownTable.js';
