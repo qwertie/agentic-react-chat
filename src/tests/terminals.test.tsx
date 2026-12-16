@@ -198,7 +198,7 @@ describe('ChatController terminals', () => {
     });
 });
 
-describe('ChatToolbar, BottomTray and PanelMenu', () => {
+describe('ChatToolbar, BottomTray and FreshRightSidebarMenu', () => {
     it('toggles the BottomTray and the right panel, whose empty state offers subagents and a terminal',
         async () => {
         const harness: AgentHarness = {
@@ -224,7 +224,7 @@ describe('ChatToolbar, BottomTray and PanelMenu', () => {
         expect(container.querySelector('.arc-bottom-tray')).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: 'Show right panel' }));
-        const menu = container.querySelector<HTMLElement>('.arc-panel-menu')!;
+        const menu = container.querySelector<HTMLElement>('.arc-fresh-sidebar-menu')!;
         expect(within(menu).getByRole('group', { name: 'Subagent:' })).toHaveTextContent('helper');
         fireEvent.click(within(menu).getByRole('button', { name: 'helper' }));
         await waitFor(() => expect(controller.panelTabs).toMatchObject([{ kind: 'subagent' }]));
@@ -239,7 +239,9 @@ describe('ChatToolbar, BottomTray and PanelMenu', () => {
         controller.setRightPanelOpen(true);
         const { container } = render(<AgentChat controller={controller} />);
         expect(screen.queryByRole('button', { name: 'Show terminal' })).toBeNull();
-        expect(container.querySelector('.arc-panel-menu')).toHaveTextContent('Nothing to show here yet.');
+        expect(container.querySelector('.arc-fresh-sidebar-menu')).toHaveTextContent('Nothing to show here yet.');
+        fireEvent.click(screen.getByRole('button', { name: 'Close right panel' }));
+        expect(controller.rightPanelOpen).toBe(false);
     });
 
     it('offers to sign in to a harness that bills an API key, in a terminal', async () => {

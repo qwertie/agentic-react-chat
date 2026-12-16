@@ -75,7 +75,7 @@ export * from './components/FileEditorTab.js';
 export * from './components/SearchTab.js';
 export * from './components/SubagentTab.js';
 export * from './components/WorkspaceFilesPanel.js';
-export * from './components/PanelMenu.js';
+export * from './components/FreshRightSidebarMenu.js';
 export * from './components/RightPanel.js';
 export * from './components/ChatToolbar.js';
 export * from './components/BottomTray.js';

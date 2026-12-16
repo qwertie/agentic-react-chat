@@ -9,7 +9,7 @@ import type { FileContextAction, PanelTab, PanelTabBarProps } from '../types.js'
 import { FileEditorTab } from './FileEditorTab.js';
 import { TerminalView } from '../widgets/TerminalView.js';
 import { HtmlSidebar } from './HtmlSidebar.js';
-import { FreshRightSidebarMenu } from './PanelMenu.js';
+import { FreshRightSidebarMenu } from './FreshRightSidebarMenu.js';
 import { SearchTab } from './SearchTab.js';
 import { SubagentTab } from './SubagentTab.js';
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel.js';
@@ -26,7 +26,7 @@ export interface RightPanelProps {
 }
 
 /** Tabbed right panel hosting HTML previews, file editors, workspace search, file manager,
- *  subagents and terminals; with no tabs, it shows a `PanelMenu`. */
+ *  subagents and terminals; with no tabs, it shows a `FreshRightSidebarMenu`. */
 export const RightPanel = reactive(function RightPanel(p: RightPanelProps) {
     const controller = useWatched(p.controller);
     const config = useChatConfig();

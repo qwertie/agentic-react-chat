@@ -1011,21 +1011,28 @@
     padding-top: 40px;
 }
 
-/* Floats at the top right of the conversation without taking up room: a zero-height sticky row
-   (its gap cancelled) whose buttons hang into the right gutter */
+/* The first row of the conversation, at its top left, pinned there as the conversation scrolls
+   under it. It sits `--arc-toolbar-shift` above the list's top padding, both in place and when
+   stuck (`top` counts from inside the padding) */
 .arc-message-list > .arc-chat-toolbar {
+    --arc-toolbar-shift: -12px;
     position: sticky;
-    top: 4px;
+    top: var(--arc-toolbar-shift);
     z-index: 2;
     flex-shrink: 0;
-    height: 0;
-    margin: -12px calc(4px - var(--arc-right-gutter-width, 40px)) calc(-1 * var(--arc-message-gap)) 0;
+    margin-top: var(--arc-toolbar-shift);
     pointer-events: none;
+}
+
+/* Beside the Show sidebar button (8px from the top, below the list's 40px padding) */
+.arc-chat-column.arc-sidebar-closed .arc-message-list > .arc-chat-toolbar {
+    --arc-toolbar-shift: -32px;
+    margin-left: 32px;
 }
 
 .arc-chat-toolbar-buttons {
     display: flex;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 2px;
 }
 
@@ -1071,25 +1078,38 @@
     padding: 10px;
 }
 
-.arc-panel-menu {
+.arc-fresh-sidebar-menu {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 16px;
+    padding: 40px 16px 16px 40px;
 }
 
-.arc-panel-menu-group {
+.arc-fresh-sidebar-menu-close {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+}
+
+.arc-fresh-sidebar-menu-group {
     display: flex;
     flex-direction: column;
 }
 
-.arc-panel-menu-heading {
+.arc-fresh-sidebar-menu-heading {
     margin-bottom: 4px;
+    padding: 0 8px;
     color: var(--arc-text-muted);
     font-size: 12px;
 }
 
-.arc-panel-menu-item {
+/* The subagents are indented under their heading */
+.arc-fresh-sidebar-menu-group > .arc-fresh-sidebar-menu-item {
+    padding-left: 24px;
+}
+
+.arc-fresh-sidebar-menu-item {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1103,11 +1123,11 @@
     cursor: pointer;
 }
 
-.arc-panel-menu-item:hover {
+.arc-fresh-sidebar-menu-item:hover {
     background: var(--arc-surface-subtle);
 }
 
-.arc-panel-menu-empty {
+.arc-fresh-sidebar-menu-empty {
     color: var(--arc-text-muted);
 }
 

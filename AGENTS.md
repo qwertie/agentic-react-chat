@@ -2,10 +2,10 @@
 
 This repo holds a modular, stylable, reactive React library for building agentic chat interfaces:
 `AgentChat`, `ThreadList`, `MessageList`, `MarkdownView`, `Composer`, `ModelPicker`, `QuestionCard`,
-`RightPanel`, `PanelMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`, `SearchTab`,
-`ContextMeter`, `SplitPane`, `OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`, `Tabs`,
-`TerminalView`, `ChatController`, terminals (`makeRemoteTerminals`, `makeTerminalHost`), inference
-provider plugins (OpenAI & Anthropic built in), tool and workspace plugins (browser
+`RightPanel`, `FreshRightSidebarMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`,
+`SearchTab`, `ContextMeter`, `SplitPane`, `OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`,
+`Tabs`, `TerminalView`, `ChatController`, terminals (`makeRemoteTerminals`, `makeTerminalHost`),
+inference provider plugins (OpenAI & Anthropic built in), tool and workspace plugins (browser
 QuickJS/IndexedDB sandbox and remote/desktop workspace), output plugins, adornments, and pluggable
 storage and translation.
 

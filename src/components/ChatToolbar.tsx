@@ -12,8 +12,9 @@ export interface ChatToolbarProps {
     className?: string;
 }
 
-/** Buttons that float at the top right of the conversation (as `MessageListProps.header`): they
- *  show or hide the BottomTray (if the controller has `terminals`) and the right panel. */
+/** Buttons in the first row of the conversation (as `MessageListProps.header`), at its top left
+ *  and pinned there as it scrolls: they show or hide the BottomTray (if the controller has
+ *  `terminals`) and the right panel. */
 export const ChatToolbar = reactive(function ChatToolbar(p: ChatToolbarProps) {
     const controller = useWatched(p.controller);
     const config = useChatConfig();
