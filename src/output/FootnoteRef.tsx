@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
+import { placePopover } from '../widgets/place-popover.js';
+
 /** Props for `FootnoteRef`. */
 export interface FootnoteRefProps {
     /** The marker shown in the text. */
@@ -41,7 +43,6 @@ export function FootnoteRef(p: FootnoteRefProps) {
                     id={popoverId}
                     className="arc-footnote-popover"
                     role="tooltip"
-                    style={{ top: shown.anchor.bottom + 4, left: shown.anchor.left }}
                 >
                     {p.renderNote()}
                 </div>,
@@ -69,13 +70,8 @@ export function FootnoteRef(p: FootnoteRefProps) {
 
     /** Keeps the popover inside the window, flipping it above the marker if it doesn't fit below. */
     function place(popover: HTMLDivElement | null) {
-        if (popover && shown) {
-            const { anchor } = shown;
-            const left = Math.min(anchor.left, window.innerWidth - popover.offsetWidth - MARGIN);
-            popover.style.left = `${Math.max(MARGIN, left)}px`;
-            if (anchor.bottom + popover.offsetHeight + MARGIN > window.innerHeight) {
-                popover.style.top = `${Math.max(MARGIN, anchor.top - popover.offsetHeight - 4)}px`;
-            }
+        if (shown) {
+            placePopover(popover, shown.anchor, MARGIN);
         }
     }
 }

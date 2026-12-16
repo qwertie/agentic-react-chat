@@ -402,7 +402,8 @@ describe('model lists', () => {
             baseUrl: 'http://x', apiKey: 'k', model: 'claude-y', models: 'fetch', fetch,
         });
         expect(await provider.listModels!()).toEqual([
-            { id: 'claude-y', isDefault: true }, { id: 'claude-x', name: 'Claude X' },
+            { id: 'claude-y', isDefault: true, defaultEffort: 'none' },
+            { id: 'claude-x', name: 'Claude X', defaultEffort: 'none' },
         ]);
         expect(urls).toEqual(['http://x/v1/models?limit=1000']);
 
@@ -1577,6 +1578,43 @@ describe('thread status', () => {
         expect(unsaved.groupByFolder).toBe(false);
     });
 
+    it('starts new conversations and model switches at the default effort, which Settings can change',
+        async () => {
+        const provider: InferenceProvider = {
+            ...makeReplyProvider(),
+            listModels: async () => [
+                { id: 'a', isDefault: true, efforts: ['low', 'high'], defaultEffort: 'high' },
+                { id: 'b', efforts: ['low', 'high'] },
+            ],
+        };
+        const ctrl = new ChatController({ provider });
+        await ctrl.init();
+        const harnessId = ctrl.harness.id;
+        expect(ctrl.effort).toBe('high');
+        ctrl.setEffort('low');
+        ctrl.startNewConversation();
+        expect(ctrl.effort).toBe('high');
+
+        ctrl.setEffort('low');
+        await ctrl.newThread();
+        expect(ctrl.effort).toBe('high');
+
+        ctrl.setEffort('low');
+        ctrl.setModel('b');
+        expect(ctrl.effort).toBeUndefined();
+        ctrl.setDefaultEffort(harnessId, 'b', 'low');
+        ctrl.setModelShown(harnessId, 'a', false);
+        expect(ctrl.effort).toBe('low');
+
+        const reloaded = new ChatController({ provider });
+        await reloaded.init();
+        expect(reloaded.getDefaultEffort(harnessId, 'b')).toBe('low');
+        expect(reloaded.isModelShown(harnessId, 'a')).toBe(false);
+        expect(reloaded.isModelShown(harnessId, 'b')).toBe(true);
+        reloaded.setDefaultEffort(harnessId, 'b', undefined);
+        expect(reloaded.getDefaultEffort(harnessId, 'b')).toBeUndefined();
+    });
+
     function makeReplyProvider(): InferenceProvider {
         return makeScriptedProvider(() => reply('Hi')).provider;
     }
@@ -1745,6 +1783,19 @@ describe('unsent new conversations', () => {
 });
 
 describe('model selection', () => {
+    it('Bug_2026_12_modelOverrideEffort uses the overridden model\'s default effort', async () => {
+        const { provider, calls } = makeScriptedProvider(() => reply('OK'));
+        provider.listModels = async () => [
+            { id: 'a', isDefault: true, efforts: ['low', 'high'], defaultEffort: 'high' },
+            { id: 'b', efforts: ['low'], defaultEffort: 'low' },
+        ];
+        const ctrl = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
+        await ctrl.init();
+        await ctrl.send('one', undefined, { model: 'b' });
+        await ctrl.send('two', undefined, { model: 'b', effort: 'low' });
+        expect(calls.map(call => [call.model, call.effort])).toEqual([['b', 'low'], ['b', 'low']]);
+    });
+
     it('sends the chosen model, records it, and restores it with its thread', async () => {
         const { provider, calls } = makeScriptedProvider(() => reply('OK'));
         provider.listModels = async () => [

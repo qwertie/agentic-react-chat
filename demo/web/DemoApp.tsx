@@ -1,21 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
     AgentChat, autoTheme, makeAnthropicProvider, makeApiHarness, makeHtmlPreviewPlugin, makeOpenAIProvider,
     makeQuestionPlugin, makeRemoteHarnesses, makeRemoteStore, makeRemoteWorkspacePlugin,
     type AgentHarness, type InferenceProvider,
 } from 'agentic-react-chat';
 
-import { API_PATHS, DEFAULT_SETTINGS, HOSTED_HARNESSES, type DemoSettings } from '../shared/api.js';
-import { DemoSettingsSection } from './DemoSettingsSection.js';
+import {
+    API_HARNESSES, API_PATHS, DEFAULT_SETTINGS, HOSTED_HARNESSES,
+    type ApiHarnessId, type ApiSettings, type DemoSettings,
+} from '../shared/api.js';
+import { DemoSettingsNotes, makeDemoSettingsTabs } from './DemoSettingsTabs.js';
 
 const store = makeRemoteStore({ url: API_PATHS.threads });
 const plugins = [makeRemoteWorkspacePlugin({ baseUrl: API_PATHS.workspace }), makeQuestionPlugin(),
     makeHtmlPreviewPlugin()];
 
 /** The demo page: an `AgentChat` whose harnesses, conversations and working folders are on the
- *  demo server, plus the inference API chosen in the demo's settings. */
+ *  demo server, plus the inference APIs enabled in the demo's settings. */
 export function DemoApp(p: { initialSettings: DemoSettings }) {
     const [settings, setSettings] = useState(p.initialSettings);
+    // Edits apply when the user leaves Settings (`DemoSettingsNotes`)
+    const [draft, setDraft] = useState(settings);
+    const latestDraft = useRef(draft);
     const harnesses = useMemo(() => makeHarnesses(settings), [settings]);
     return (
         <AgentChat
@@ -26,11 +32,17 @@ export function DemoApp(p: { initialSettings: DemoSettings }) {
             renderSettings={items => (
                 <>
                     {items}
-                    <DemoSettingsSection settings={settings} onExit={applySettings} />
+                    <DemoSettingsNotes settings={draft} onExit={() => applySettings(latestDraft.current)} />
                 </>
             )}
+            renderSettingsTabs={tabs => makeDemoSettingsTabs(tabs, { settings: draft, change: changeDraft })}
         />
     );
+
+    function changeDraft(changes: Partial<DemoSettings>) {
+        latestDraft.current = { ...latestDraft.current, ...changes };
+        setDraft(latestDraft.current);
+    }
 
     function applySettings(next: DemoSettings) {
         if (JSON.stringify(next) !== JSON.stringify(settings)) {
@@ -51,34 +63,56 @@ export function DemoApp(p: { initialSettings: DemoSettings }) {
 /** Gets the settings saved on the demo server. */
 export async function loadSettings(): Promise<DemoSettings> {
     const res = await fetch(API_PATHS.settings);
-    return { ...DEFAULT_SETTINGS, ...(res.ok ? await res.json() as Partial<DemoSettings> : {}) };
+    const saved: Partial<DemoSettings> & LegacyDemoSettings = res.ok ? await res.json() : {};
+    const legacyApi = saved.apiKind === 'openai' || saved.apiKind === 'anthropic' ? saved.apiKind : undefined;
+    const legacySettings: ApiSettings = {
+        baseUrl: saved.apiBaseUrl ?? '', apiKey: saved.apiKey ?? '',
+        model: saved.apiModel ?? '', subagents: saved.apiSubagents ?? true,
+    };
+    return {
+        harnesses: saved.harnesses ?? [
+            ...(saved.hostedHarnesses ?? DEFAULT_SETTINGS.harnesses), ...(legacyApi ? [legacyApi] : []),
+        ],
+        openai: { ...DEFAULT_SETTINGS.openai, ...(legacyApi === 'openai' ? legacySettings : {}), ...saved.openai },
+        anthropic: { ...DEFAULT_SETTINGS.anthropic, ...(legacyApi === 'anthropic' ? legacySettings : {}),
+            ...saved.anthropic },
+    };
 }
 
-/** Makes the harnesses that `settings` offer: the API harness first, then the hosted ones (all of
- *  them if `settings` offer none, since a chat needs at least one). */
+/** Makes the harnesses that `settings` offer: the API harnesses first, then the hosted ones (all
+ *  of them if `settings` offer none, since a chat needs at least one). */
 function makeHarnesses(settings: DemoSettings): AgentHarness[] {
-    const provider = makeProvider(settings);
-    const hosted = HOSTED_HARNESSES.filter(harness => settings.hostedHarnesses.includes(harness.id));
+    const apis = API_HARNESSES.filter(api => settings.harnesses.includes(api.id)).map(api => makeApiHarness(
+        makeProvider(api.id, settings), { name: api.name, subagents: settings[api.id].subagents }));
+    const hosted = HOSTED_HARNESSES.filter(harness => settings.harnesses.includes(harness.id));
     return [
-        ...(provider ? [makeApiHarness(provider, { subagents: settings.apiSubagents })] : []),
+        ...apis,
         ...makeRemoteHarnesses({
             url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${API_PATHS.harnesses}`,
-            harnesses: hosted.length || provider ? hosted : HOSTED_HARNESSES,
+            harnesses: hosted.length || apis.length ? hosted : HOSTED_HARNESSES,
         }),
     ];
 }
 
-function makeProvider(settings: DemoSettings): InferenceProvider | undefined {
-    const common = { apiKey: settings.apiKey || undefined, model: settings.apiModel, models: 'fetch' as const };
-    if (settings.apiKind === 'openai') {
-        return makeOpenAIProvider({ ...common, baseUrl: settings.apiBaseUrl });
-    } else if (settings.apiKind === 'anthropic') {
-        return makeAnthropicProvider({
+function makeProvider(id: ApiHarnessId, settings: DemoSettings): InferenceProvider {
+    const api = settings[id];
+    const common = { id, apiKey: api.apiKey || undefined, model: api.model, models: 'fetch' as const };
+    return id === 'openai'
+        ? makeOpenAIProvider({ ...common, baseUrl: api.baseUrl })
+        : makeAnthropicProvider({
             ...common,
-            baseUrl: settings.apiBaseUrl || 'https://api.anthropic.com',
+            baseUrl: api.baseUrl || 'https://api.anthropic.com',
             // Anthropic refuses calls from browsers without this
             headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
         });
-    }
-    return undefined;
+}
+
+/** The settings file format for demo versions that offer a single inference API. */
+interface LegacyDemoSettings {
+    apiKind?: 'none' | ApiHarnessId;
+    apiBaseUrl?: string;
+    apiKey?: string;
+    apiModel?: string;
+    apiSubagents?: boolean;
+    hostedHarnesses?: string[];
 }

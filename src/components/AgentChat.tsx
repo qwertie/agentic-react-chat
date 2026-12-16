@@ -27,7 +27,7 @@ import { Composer } from './Composer.js';
 import { FollowupQueue } from './FollowupQueue.js';
 import { MessageList } from './MessageList.js';
 import { RightPanel } from './RightPanel.js';
-import { SettingsView } from './SettingsView.js';
+import { SettingsView, type SettingsTab } from './SettingsView.js';
 import { ThreadList } from './ThreadList.js';
 
 /** Props for `AgentChat`. */
@@ -60,8 +60,11 @@ export interface AgentChatProps {
     /** Add sections, menu items, statuses and settings to the thread list (default:
      *  `makeDefaultThreadListPlugins()`); leave one out to disable it. */
     threadListPlugins?: readonly ThreadListPlugin[];
-    /** Builds the settings (shown in place of the conversation) from the built-in ones. */
+    /** Builds the General tab of the settings (shown in place of the conversation) from the
+     *  built-in settings. */
     renderSettings?: (defaultItems: React.ReactNode) => React.ReactNode;
+    /** Builds the tabs of the settings from the built-in ones (`SettingsViewProps.renderTabs`). */
+    renderSettingsTabs?: (defaultTabs: SettingsTab[]) => SettingsTab[];
     /** Builds the thread list's footer tray from its built-in items (the Settings and Back
      *  buttons). */
     renderThreadListFooter?: (defaultItems: React.ReactNode) => React.ReactNode;
@@ -143,7 +146,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
         ),
         settings: () => (
             <SettingsView controller={controller} threadListPlugins={threadListPlugins}
-                renderSettings={p.renderSettings} />
+                renderSettings={p.renderSettings} renderTabs={p.renderSettingsTabs} />
         ),
         ...p.conversationViews,
     };

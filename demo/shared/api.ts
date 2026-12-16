@@ -18,25 +18,35 @@ export const HOSTED_HARNESSES = [
     { id: 'codex', name: 'Codex' },
 ] as const;
 
-/** Settings of the demo page, which the server keeps in `settings.json` in its data folder. */
-export interface DemoSettings {
-    /** Inference API offered besides the hosted harnesses (`none`: no API harness). */
-    apiKind: 'none' | 'openai' | 'anthropic';
+/** The inference APIs that the page can call, by the id of their harness. */
+export const API_HARNESSES = [
+    { id: 'openai', name: 'OpenAI-compatible API' },
+    { id: 'anthropic', name: 'Anthropic API' },
+] as const;
+
+/** Identifies an inference API's harness and its saved settings. */
+export type ApiHarnessId = typeof API_HARNESSES[number]['id'];
+
+/** Settings of an inference API. */
+export interface ApiSettings {
     /** e.g. `http://127.0.0.1:8080/v1` for llama.cpp's OpenAI-compatible API. */
-    apiBaseUrl: string;
+    baseUrl: string;
     apiKey: string;
-    apiModel: string;
+    model: string;
     /** Whether the API harness offers the `spawn_agent` tool. */
-    apiSubagents: boolean;
-    /** Ids of the hosted harnesses that the page offers. */
-    hostedHarnesses: string[];
+    subagents: boolean;
 }
 
+/** Settings of the demo page, which the server keeps in `settings.json` in its data folder. */
+export interface DemoSettings extends Record<ApiHarnessId, ApiSettings> {
+    /** Ids of the harnesses (hosted and API) that the page offers. */
+    harnesses: string[];
+}
+
+const DEFAULT_API_SETTINGS: ApiSettings = { baseUrl: '', apiKey: '', model: '', subagents: true };
+
 export const DEFAULT_SETTINGS: DemoSettings = {
-    apiKind: 'none',
-    apiBaseUrl: '',
-    apiKey: '',
-    apiModel: '',
-    apiSubagents: true,
-    hostedHarnesses: HOSTED_HARNESSES.map(harness => harness.id),
+    harnesses: HOSTED_HARNESSES.map(harness => harness.id),
+    openai: DEFAULT_API_SETTINGS,
+    anthropic: DEFAULT_API_SETTINGS,
 };

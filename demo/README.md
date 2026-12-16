@@ -22,10 +22,11 @@ Arguments go to the server:
 Claude Code and Codex must be installed and signed in. Each conversation can choose its own
 working folder in the box under the message field; type a folder's full path there.
 
-In Settings (bottom of the conversation list), the **Demo** section turns Claude Code and Codex
-on or off and adds an inference API: OpenAI-compatible (e.g. llama.cpp at
-`http://127.0.0.1:8080/v1`) or Anthropic. With "Let the API agent start subagents", that agent
-gets the `spawn_agent` tool. These settings apply when you leave Settings; if the server can't
+In Settings (bottom of the conversation list), each agent has a tab: Claude Code, Codex and two
+inference APIs, OpenAI-compatible (e.g. llama.cpp at `http://127.0.0.1:8080/v1`) and Anthropic.
+Each tab turns its agent on or off and lists the models to show with their default effort levels;
+the API tabs also set the URL, key and model, and "Let the agent start subagents" gives that agent
+the `spawn_agent` tool. These settings apply when you leave Settings; if the server can't
 save them, the page says so. The page calls the API directly, so the API's server must allow
 requests from `http://localhost:8787` (CORS).
 
@@ -47,6 +48,6 @@ or hosted-harness code.
 - `server/workspace-routes.ts` serves folders for `makeRemoteWorkspacePlugin`, with the paths and
   bodies of Strataq's server (`/api/agent/list-files` and so on). It depends only on
   `server/http.ts`, so other servers can reuse it.
-- `web/DemoApp.tsx` assembles the page; `web/DemoSettingsSection.tsx` is the Demo settings.
+- `web/DemoApp.tsx` assembles the page; `web/DemoSettingsTabs.tsx` holds the demo's settings tabs.
 
 In `demo/`: `npm test` (the server's routes) and `npm run typecheck`.

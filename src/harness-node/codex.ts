@@ -95,6 +95,7 @@ interface CodexModel {
     hidden: boolean;
     isDefault: boolean;
     supportedReasoningEfforts: { reasoningEffort: string }[];
+    defaultReasoningEffort?: string;
 }
 
 /** Handles the messages about one Codex thread. */
@@ -126,6 +127,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
                 efforts: EFFORT_LEVELS.filter(level => (
                     model.supportedReasoningEfforts.some(effort => effort.reasoningEffort === level)
                 )),
+                defaultEffort: EFFORT_LEVELS.find(level => level === model.defaultReasoningEffort),
             }));
         },
         openSession: session => makeCodexSession(session),

@@ -1,11 +1,12 @@
 # agentic-react-chat
 
 This repo holds a modular, stylable, reactive React library for building agentic chat interfaces:
-`AgentChat`, `ThreadList`, `MessageList`, `MarkdownView`, `Composer`, `QuestionCard`, `RightPanel`,
-`HtmlSidebar`, `FileEditorTab`, `SearchTab`, `ContextMeter`, `SplitPane`, `OverhangSplitPane`,
-`Draggable`, `ChatController`, inference provider plugins (OpenAI & Anthropic built in), tool and
-workspace plugins (browser QuickJS/IndexedDB sandbox and remote/desktop workspace), output plugins,
-adornments, and pluggable storage and translation.
+`AgentChat`, `ThreadList`, `MessageList`, `MarkdownView`, `Composer`, `ModelPicker`, `QuestionCard`,
+`RightPanel`, `HtmlSidebar`, `FileEditorTab`, `SearchTab`, `ContextMeter`, `SplitPane`,
+`OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`, `Tabs`, `ChatController`, inference provider
+plugins (OpenAI & Anthropic built in), tool and workspace plugins (browser QuickJS/IndexedDB
+sandbox and remote/desktop workspace), output plugins, adornments, and pluggable storage and
+translation.
 
 ## Architecture & Conventions
 
@@ -33,7 +34,7 @@ adornments, and pluggable storage and translation.
 Code is split into four levels, from general to specific. Lower levels never import higher ones:
 
 1. **General-purpose** code that knows nothing about chat: `reactivity.ts`, `adapters/`,
-   `layout/`, `styles.ts`, `i18n.ts`, `harnesses/async-queue.ts`, `providers/sse.ts`.
+   `layout/`, `widgets/`, `styles.ts`, `i18n.ts`, `harnesses/async-queue.ts`, `providers/sse.ts`.
 2. **Chat foundations** that any chat app could use: `types.ts`, `theme.ts`, `config.tsx`,
    `store/`, `providers/`, `harnesses/` (API and remote protocol).
 3. **Modules**: special-purpose but designed to be combined freely: `core/`, `plugins/`,

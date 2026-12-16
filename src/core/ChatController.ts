@@ -45,6 +45,8 @@ const DEFAULT_TYPE = 'chat';
 const PROMPT_TITLE_LENGTH = 50;
 const DEFAULT_DRAFT_STORAGE_KEY = 'arc.drafts';
 const DEFAULT_SETTINGS_STORAGE_KEY = 'arc.settings';
+/** Effort levels offered for models that don't list theirs. */
+const DEFAULT_EFFORTS: readonly EffortLevel[] = ['none', 'low', 'medium', 'high'];
 const DEFAULT_FOLLOWUP_DELAY_MS = 10_000;
 const NO_FOLLOWUPS: readonly FollowupEntry[] = [];
 /** Abort reasons, which harnesses pass on to the agent (e.g. for tools that didn't run). */
@@ -344,7 +346,7 @@ export class ChatController extends WatchableBase {
 
     /** The `ModelInfo` of `model`. */
     get modelInfo(): HarnessModel | undefined {
-        return this._models.find(model => model.harnessId === this._harnessId && model.id === this.model);
+        return this.findModelInfo(this._harnessId, this.model);
     }
 
     /** Capabilities of the harness, overridden by those of the chosen model. */
@@ -352,8 +354,43 @@ export class ChatController extends WatchableBase {
         return { ...this.harness.getCapabilities?.(), ...this.modelInfo?.capabilities };
     }
 
+    /** The effort level chosen in this conversation, or else the model's `getDefaultEffort`. */
     get effort(): EffortLevel | undefined {
-        return this._effort;
+        return this._effort ?? this.getDefaultEffort(this._harnessId, this.model);
+    }
+
+    /** The `ModelInfo` of the model `model` of the harness `harnessId`. */
+    findModelInfo(harnessId: string, model: string | undefined): HarnessModel | undefined {
+        return this._models.find(info => info.harnessId === harnessId && info.id === model);
+    }
+
+    /** The effort levels that a model accepts (the common ones if it doesn't say). */
+    getEfforts(harnessId: string, model: string | undefined): readonly EffortLevel[] {
+        return this.findModelInfo(harnessId, model)?.efforts ?? DEFAULT_EFFORTS;
+    }
+
+    /** The effort level that new conversations and model switches start with: the one chosen
+     *  with `setDefaultEffort`, or else the model's own default (`undefined` if unknown). */
+    getDefaultEffort(harnessId: string, model: string | undefined): EffortLevel | undefined {
+        const chosen = this.getSetting(makeModelSettingKey('defaultEffort', harnessId, model), '');
+        return this.getEfforts(harnessId, model).find(effort => effort === chosen)
+            ?? this.findModelInfo(harnessId, model)?.defaultEffort;
+    }
+
+    /** Sets the effort level that new conversations and model switches start with (`undefined`:
+     *  the model's own default). */
+    setDefaultEffort(harnessId: string, model: string | undefined, effort: EffortLevel | undefined): void {
+        this.setSetting(makeModelSettingKey('defaultEffort', harnessId, model), effort ?? '');
+    }
+
+    /** Whether the model picker offers a model; the user can hide models in Settings. */
+    isModelShown(harnessId: string, model: string | undefined): boolean {
+        return !this.getSetting(makeModelSettingKey('hideModel', harnessId, model), false);
+    }
+
+    /** Shows or hides a model in the model picker. */
+    setModelShown(harnessId: string, model: string | undefined, shown: boolean): void {
+        this.setSetting(makeModelSettingKey('hideModel', harnessId, model), !shown);
     }
 
     get workingFolder(): string | undefined {
@@ -517,6 +554,7 @@ export class ChatController extends WatchableBase {
     /** Creates and selects a fresh empty thread. */
     async newThread(type?: string): Promise<ThreadMeta> {
         this.recordHistory();
+        this._effort = undefined;
         return this.makeThread(undefined, type);
     }
 
@@ -906,15 +944,13 @@ export class ChatController extends WatchableBase {
         this.notify();
     }
 
-    /** Sets the harness and model for future prompts (`undefined` for the harness's default model),
-     *  resetting the effort level if the model doesn't accept it. */
+    /** Sets the harness and model for future prompts (`undefined` for the harness's default model)
+     *  and the model's default effort level (`getDefaultEffort`). */
     setModel(model: string | undefined, harnessId = this._harnessId): void {
         this.findHarness(harnessId);
         this._harnessId = harnessId;
         this._model = model;
-        if (this._effort && this.modelInfo?.efforts && !this.modelInfo.efforts.includes(this._effort)) {
-            this._effort = undefined;
-        }
+        this._effort = undefined;
         this._contextUsage = { ...this._contextUsage, maxTokens: this.getMaxContext() };
         this.notify();
     }
@@ -975,7 +1011,8 @@ export class ChatController extends WatchableBase {
         }
     }
 
-    /** Sets the default effort level for future prompts. */
+    /** Sets the effort level for future prompts of this conversation (`undefined`: the model's
+     *  `getDefaultEffort`). */
     setEffort(effort: EffortLevel | undefined): void {
         this._effort = effort;
         this.notify();
@@ -1256,10 +1293,12 @@ export class ChatController extends WatchableBase {
     private captureRunSettings(overrides?: SendOverrides): CapturedRunSettings {
         const harness = overrides?.harness ?? this._harnessId;
         const isChosenHarness = harness === this._harnessId;
+        const model = overrides?.model ?? (isChosenHarness ? this.model : this.findDefaultModel(harness));
+        const isChosenModel = isChosenHarness && model === this.model;
         return {
             harness,
-            model: overrides?.model ?? (isChosenHarness ? this.model : this.findDefaultModel(harness)),
-            effort: overrides?.effort ?? (isChosenHarness ? this._effort : undefined),
+            model,
+            effort: overrides?.effort ?? (isChosenModel ? this.effort : this.getDefaultEffort(harness, model)),
             workingFolder: overrides?.workingFolder ?? this._workingFolder,
             temperature: overrides?.temperature ?? this.defaultTemperature,
             maxTokens: overrides?.maxTokens ?? this.defaultMaxTokens,
@@ -2076,6 +2115,7 @@ export class ChatController extends WatchableBase {
         this.selectSeq += 1;
         this._activeThreadId = undefined;
         this._activeType = DEFAULT_TYPE;
+        this._effort = undefined;
         this.loadDraftIntoComposer(this._newConversationKey);
         this._turns = [];
         this._windowStartIndex = 0;
@@ -2251,6 +2291,10 @@ async function queueWrite(writes: Map<string, Promise<void>>, id: string, write:
             writes.delete(id);
         }
     }
+}
+
+function makeModelSettingKey(name: string, harnessId: string, model: string | undefined): string {
+    return `${name}:${harnessId}:${model ?? ''}`;
 }
 
 function loadSettings(storageKey: string | false): Record<string, unknown> {

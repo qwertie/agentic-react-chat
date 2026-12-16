@@ -289,6 +289,8 @@ export interface ModelInfo {
     isDefault?: boolean;
     /** Effort levels the model accepts, lowest first (default: unknown, so all are offered). */
     efforts?: readonly EffortLevel[];
+    /** Effort level used when none is sent (default: unknown). */
+    defaultEffort?: EffortLevel;
     /** Overrides the provider's capabilities for this model. */
     capabilities?: ProviderCapabilities;
 }

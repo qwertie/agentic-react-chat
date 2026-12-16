@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
+import { Composer } from '../components/Composer.js';
 import { SettingsView } from '../components/SettingsView.js';
 import { ThreadList } from '../components/ThreadList.js';
 import { ChatController } from '../core/ChatController.js';
@@ -12,6 +13,7 @@ import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeRemoteWorkspacePlugin } from '../plugins/remote-workspace.js';
 import { GROUP_WORKING_SETTING } from '../plugins/section-plugins.js';
 import { makeMemoryStore } from '../store/memory-store.js';
+import { InfoTip } from '../widgets/InfoTip.js';
 import type { AgentHarness, InferenceEvent, InferenceProvider, ThreadMeta } from '../types.js';
 
 afterEach(() => {
@@ -283,14 +285,85 @@ describe('AgentChat end-to-end UI', () => {
         const { container } = render(<AgentChat controller={controller} />);
         expect(container.querySelector('.arc-handoff')).toBeNull();
 
-        selectOption(screen.getByRole('combobox', { name: 'Model' }), 'Haiku');
+        pickModel('Haiku');
         expect(controller.model).toBe('haiku');
-        const effortOptions = screen.getByRole('combobox', { name: 'Effort' }).querySelectorAll('option');
-        expect([...effortOptions].map(option => option.textContent)).toEqual(['Default', 'Low']);
+        const efforts = within(screen.getByRole('listbox', { name: 'Effort' })).getAllByRole('option');
+        expect(efforts.map(option => option.textContent)).toEqual(['Low', 'Default']);
 
         await controller.send('two');
         const handoff = 'Model handoff: Opus → Haiku';
         await waitFor(() => expect(container.querySelector('.arc-handoff')).toHaveTextContent(handoff));
+    });
+
+    it('shows an InfoTip bubble while its icon is focused or hovered', () => {
+        render(<InfoTip>Help text</InfoTip>);
+        const icon = screen.getByRole('img', { name: 'More information' });
+        fireEvent.focus(icon);
+        expect(screen.getByRole('tooltip')).toHaveTextContent('Help text');
+        fireEvent.blur(icon);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.mouseEnter(icon);
+        expect(icon).toHaveAccessibleDescription('Help text');
+    });
+
+    it('Bug_2026_12_infoTipFocus keeps focused help open when the pointer leaves', () => {
+        render(<InfoTip>Help text</InfoTip>);
+        const icon = screen.getByRole('img', { name: 'More information' });
+        fireEvent.mouseEnter(icon);
+        fireEvent.focus(icon);
+        fireEvent.mouseLeave(icon);
+        expect(screen.getByRole('tooltip')).toHaveTextContent('Help text');
+        fireEvent.keyDown(icon, { key: 'Escape' });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('Bug_2026_12_modelPopupBounds keeps the effort list inside the viewport and supports the keyboard', async () => {
+        const controller = new ChatController({ provider: makeMockProvider(), store: makeMemoryStore() });
+        await controller.init();
+        render(<Composer controller={controller} />);
+        const getBounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(new DOMRect(window.innerWidth - 100, 0, 300, 200));
+        fireEvent.click(screen.getByTitle('Model and effort'));
+        getBounds.mockRestore();
+
+        expect(screen.getByRole('dialog', { name: 'Model and effort' })).toHaveStyle({ left: '-208px' });
+        const defaultOption = screen.getByRole('option', { name: 'Default' });
+        expect(defaultOption).toHaveFocus();
+        fireEvent.keyDown(defaultOption, { key: 'ArrowUp' });
+        const high = screen.getByRole('option', { name: 'High' });
+        expect(high).toHaveFocus();
+        fireEvent.keyDown(high, { key: 'Enter' });
+        expect(controller.effort).toBe('high');
+        expect(screen.queryByRole('dialog', { name: 'Model and effort' })).toBeNull();
+        expect(screen.getByTitle('Model and effort')).toHaveFocus();
+    });
+
+    it('hides the models turned off in Settings and starts models at their default effort', async () => {
+        const provider: InferenceProvider = {
+            ...makeMockProvider(),
+            listModels: async () => [
+                { id: 'opus', name: 'Opus', isDefault: true, efforts: ['low', 'high'], defaultEffort: 'high' },
+                { id: 'haiku', name: 'Haiku', efforts: ['low', 'high'] },
+                { id: 'sonnet', name: 'Sonnet' },
+            ],
+        };
+        const controller = new ChatController({ provider, store: makeMemoryStore(), autoTitle: false });
+        await controller.init();
+        render(<><SettingsView controller={controller} /><Composer controller={controller} /></>);
+
+        fireEvent.click(screen.getByRole('tab', { name: 'mock' }));
+        fireEvent.click(screen.getByRole('switch', { name: 'Sonnet' }));
+        expect(screen.queryByRole('combobox', { name: 'Default effort of Sonnet' })).toBeNull();
+        expect(listOptions(screen.getByRole('combobox', { name: 'Default effort of Opus' }))).toEqual(['Low', 'High']);
+        const haikuEffort = screen.getByRole('combobox', { name: 'Default effort of Haiku' });
+        expect(listOptions(haikuEffort)).toEqual(['Low', 'High', 'Default']);
+        selectOption(haikuEffort, 'Low');
+
+        expect(screen.getByTitle('Model and effort')).toHaveTextContent('Opus · High');
+        pickModel('Haiku');
+        expect(listOptions(screen.getByRole('listbox', { name: 'Model' }))).toEqual(['Opus', 'Haiku']);
+        expect(listOptions(screen.getByRole('listbox', { name: 'Effort' }))).toEqual(['Low', 'High']);
+        expect(screen.getByTitle('Model and effort')).toHaveTextContent('Haiku · Low');
     });
 
     it('groups models by harness and marks reasoning the new harness can\'t see', async () => {
@@ -310,11 +383,12 @@ describe('AgentChat end-to-end UI', () => {
         await controller.init();
         await controller.send('one');
         const { container } = render(<AgentChat controller={controller} />);
-        const picker = screen.getByRole('combobox', { name: 'Model' });
-        expect([...picker.querySelectorAll('optgroup')].map(group => group.label)).toEqual(['Thinker', 'Mock']);
+        fireEvent.click(screen.getByTitle('Model and effort'));
+        const groups = within(screen.getByRole('listbox', { name: 'Model' })).getAllByRole('group');
+        expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Thinker', 'Mock']);
         expect(container.querySelector('.arc-unseen')).toBeNull();
 
-        selectOption(picker, 'Mock');
+        pickModel('Mock');
         expect(controller.harness.id).toBe('mock');
         expect(container.querySelector('.arc-unseen')).toHaveAttribute('title', "This isn't visible to the agent");
         await controller.send('two');
@@ -391,7 +465,7 @@ describe('AgentChat end-to-end UI', () => {
         expect(await screen.findByRole('region', { name: 'Settings' })).toHaveTextContent('Custom setting');
         expect(container.querySelector('.arc-message-list')).toBeNull();
         expect(container.querySelector('.arc-active')).toBeNull();
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Generate titles' }));
+        fireEvent.click(screen.getByRole('switch', { name: 'Generate titles' }));
         expect(controller.autoTitleEnabled).toBe(true);
         const followupBehavior = screen.getByRole('combobox', { name: 'Followup behavior' });
         expect([...followupBehavior.querySelectorAll('option')].map(option => option.textContent)).toEqual([
@@ -474,7 +548,7 @@ describe('AgentChat end-to-end UI', () => {
         const folderName = () => container.querySelector(`[data-thread-id="${alphaId}"] .arc-thread-path-tail`);
         expect(folderName()).toHaveTextContent(/^\/alpha$/);
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-        fireEvent.click(await screen.findByRole('checkbox', { name: 'Group by working folder' }));
+        fireEvent.click(await screen.findByRole('switch', { name: 'Group by working folder' }));
         expect(folderName()).toBeNull();
 
         const folders = [...container.querySelectorAll('.arc-thread-folder')].map(el => el.textContent);
@@ -833,6 +907,19 @@ function makeWorkerProvider(): InferenceProvider {
 function getMenuLabels(): string[] {
     const items = [...document.querySelector('.arc-context-menu')!.children];
     return items.map(item => (item.matches('button') ? item : item.firstElementChild)!.textContent ?? '');
+}
+
+/** Lists the labels of a native select or a popup listbox. */
+function listOptions(list: HTMLElement): string[] {
+    return within(list).getAllByRole('option').map(option => option.textContent ?? '');
+}
+
+/** Chooses a model in the composer's model picker, opening it if needed. */
+function pickModel(label: string): void {
+    if (!screen.queryByRole('dialog', { name: 'Model and effort' })) {
+        fireEvent.click(screen.getByTitle('Model and effort'));
+    }
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'Model' })).getByRole('option', { name: label }));
 }
 
 /** Picks the option labeled `label` in a `<select>`. */

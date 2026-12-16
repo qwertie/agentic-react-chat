@@ -29,6 +29,8 @@ const SPAWN_AGENT_TOOL = {
 
 /** Options for `makeApiHarness`. */
 export interface ApiHarnessOptions {
+    /** Display name in the model picker and harness settings (default: the provider's id). */
+    name?: string;
     /** Offers the model a `spawn_agent` tool that runs a task in a subagent, which gets a conversation
      *  of its own. */
     subagents?: boolean;
@@ -45,6 +47,7 @@ export function makeApiHarness(provider: InferenceProvider, options: ApiHarnessO
     const subagents = !!options.subagents;
     return {
         id: provider.id,
+        name: options.name,
         getCapabilities: () => provider.getCapabilities?.() ?? {},
         listModels: provider.listModels?.bind(provider),
         openSession: session => makeApiSession(provider, session, subagents),
