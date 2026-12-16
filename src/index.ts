@@ -5,6 +5,7 @@
 export * from './types.js';
 export * from './reactivity.js';
 export * from './i18n.js';
+export * from './time-spec.js';
 export * from './styles.js';
 export * from './theme.js';
 export * from './config.js';
@@ -41,9 +42,13 @@ export * from './plugins/question-plugin.js';
 export * from './plugins/html-preview-plugin.js';
 export * from './plugins/remote-workspace.js';
 export * from './plugins/mcp-plugin.js';
+export * from './plugins/thread-list-plugin.js';
+export * from './plugins/section-plugins.js';
+export * from './plugins/snooze-plugin.js';
 
 export * from './components/ThreadList.js';
 export * from './components/SettingsView.js';
+export * from './components/SettingControls.js';
 export * from './components/ContextMeter.js';
 export * from './components/Composer.js';
 export * from './components/FollowupQueue.js';

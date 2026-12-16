@@ -4,6 +4,14 @@ import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'rea
 import { useChatConfig } from '../config.js';
 import type { ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
+import {
+    makeDefaultThreadListPlugins,
+    type ThreadListContext,
+    type ThreadListPlugin,
+    type ThreadMenuItem,
+    type ThreadRowStatus,
+    type ThreadSection,
+} from '../plugins/thread-list-plugin.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import type { ThreadMeta, ThreadSearchHit, ThreadStatus } from '../types.js';
@@ -13,6 +21,8 @@ export interface ThreadListProps {
     controller: ChatController;
     className?: string;
     style?: React.CSSProperties;
+    /** Add sections, menu items and statuses (default: `makeDefaultThreadListPlugins()`). */
+    plugins?: readonly ThreadListPlugin[];
     /** Builds the footer tray from its built-in items (default: just those, i.e. the Back
      *  button). */
     renderFooter?: (defaultItems: ReactNode) => ReactNode;
@@ -21,10 +31,17 @@ export interface ThreadListProps {
 /** A row of a thread tree: the unsent draft, a working folder (when grouping) or a thread. */
 type ThreadNode =
     | { kind: 'draft' }
-    | { kind: 'folder'; path: string; settled: boolean; threads: ThreadMeta[] }
+    | { kind: 'folder'; path: string; sectionId: string; threads: ThreadMeta[] }
     | { kind: 'thread'; thread: ThreadMeta };
 
 const DRAFT_KEY = '__new__';
+const DEFAULT_PLUGINS = makeDefaultThreadListPlugins();
+/** The section of threads that no other section includes. */
+const MAIN_SECTION: ThreadSection = {
+    id: 'main', label: '', order: 0, priority: -Infinity, hasHotkeys: true, includes: () => true,
+};
+/** The longest delay `setTimeout` supports. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 /** Number of threads that Ctrl+1, Ctrl+2... open. */
 const HOTKEY_COUNT = 8;
 const STATUS_LABELS: Record<ThreadStatus, string> = {
@@ -41,15 +58,18 @@ interface ContextMenuState {
 }
 
 /** Sidebar listing threads with full-conversation search, inline rename, a right-click context
- *  menu (Settle, Rename, Archive, Delete) and a Back button. Active and settled threads go in
- *  two `TreeList`s, which group them under working folders if `controller.groupByFolder`, and
- *  which share one selection: the active thread (none if it is unlisted). Each thread row shows
- *  its working folder (unless grouped), status, title, preview and harness, and is tinted if
- *  it has an unsent draft. Holding Ctrl numbers the first active threads, which Ctrl+1, Ctrl+2...
- *  open. */
+ *  menu (Mark as unread, plugins' items, Rename, Delete) and a Back button. Threads go in the
+ *  main section or the sections of `plugins`, each a `TreeList` that groups them under working
+ *  folders if `controller.groupByFolder`, and which share one selection: the active thread (none
+ *  if it is unlisted). Each thread row shows its working folder (unless grouped), status, title,
+ *  preview and harness, and is tinted if it has an unsent draft. Holding Ctrl numbers the first
+ *  threads of the main section, which Ctrl+1, Ctrl+2... open. */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     const controller = useWatched(p.controller);
     const { icons, harnessIcons } = useChatConfig();
+    const plugins = p.plugins ?? DEFAULT_PLUGINS;
+    const [timeTick, setTimeTick] = useState(0);
+    const ctx: ThreadListContext = { controller, now: Date.now() };
 
     const [menu, setMenu] = useState<ContextMenuState | undefined>(undefined);
     const [renamingId, setRenamingId] = useState<string | undefined>(undefined);
@@ -76,37 +96,48 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         return controller.threads.filter(thread => hitByThreadId.has(thread.id));
     }, [controller.threads, hasSearch, hitByThreadId]);
 
-    const activeThreads = useMemo(
-        () => visibleThreads.filter(thread => !thread.settled),
-        [visibleThreads],
+    const sections = useMemo(
+        () => [MAIN_SECTION, ...plugins.flatMap(plugin => plugin.sections ?? [])].sort((a, b) => a.order - b.order),
+        [plugins],
     );
-    const settledThreads = useMemo(
-        () => visibleThreads.filter(thread => Boolean(thread.settled)),
-        [visibleThreads],
-    );
-
-    const activeNodes = useMemo(
-        () => makeThreadNodes(activeThreads, controller.groupByFolder, false),
-        [activeThreads, controller.groupByFolder],
-    );
-    const settledNodes = useMemo(
-        () => makeThreadNodes(settledThreads, controller.groupByFolder, true),
-        [settledThreads, controller.groupByFolder],
-    );
+    const sectionNodes = sections.map(section => {
+        const threads = visibleThreads.filter(thread => findSection(thread) === section);
+        return { section, nodes: makeThreadNodes(threads, controller.groupByFolder, section.id) };
+    });
     // One set for the TreeLists' lifetime, since a new one would remount all their rows
     const [expandedFolders] = useState(() => new Set<string>());
     expandedFolders.clear();
-    for (const node of [...activeNodes, ...settledNodes]) {
+    for (const node of sectionNodes.flatMap(({ nodes }) => nodes)) {
         if (!collapsedFolders.has(getNodeKey(node))) {
             expandedFolders.add(getNodeKey(node));
         }
     }
 
+    const nextChange = Math.min(...plugins.map(plugin => plugin.getNextChange?.(controller.threads, ctx) ?? Infinity));
+    useEffect(() => {
+        if (nextChange === Infinity) {
+            return;
+        }
+        const delay = Math.min(nextChange - Date.now(), MAX_TIMEOUT_MS);
+        const timer = setTimeout(() => setTimeTick(tick => tick + 1), delay);
+        return () => clearTimeout(timer);
+    }, [nextChange, timeTick]);
+
+    const activeThread = controller.threads.find(thread => thread.id === controller.activeThreadId);
+    useEffect(() => {
+        if (activeThread) {
+            for (const plugin of plugins) {
+                plugin.onViewThread?.(activeThread, ctx);
+            }
+        }
+    }, [controller.activeThreadId, timeTick]);
+
     const selectedKey = controller.activeThreadId ?? DRAFT_KEY;
     const selection = useMemo(() => new Set([selectedKey]), [selectedKey]);
 
     const [isCtrlHeld, setCtrlHeld] = useState(false);
-    const hotkeyThreadIds = getHotkeyThreadIds(activeNodes, expandedFolders);
+    const hotkeyNodes = sectionNodes.flatMap(({ section, nodes }) => (section.hasHotkeys ? nodes : []));
+    const hotkeyThreadIds = getHotkeyThreadIds(hotkeyNodes, expandedFolders);
     const hotkeyThreadIdsRef = useRef(hotkeyThreadIds);
     hotkeyThreadIdsRef.current = hotkeyThreadIds;
 
@@ -175,13 +206,10 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         }
     }, [renamingId]);
 
-    const isDraftMenu = menu?.threadId === DRAFT_KEY;
-    const menuThread = menu && !isDraftMenu
-        ? controller.threads.find(thread => thread.id === menu.threadId)
-        : undefined;
-    const isMenuThreadBusy = Boolean(
-        menuThread && controller.isThreadBusy(menuThread.id),
-    );
+    const menuThread = controller.threads.find(thread => thread.id === menu?.threadId);
+    const menuItems = menu?.threadId === DRAFT_KEY
+        ? [{ label: t('Discard draft'), isDangerous: true, onSelect: () => controller.discardNewConversationDraft() }]
+        : menuThread && getMenuItems(menuThread);
     const showDraftRow = controller.hasNewConversationDraft;
     const backButton = (
         <button
@@ -224,15 +252,16 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                         {hasSearch ? t('No matching chats') : t('No chats yet')}
                     </div>
                 ) : (
-                    <>
-                        {renderTree(showDraftRow ? [{ kind: 'draft' }, ...activeNodes] : activeNodes)}
-                        {settledNodes.length > 0 && (
-                            <>
-                                <div className="arc-thread-divider">{t('Settled')}</div>
-                                {renderTree(settledNodes)}
-                            </>
-                        )}
-                    </>
+                    sectionNodes.map(({ section, nodes }) => {
+                        const isMain = section === MAIN_SECTION;
+                        const list: ThreadNode[] = isMain && showDraftRow ? [{ kind: 'draft' }, ...nodes] : nodes;
+                        return list.length > 0 && (
+                            <React.Fragment key={section.id}>
+                                {!isMain && <div className="arc-thread-divider">{t(section.label)}</div>}
+                                {renderTree(list)}
+                            </React.Fragment>
+                        );
+                    })
                 )}
             </div>
 
@@ -240,28 +269,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 {p.renderFooter ? p.renderFooter(backButton) : backButton}
             </div>
 
-            {menu && isDraftMenu && (
-                <div
-                    ref={menuRef}
-                    className="arc-context-menu"
-                    role="menu"
-                    style={{ left: menu.x, top: menu.y }}
-                >
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="arc-context-menu-item arc-danger"
-                        onClick={() => {
-                            setMenu(undefined);
-                            controller.discardNewConversationDraft();
-                        }}
-                    >
-                        {t('Discard draft')}
-                    </button>
-                </div>
-            )}
-
-            {menu && menuThread && (
+            {menu && menuItems && (
                 <div
                     ref={menuRef}
                     className="arc-context-menu"
@@ -269,46 +277,61 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     aria-label={t('Thread actions')}
                     style={{ left: menu.x, top: menu.y }}
                 >
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="arc-context-menu-item"
-                        disabled={isMenuThreadBusy}
-                        onClick={() => handleToggleSettled(menuThread)}
-                    >
-                        {menuThread.settled ? t('Unsettle') : t('Settle')}
-                    </button>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="arc-context-menu-item"
-                        disabled={isMenuThreadBusy}
-                        onClick={() => handleStartRename(menuThread)}
-                    >
-                        {t('Rename')}
-                    </button>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="arc-context-menu-item"
-                        disabled={isMenuThreadBusy}
-                        onClick={() => handleArchive(menuThread)}
-                    >
-                        {menuThread.archived ? t('Unarchive') : t('Archive')}
-                    </button>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="arc-context-menu-item arc-danger"
-                        disabled={isMenuThreadBusy}
-                        onClick={() => handleDelete(menuThread)}
-                    >
-                        {t('Delete')}
-                    </button>
+                    {renderMenuItems(menuItems)}
                 </div>
             )}
         </aside>
     );
+
+    /** Finds the section that `thread` goes in: the one with the highest priority that includes
+     *  it. */
+    function findSection(thread: ThreadMeta): ThreadSection {
+        return sections.reduce((found, section) => (
+            section.priority > found.priority && section.includes(thread, ctx) ? section : found
+        ), MAIN_SECTION);
+    }
+
+    function getMenuItems(thread: ThreadMeta): ThreadMenuItem[] {
+        const isBusy = controller.isThreadBusy(thread.id);
+        return [
+            {
+                label: thread.unread ? t('Mark as read') : t('Mark as unread'),
+                onSelect: () => void controller.updateThreadMeta(thread.id, { unread: !thread.unread || undefined }),
+            },
+            ...plugins.flatMap(plugin => plugin.getMenuItems?.(thread, ctx) ?? []),
+            { label: t('Rename'), disabled: isBusy, onSelect: () => handleStartRename(thread) },
+            {
+                label: t('Delete'), disabled: isBusy, isDangerous: true,
+                onSelect: () => void controller.deleteThread(thread.id),
+            },
+        ];
+    }
+
+    function renderMenuItems(items: readonly ThreadMenuItem[]): ReactNode {
+        return items.map(item => (item.submenu ? (
+            <div key={item.label} className="arc-context-menu-sub">
+                <button type="button" role="menuitem" aria-haspopup="menu" className="arc-context-menu-item"
+                    disabled={!hasSubmenu(item)}>
+                    {item.label}
+                    <span aria-hidden="true">▸</span>
+                </button>
+                {hasSubmenu(item) && (
+                    <div className="arc-context-menu arc-context-submenu" role="menu" aria-label={item.label}>
+                        {renderMenuItems(item.submenu)}
+                    </div>
+                )}
+            </div>
+        ) : (
+            <button key={item.label} type="button" role="menuitem"
+                className={cx('arc-context-menu-item', item.isDangerous && 'arc-danger')} disabled={item.disabled}
+                onClick={() => {
+                    setMenu(undefined);
+                    item.onSelect?.();
+                }}>
+                {item.label}
+            </button>
+        )));
+    }
 
     function renderTree(nodes: ThreadNode[]) {
         return (
@@ -441,21 +464,20 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     <div className="arc-thread-title">{thread.title}</div>
                 )}
 
-                {(previewText || thread.archived || thread.harness) && (
+                {(previewText || thread.harness) && (
                     <div className="arc-thread-meta">
-                        {thread.archived && <span>[{t('Archived')}]</span>}
                         {previewText && <span>{previewText}</span>}
                         {thread.harness && renderHarnessBadge(thread.harness, thread.model)}
                     </div>
                 )}
-                {renderCorner(thread.id)}
+                {renderCorner(thread)}
             </div>
         );
     }
 
     /** Renders the Ctrl+N hint while Ctrl is held, or else the thread's status. */
-    function renderCorner(threadId: string) {
-        const hotkeyIndex = isCtrlHeld ? hotkeyThreadIds.indexOf(threadId) : -1;
+    function renderCorner(thread: ThreadMeta) {
+        const hotkeyIndex = isCtrlHeld ? hotkeyThreadIds.indexOf(thread.id) : -1;
         if (hotkeyIndex >= 0) {
             return (
                 <span className="arc-thread-corner arc-thread-hotkey">
@@ -463,12 +485,24 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 </span>
             );
         }
-        const status = controller.getThreadStatus(threadId);
+        const status = getRowStatus(thread);
         return status && (
-            <span className={cx('arc-thread-corner arc-thread-status', `arc-${status}`)}>
-                {t(STATUS_LABELS[status])}
-            </span>
+            <span className={cx('arc-thread-corner arc-thread-status', status.className)}>{status.label}</span>
         );
+    }
+
+    function getRowStatus(thread: ThreadMeta): ThreadRowStatus | undefined {
+        const status = controller.getThreadStatus(thread.id);
+        if (status) {
+            return { label: t(STATUS_LABELS[status]), className: `arc-${status}` };
+        }
+        for (const plugin of plugins) {
+            const pluginStatus = plugin.getStatus?.(thread, ctx);
+            if (pluginStatus) {
+                return pluginStatus;
+            }
+        }
+        return undefined;
     }
 
     function renderHarnessBadge(harnessId: string, model: string | undefined) {
@@ -480,26 +514,10 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         );
     }
 
-    function handleArchive(thread: ThreadMeta) {
-        setMenu(undefined);
-        void controller.archiveThread(thread.id, !thread.archived);
-    }
-
     function handleStartRename(thread: ThreadMeta) {
-        setMenu(undefined);
         renameCancelledRef.current = false;
         setRenamingId(thread.id);
         setRenameDraft(thread.title);
-    }
-
-    function handleToggleSettled(thread: ThreadMeta) {
-        setMenu(undefined);
-        void controller.setSettled(thread.id, !thread.settled);
-    }
-
-    function handleDelete(thread: ThreadMeta) {
-        setMenu(undefined);
-        void controller.deleteThread(thread.id);
     }
 
     function commitRename(threadId: string) {
@@ -516,7 +534,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
 });
 
 /** Lists `threads` as thread nodes, or under folder nodes in order of first appearance. */
-function makeThreadNodes(threads: readonly ThreadMeta[], groupByFolder: boolean, settled: boolean): ThreadNode[] {
+function makeThreadNodes(threads: readonly ThreadMeta[], groupByFolder: boolean, sectionId: string): ThreadNode[] {
     if (!groupByFolder) {
         return threads.map(thread => ({ kind: 'thread', thread }));
     }
@@ -530,7 +548,7 @@ function makeThreadNodes(threads: readonly ThreadMeta[], groupByFolder: boolean,
             folders.set(path, [thread]);
         }
     }
-    return [...folders].map(([path, list]) => ({ kind: 'folder', path, settled, threads: list }));
+    return [...folders].map(([path, list]) => ({ kind: 'folder', path, sectionId, threads: list }));
 }
 
 /** Gets the IDs of the first threads shown in `nodes`, which Ctrl+1, Ctrl+2... open. */
@@ -550,7 +568,7 @@ function getChildNodes(node: ThreadNode): ThreadNode[] | undefined {
 
 function getNodeKey(node: ThreadNode): string {
     if (node.kind === 'folder') {
-        return `${node.settled ? 'settled' : 'active'}-folder:${node.path}`;
+        return `${node.sectionId}-folder:${node.path}`;
     }
     return node.kind === 'thread' ? node.thread.id : DRAFT_KEY;
 }
@@ -559,6 +577,11 @@ function getNodeKey(node: ThreadNode): string {
  *  their own arrows). */
 function renderIndent(this: TreeItemProps<ThreadNode, string>) {
     return this.item.depth > 0 ? <span className="arc-thread-indent" /> : null;
+}
+
+/** Whether `item` opens a submenu: it isn't disabled and its submenu has items. */
+function hasSubmenu(item: ThreadMenuItem): item is ThreadMenuItem & { submenu: readonly ThreadMenuItem[] } {
+    return !item.disabled && !!item.submenu?.length;
 }
 
 function isCtrlOnly(event: KeyboardEvent): boolean {

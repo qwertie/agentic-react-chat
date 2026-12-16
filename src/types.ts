@@ -209,11 +209,15 @@ export interface ThreadMeta {
     turnCount: number;
     /** Cached snippet of recent text for fast preview. */
     preview?: string;
+    /** Set when a run finishes while the conversation isn't open, until it is opened. */
+    unread?: boolean;
+    /** When a snoozed conversation wakes up (ms since the epoch). */
+    snoozedUntil?: number;
 }
 
 /** What a conversation is doing, shown in `ThreadList`: `working` while the agent runs,
  *  `waiting` while it waits for a tool, `question` while a question awaits the user's answer,
- *  and `done` once a run finished while the conversation wasn't open (until it is opened). */
+ *  and `done` while it is `unread`. */
 export type ThreadStatus = 'working' | 'waiting' | 'question' | 'done';
 
 /** Partial slice of turns delivered by `ThreadStore.loadWindow`. */

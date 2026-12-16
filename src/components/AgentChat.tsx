@@ -7,6 +7,7 @@ import { OverhangSplitPane } from '../layout/OverhangSplitPane.js';
 import { SplitPane } from '../layout/SplitPane.js';
 import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
 import { makeQuestionPlugin } from '../plugins/question-plugin.js';
+import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { cx } from '../styles.js';
 import { themeProps, type ChatTheme } from '../theme.js';
@@ -56,6 +57,9 @@ export interface AgentChatProps {
     renderPanelTabs?: (props: PanelTabBarProps) => React.ReactNode;
     renderFileEditor?: (props: FileEditorRenderProps) => React.ReactNode;
     fileContextActions?: readonly FileContextAction[];
+    /** Add sections, menu items, statuses and settings to the thread list (default:
+     *  `makeDefaultThreadListPlugins()`); leave one out to disable it. */
+    threadListPlugins?: readonly ThreadListPlugin[];
     /** Builds the settings (shown in place of the conversation) from the built-in ones. */
     renderSettings?: (defaultItems: React.ReactNode) => React.ReactNode;
     /** Builds the thread list's footer tray from its built-in items (the Settings and Back
@@ -97,6 +101,8 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
     }, [p.controller, p.harnesses, p.provider, p.store]);
 
     const controller = useWatched(p.controller ?? ownedController!);
+    const defaultThreadListPlugins = useMemo(makeDefaultThreadListPlugins, []);
+    const threadListPlugins = p.threadListPlugins ?? defaultThreadListPlugins;
     const config = useChatConfig();
     const [sidebarOpen, setSidebarOpen] = useState(p.initialSidebarOpen ?? true);
 
@@ -135,7 +141,10 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
                 )}
             />
         ),
-        settings: () => <SettingsView controller={controller} renderSettings={p.renderSettings} />,
+        settings: () => (
+            <SettingsView controller={controller} threadListPlugins={threadListPlugins}
+                renderSettings={p.renderSettings} />
+        ),
         ...p.conversationViews,
     };
 
@@ -181,7 +190,8 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
 
             {sidebarOpen ? (
                 <SplitPane primary="left" size={p.leftWidth ?? 240} minSize={170} maxSize={420}>
-                    <ThreadList controller={controller} renderFooter={renderThreadListFooter} />
+                    <ThreadList controller={controller} plugins={threadListPlugins}
+                        renderFooter={renderThreadListFooter} />
                     {mainPane}
                 </SplitPane>
             ) : (

@@ -3,14 +3,16 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
+import { SettingsView } from '../components/SettingsView.js';
 import { ThreadList } from '../components/ThreadList.js';
 import { ChatController } from '../core/ChatController.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
 import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
 import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeRemoteWorkspacePlugin } from '../plugins/remote-workspace.js';
+import { GROUP_WORKING_SETTING } from '../plugins/section-plugins.js';
 import { makeMemoryStore } from '../store/memory-store.js';
-import type { AgentHarness, InferenceEvent, InferenceProvider } from '../types.js';
+import type { AgentHarness, InferenceEvent, InferenceProvider, ThreadMeta } from '../types.js';
 
 afterEach(() => {
     cleanup();
@@ -103,7 +105,7 @@ describe('AgentChat end-to-end UI', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
-    it('shows Settle first in thread right-click menu and moves settled threads to bottom', async () => {
+    it('shows plugins\' items in the thread right-click menu and moves settled threads to a section', async () => {
         const store = makeMemoryStore();
         const controller = new ChatController({
             provider: makeMockProvider('ok'),
@@ -122,11 +124,7 @@ describe('AgentChat end-to-end UI', () => {
         const items = container.querySelectorAll('.arc-thread-item');
         fireEvent.contextMenu(items[0]);
 
-        const menuButtons = Array.from(document.querySelectorAll('.arc-context-menu-item')).map(b => b.textContent);
-        expect(menuButtons[0]).toMatch(/Settle/i);
-        expect(menuButtons[1]).toMatch(/Rename/i);
-        expect(menuButtons[2]).toMatch(/Archive/i);
-        expect(menuButtons[3]).toMatch(/Delete/i);
+        expect(getMenuLabels()).toEqual(['Mark as unread', 'Settle', 'Snooze▸', 'Archive', 'Rename', 'Delete']);
 
         fireEvent.click(screen.getByText(/^Settle$/i));
         await waitFor(() => {
@@ -649,6 +647,113 @@ describe('ThreadList rows', () => {
         expect(container).not.toHaveTextContent('Ctrl+');
     });
 
+    it('put threads in the sections of plugins, in order, or in the main section without them', async () => {
+        const controller = await makeControllerWithThreads([
+            { title: 'main' },
+            { title: 'settled', settled: true },
+            { title: 'snoozed', snoozedUntil: Date.now() + 60_000, settled: true },
+            { title: 'archived', archived: true, snoozedUntil: Date.now() + 60_000 },
+        ]);
+        await controller.setShowArchived(true);
+        const { container, rerender } = render(<ThreadList controller={controller} />);
+        expect(getSectionsAndTitles(container)).toEqual([
+            'main', 'Settled', 'settled', 'Snoozed', 'snoozed', 'Archived', 'archived',
+        ]);
+
+        rerender(<ThreadList controller={controller} plugins={[]} />);
+        expect(getSectionsAndTitles(container)).toEqual(['main', 'archived', 'settled', 'snoozed']);
+        fireEvent.contextMenu(getThreadRow(container, 'settled'));
+        expect(getMenuLabels()).toEqual(['Mark as unread', 'Rename', 'Delete']);
+    });
+
+    it('snooze a thread from the menu until it wakes, showing Woke until it is opened', async () => {
+        const controller = await makeControllerWithThreads([{ title: 'later' }, { title: 'open' }]);
+        const { container } = render(<ThreadList controller={controller} />);
+        fireEvent.contextMenu(getThreadRow(container, 'later'));
+        const hourItem = screen.getByRole('menuitem', { name: /^1 hour \(/ });
+        const before = Date.now();
+        fireEvent.click(hourItem);
+        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['open', 'Snoozed', 'later']));
+        const laterId = controller.threads.find(thread => thread.title === 'later')!.id;
+        expect(controller.threads.find(thread => thread.id === laterId)!.snoozedUntil)
+            .toBeGreaterThanOrEqual(before + 3_600_000);
+
+        await act(() => controller.updateThreadMeta(laterId, { snoozedUntil: Date.now() + 30 }));
+        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['later', 'open']));
+        expect(getThreadRow(container, 'later').querySelector('.arc-woke')).toHaveTextContent('Woke');
+        await act(() => controller.selectThread(laterId));
+        await waitFor(() => expect(getThreadRow(container, 'later').querySelector('.arc-woke')).toBeNull());
+        expect(controller.threads.find(thread => thread.id === laterId)!.snoozedUntil).toBeUndefined();
+    });
+
+    it('move working threads to a Working section if the user chooses', async () => {
+        let release!: () => void;
+        const released = new Promise<void>(resolve => {
+            release = resolve;
+        });
+        const provider: InferenceProvider = {
+            id: 'mock',
+            async *streamChat() {
+                await released;
+                yield { kind: 'content', text: 'Reply' };
+            },
+        };
+        const controller = await makeControllerWithThreads([{ title: 'idle' }], provider);
+        controller.setSetting(GROUP_WORKING_SETTING, true);
+        const { container } = render(<ThreadList controller={controller} />);
+        const sent = controller.send('busy');
+        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['idle', 'Working', 'busy']));
+        await act(async () => {
+            release();
+            await sent;
+        });
+        expect(getSectionsAndTitles(container)).toEqual(['busy', 'idle']);
+    });
+
+    it('offer the snooze times of the setting, pointing out ones it does not understand', async () => {
+        const controller = await makeControllerWithThreads([{ title: 'a' }]);
+        render(<SettingsView controller={controller} />);
+        const field = screen.getByRole('textbox', { name: 'Snooze times' });
+        expect(field).toHaveValue('1 hour, 3 hours, 1 day, 9am, Sat 9am, Mon 9am');
+        fireEvent.change(field, { target: { value: '2 hours, someday' } });
+        fireEvent.blur(field);
+        expect(screen.getByText('Not understood: someday')).toBeInTheDocument();
+
+        const { container } = render(<ThreadList controller={controller} />);
+        fireEvent.contextMenu(getThreadRow(container, 'a'));
+        const submenu = screen.getByRole('menu', { name: 'Snooze' });
+        expect(within(submenu).getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+            expect.stringMatching(/^2 hours \(/),
+        ]);
+
+        fireEvent.change(field, { target: { value: 'someday' } });
+        fireEvent.blur(field);
+        expect(screen.getByRole('menuitem', { name: 'Snooze' })).toBeDisabled();
+        expect(screen.queryByRole('menu', { name: 'Snooze' })).toBeNull();
+    });
+
+    async function makeControllerWithThreads(
+        metas: ReadonlyArray<Partial<ThreadMeta>>,
+        provider = makeMockProvider('Reply'),
+    ): Promise<ChatController> {
+        const store = makeMemoryStore();
+        for (const [index, meta] of metas.entries()) {
+            await store.saveThreadMeta({
+                id: `t${index}`, title: '', createdAt: 0, updatedAt: metas.length - index, turnCount: 0, ...meta,
+            });
+        }
+        const controller = new ChatController({ provider, store, autoTitle: false, draftStorageKey: false });
+        await controller.init();
+        controller.startNewConversation();
+        return controller;
+    }
+
+    /** Gets the section dividers and thread titles of `container`, from the top. */
+    function getSectionsAndTitles(container: HTMLElement): string[] {
+        const elements = container.querySelectorAll('.arc-thread-divider, .arc-thread-item .arc-thread-title');
+        return [...elements].map(element => element.textContent ?? '');
+    }
+
     function getThreadRow(container: HTMLElement, title: string): HTMLElement {
         const rows = [...container.querySelectorAll<HTMLElement>('.arc-thread-item')];
         const row = rows.find(item => item.querySelector('.arc-thread-title')?.textContent === title);
@@ -676,6 +781,12 @@ function makeWorkerProvider(): InferenceProvider {
             }
         },
     };
+}
+
+/** Gets the labels of the top level of the open context menu. */
+function getMenuLabels(): string[] {
+    const items = [...document.querySelector('.arc-context-menu')!.children];
+    return items.map(item => (item.matches('button') ? item : item.firstElementChild)!.textContent ?? '');
 }
 
 /** Picks the option labeled `label` in a `<select>`. */

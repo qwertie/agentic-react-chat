@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatController, type FollowupMode } from '../core/ChatController.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
@@ -26,6 +26,10 @@ import type {
     TurnMetrics,
     WorkspaceAdapter,
 } from '../types.js';
+
+afterEach(() => {
+    localStorage.clear();
+});
 
 describe('readSseEvents', () => {
     it('parses LF, CRLF, comments, event names, and multi-line data across split chunks', async () => {
@@ -1445,14 +1449,15 @@ describe('conversation isolation', () => {
 });
 
 describe('thread status', () => {
-    it('is Working, then Waiting while a tool runs, then Done until the thread is opened', async () => {
+    it('is Working, then Waiting while a tool runs, then Done (saved) until the thread is opened', async () => {
         const toolStarted = makeGate();
         const toolGate = makeGate();
+        const store = makeMemoryStore();
         const ctrl = makeOneToolController(async () => {
             toolStarted.open();
             await toolGate.promise;
             return { ok: true, text: 'ok' };
-        });
+        }, store);
         const thread = await ctrl.newThread();
         const sent = ctrl.send('Go');
         expect(ctrl.getThreadStatus(thread.id)).toBe('working');
@@ -1462,8 +1467,10 @@ describe('thread status', () => {
         toolGate.open();
         await sent;
         expect(ctrl.getThreadStatus(thread.id)).toBe('done');
+        expect((await store.getThreadMeta(thread.id))?.unread).toBe(true);
         await ctrl.selectThread(thread.id);
         expect(ctrl.getThreadStatus(thread.id)).toBeUndefined();
+        expect((await store.getThreadMeta(thread.id))?.unread).toBeUndefined();
     });
 
     it('is Question while a question awaits an answer', async () => {
@@ -1502,7 +1509,7 @@ describe('thread status', () => {
         ]);
     });
 
-    function makeOneToolController(execute: ToolDefinition['execute']): ChatController {
+    function makeOneToolController(execute: ToolDefinition['execute'], store = makeMemoryStore()): ChatController {
         const { provider } = makeScriptedProvider(async function* (_request, call) {
             if (call === 1) {
                 yield { kind: 'tool_call', id: 't1', name: 'tool', arguments: {} };
@@ -1512,8 +1519,63 @@ describe('thread status', () => {
             }
         });
         const plugins = [makeToolPlugin('tool', execute)];
-        return new ChatController({ provider, store: makeMemoryStore(), autoTitle: false, plugins });
+        return new ChatController({ provider, store, autoTitle: false, plugins });
     }
+
+    it('keeps concurrent metadata changes', async () => {
+        const ctrl = new ChatController({ provider: makeReplyProvider(), store: makeMemoryStore() });
+        const thread = await ctrl.newThread();
+        await Promise.all([
+            ctrl.updateThreadMeta(thread.id, { unread: true }),
+            ctrl.updateThreadMeta(thread.id, { snoozedUntil: 5 }),
+            ctrl.updateThreadMeta(thread.id, meta => ({ title: `${meta.title}!` })),
+        ]);
+        expect(ctrl.threads[0]).toMatchObject({ unread: true, snoozedUntil: 5, title: 'New chat!' });
+    });
+
+    it('marks a thread read if its run finishes while it is being selected', async () => {
+        const toolGate = makeGate();
+        const loadGate = makeGate();
+        const store = makeMemoryStore();
+        const loadWindow = store.loadWindow.bind(store);
+        let isLoadGated = false;
+        store.loadWindow = async (...args) => {
+            if (isLoadGated) {
+                await loadGate.promise;
+            }
+            return loadWindow(...args);
+        };
+        const ctrl = makeOneToolController(async () => {
+            await toolGate.promise;
+            return { ok: true, text: 'ok' };
+        }, store);
+        const thread = await ctrl.newThread();
+        const sent = ctrl.send('Go');
+        await ctrl.newThread();
+        isLoadGated = true;
+        const selected = ctrl.selectThread(thread.id);
+        toolGate.open();
+        await sent;
+        loadGate.open();
+        await selected;
+        expect(ctrl.getThreadStatus(thread.id)).toBeUndefined();
+    });
+
+    it('saves settings across reloads unless settingsStorageKey is false', () => {
+        const provider = makeReplyProvider();
+        const ctrl = new ChatController({ provider, groupByFolder: false });
+        ctrl.setGroupByFolder(true);
+        ctrl.setFollowupMode('now');
+        ctrl.setSetting('snoozeTimes', '1 hour');
+        const reloaded = new ChatController({ provider, groupByFolder: false });
+        expect(reloaded.groupByFolder).toBe(true);
+        expect(reloaded.followupMode).toBe('now');
+        expect(reloaded.getSetting('snoozeTimes', '')).toBe('1 hour');
+        expect(reloaded.getSetting('snoozeTimes', 0)).toBe(0);
+
+        const unsaved = new ChatController({ provider, settingsStorageKey: false });
+        expect(unsaved.groupByFolder).toBe(false);
+    });
 
     function makeReplyProvider(): InferenceProvider {
         return makeScriptedProvider(() => reply('Hi')).provider;

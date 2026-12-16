@@ -1,28 +1,33 @@
 import React, { type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
-import type { ChatController, FollowupMode } from '../core/ChatController.js';
+import { parseFollowupMode, type ChatController } from '../core/ChatController.js';
 import { t } from '../i18n.js';
+import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive, useWatched } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import type { PartStyle } from '../types.js';
+import { SettingToggle } from './SettingControls.js';
+
+const DEFAULT_PLUGINS = makeDefaultThreadListPlugins();
 
 /** Props for `SettingsView`. */
 export interface SettingsViewProps extends PartStyle {
     controller: ChatController;
+    /** Add their settings after the built-in ones (default: `makeDefaultThreadListPlugins()`). */
+    threadListPlugins?: readonly ThreadListPlugin[];
     /** Builds the settings from the built-in ones (default: just those), e.g. to add or omit some. */
     renderSettings?: (defaultItems: ReactNode) => ReactNode;
 }
 
-/** Settings that `AgentChat` shows as an unlisted conversation: Show archived, Generate titles,
- *  Group by working folder and Followup behavior, plus whatever `renderSettings` adds. */
+/** Settings that `AgentChat` shows as an unlisted conversation: Generate titles, Group by working
+ *  folder, Followup behavior and the settings of `threadListPlugins`, plus whatever
+ *  `renderSettings` adds. */
 export const SettingsView = reactive(function SettingsView(p: SettingsViewProps) {
     const controller = useWatched(p.controller);
     const { icons } = useChatConfig();
     const defaultItems = (
         <>
-            <SettingToggle label={t('Show archived')} checked={controller.showArchived}
-                onChange={checked => void controller.setShowArchived(checked)} />
             <SettingToggle label={t('Generate titles')} checked={controller.autoTitleEnabled}
                 onChange={checked => controller.setAutoTitle(checked)} />
             <SettingToggle label={t('Group by working folder')} checked={controller.groupByFolder}
@@ -36,6 +41,7 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
                     <option value="now">{t('Send immediately (interrupt tool calls)')}</option>
                 </select>
             </label>
+            {(p.threadListPlugins ?? DEFAULT_PLUGINS).map(plugin => plugin.renderSettings?.(controller))}
         </>
     );
     return (
@@ -53,17 +59,3 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
         </section>
     );
 });
-
-/** A labeled checkbox styled like the built-in settings of `SettingsView`. */
-export function SettingToggle(p: { label: ReactNode; checked: boolean; onChange(checked: boolean): void }) {
-    return (
-        <label className="arc-setting">
-            <input type="checkbox" checked={p.checked} onChange={e => p.onChange(e.target.checked)} />
-            <span>{p.label}</span>
-        </label>
-    );
-}
-
-function parseFollowupMode(value: string): FollowupMode {
-    return value === 'soon' || value === 'now' ? value : 'queue';
-}

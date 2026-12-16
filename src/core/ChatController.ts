@@ -43,6 +43,7 @@ const NEW_CONVERSATION_KEY = '__new__';
 const DEFAULT_TYPE = 'chat';
 const PROMPT_TITLE_LENGTH = 50;
 const DEFAULT_DRAFT_STORAGE_KEY = 'arc.drafts';
+const DEFAULT_SETTINGS_STORAGE_KEY = 'arc.settings';
 const DEFAULT_FOLLOWUP_DELAY_MS = 10_000;
 const NO_FOLLOWUPS: readonly FollowupEntry[] = [];
 /** Abort reasons, which harnesses pass on to the agent (e.g. for tools that didn't run). */
@@ -72,6 +73,9 @@ export interface ChatControllerOptions {
     maxTokens?: number;
     /** `localStorage` key for persisting unsent drafts across tab/page reloads (`false` disables). */
     draftStorageKey?: string | false;
+    /** `localStorage` key for saving settings (`setSetting`) across reloads (`false` disables).
+     *  Saved settings override the initial values given here. */
+    settingsStorageKey?: string | false;
     /** Initial value of `followupMode` (default `'queue'`). */
     followupMode?: FollowupMode;
     /** Age in ms a response must reach before a Send soon message may cut it short (default
@@ -81,6 +85,17 @@ export interface ChatControllerOptions {
      *  (default `isDefaultFollowupPoint`). Messages always go after the tool results of a round. */
     isFollowupPoint?(ctx: FollowupPointContext): boolean;
 }
+
+/** Fields to change in a `ThreadMeta`, or a function of it that gets them (`undefined` changes
+ *  nothing). */
+export type ThreadMetaChange =
+    | Partial<Omit<ThreadMeta, 'id'>>
+    | ((meta: ThreadMeta) => Partial<Omit<ThreadMeta, 'id'>> | undefined);
+
+/** A value of a setting saved by `ChatController.setSetting`. */
+export type SettingValue = string | number | boolean;
+/** The type of a setting whose fallback has type `T`. */
+export type WidenedSetting<T extends SettingValue> = T extends boolean ? boolean : T extends number ? number : string;
 
 /** A model offered by one of the controller's harnesses. */
 export interface HarnessModel extends ModelInfo {
@@ -158,6 +173,8 @@ export class ChatController extends WatchableBase {
     private readonly defaultTemperature: number | undefined;
     private readonly defaultMaxTokens: number | undefined;
     private readonly draftStorageKey: string | false;
+    private readonly settingsStorageKey: string | false;
+    private readonly settings: Record<string, unknown>;
     private readonly followupDelayMs: number;
     private readonly isFollowupPoint: (ctx: FollowupPointContext) => boolean;
 
@@ -175,9 +192,8 @@ export class ChatController extends WatchableBase {
     private readonly runs = new Map<string, AbortController>();
     /** Runs the user stopped, which may have been aborted earlier by an Interrupt. */
     private readonly stoppedRuns = new WeakSet<AbortController>();
-    /** Conversations whose run finished while they weren't open, until they are opened. */
-    private readonly unseenDone = new Set<string>();
     private readonly annotationWrites = new Map<string, Promise<void>>();
+    private readonly metaWrites = new Map<string, Promise<void>>();
     private readonly liveTurns = new Map<string, ChatTurn>();
     private _models: readonly HarnessModel[] = [];
     private _harnessId: string;
@@ -223,11 +239,15 @@ export class ChatController extends WatchableBase {
         this.draftStorageKey = options.draftStorageKey ?? DEFAULT_DRAFT_STORAGE_KEY;
         this.followupDelayMs = options.followupDelayMs ?? DEFAULT_FOLLOWUP_DELAY_MS;
         this.isFollowupPoint = options.isFollowupPoint ?? isDefaultFollowupPoint;
-        this._followupMode = options.followupMode ?? 'queue';
+        this.settingsStorageKey = options.settingsStorageKey ?? DEFAULT_SETTINGS_STORAGE_KEY;
+        this.settings = loadSettings(this.settingsStorageKey);
+        this._followupMode = parseFollowupMode(this.getSetting('followupMode', options.followupMode ?? 'queue'));
         this.initialFolder = options.initialWorkingFolder;
         this._workingFolder = this.initialFolder;
-        this._autoTitleEnabled = resolveInitialAutoTitle(options.autoTitle, this._harnesses[0]);
-        this._groupByFolder = options.groupByFolder ?? false;
+        this._autoTitleEnabled = this.getSetting('autoTitle',
+            resolveInitialAutoTitle(options.autoTitle, this._harnesses[0]));
+        this._groupByFolder = this.getSetting('groupByFolder', options.groupByFolder ?? false);
+        this._showArchived = this.getSetting('showArchived', false);
         this._contextUsage = { usedTokens: 0, maxTokens: this.getMaxContext() };
         this.loadPersistedDrafts();
         const initialNew = this.drafts.get(NEW_CONVERSATION_KEY);
@@ -279,7 +299,7 @@ export class ChatController extends WatchableBase {
             const isToolRunning = this.liveTurns.get(id)?.toolCalls?.some(call => call.running && !call.agent);
             return isToolRunning ? 'waiting' : 'working';
         }
-        return this.unseenDone.has(id) ? 'done' : undefined;
+        return this._threads.find(thread => thread.id === id)?.unread ? 'done' : undefined;
     }
 
     /** Models the harnesses offer (empty until `init` lists them, or if they list none). */
@@ -547,7 +567,6 @@ export class ChatController extends WatchableBase {
             return;
         }
         this._activeThreadId = id;
-        this.unseenDone.delete(id);
         this._activeType = meta.type ?? DEFAULT_TYPE;
         this._turns = win.turns;
         this._windowStartIndex = win.startIndex;
@@ -572,6 +591,8 @@ export class ChatController extends WatchableBase {
         this.loadDraftIntoComposer(id);
         this.persistDrafts(id);
         this.notify();
+        // Reads `unread` again, as a run may have finished since `meta` was loaded
+        await this.updateThreadMeta(id, current => (current.unread ? { unread: undefined } : undefined));
     }
 
     /** Prepends the next earlier page of turns into the active thread window. */
@@ -654,7 +675,7 @@ export class ChatController extends WatchableBase {
     /** Sets how `send` delivers messages while the agent works. */
     setFollowupMode(mode: FollowupMode): void {
         this._followupMode = mode;
-        this.notify();
+        this.setSetting('followupMode', mode);
     }
 
     /** Marks a queued follow-up for delivery at the next safe point (at once if the agent is
@@ -773,39 +794,41 @@ export class ChatController extends WatchableBase {
         if (!trimmed) {
             return;
         }
-        const meta = await this.store.getThreadMeta(id);
-        if (!meta) {
-            return;
-        }
-        await this.store.saveThreadMeta({
-            ...meta,
-            title: trimmed,
-            titleManual: true,
-            updatedAt: Date.now(),
-        });
-        await this.refreshThreads();
-        this.notify();
+        await this.updateThreadMeta(id, { title: trimmed, titleManual: true, updatedAt: Date.now() });
     }
 
-    /** Marks a thread as settled (sorted below active threads) or active. */
+    /** Marks a thread as settled or active. */
     async setSettled(id: string, settled: boolean): Promise<void> {
-        const meta = await this.store.getThreadMeta(id);
-        if (!meta) {
-            return;
+        await this.updateThreadMeta(id, { settled });
+    }
+
+    /** Changes fields of the stored metadata of thread `id` after its earlier changes, e.g. for a
+     *  `ThreadListPlugin`. */
+    async updateThreadMeta(id: string, change: ThreadMetaChange): Promise<void> {
+        if (await this.changeThreadMeta(id, change)) {
+            await this.refreshThreads();
+            this.notify();
         }
-        await this.store.saveThreadMeta({ ...meta, settled });
-        await this.refreshThreads();
-        this.notify();
+    }
+
+    /** Changes the stored metadata of thread `id` after its earlier changes, without updating
+     *  `threads`; returns whether it changed. */
+    private async changeThreadMeta(id: string, change: ThreadMetaChange): Promise<boolean> {
+        let isChanged = false;
+        await queueWrite(this.metaWrites, id, async () => {
+            const meta = await this.store.getThreadMeta(id);
+            const changes = meta && (typeof change === 'function' ? change(meta) : change);
+            if (meta && changes) {
+                await this.store.saveThreadMeta({ ...meta, ...changes });
+                isChanged = true;
+            }
+        });
+        return isChanged;
     }
 
     /** Archives or unarchives a thread. */
     async archiveThread(id: string, archived: boolean): Promise<void> {
-        const meta = await this.store.getThreadMeta(id);
-        if (!meta) {
-            return;
-        }
-        await this.store.saveThreadMeta({ ...meta, archived });
-        await this.refreshThreads();
+        await this.updateThreadMeta(id, { archived });
         if (archived && !this._showArchived && this._activeThreadId === id) {
             if (this._threads.length > 0) {
                 await this.selectThreadCore(this._threads[0].id);
@@ -833,11 +856,10 @@ export class ChatController extends WatchableBase {
         this.panels.delete(id);
         this.followupQueues.delete(id);
         this.drafts.delete(id);
-        this.unseenDone.delete(id);
         this.history = this.history.filter(key => key !== id);
         this.persistDrafts();
 
-        await this.annotationWrites.get(id)?.catch(() => undefined);
+        await Promise.allSettled([this.annotationWrites.get(id), this.metaWrites.get(id)]);
         await this.store.deleteThread(id);
         await this.refreshThreads();
         if (this._activeThreadId === id) {
@@ -908,13 +930,7 @@ export class ChatController extends WatchableBase {
     setWorkingFolder(folder: string | undefined): void {
         this._workingFolder = folder;
         if (this._activeThreadId) {
-            const activeId = this._activeThreadId;
-            void this.store.getThreadMeta(activeId).then(meta => {
-                if (meta) {
-                    return this.store.saveThreadMeta({ ...meta, workingFolder: folder });
-                }
-                return undefined;
-            }).catch(() => undefined);
+            void this.changeThreadMeta(this._activeThreadId, { workingFolder: folder }).catch(() => undefined);
         }
         this.notify();
     }
@@ -922,12 +938,31 @@ export class ChatController extends WatchableBase {
     /** Enables or disables automatic thread titling. */
     setAutoTitle(enabled: boolean): void {
         this._autoTitleEnabled = enabled;
-        this.notify();
+        this.setSetting('autoTitle', enabled);
     }
 
     /** Sets whether `ThreadList` groups conversations under their working folders. */
     setGroupByFolder(enabled: boolean): void {
         this._groupByFolder = enabled;
+        this.setSetting('groupByFolder', enabled);
+    }
+
+    /** Gets the setting `key`, or `fallback` if it is unset or has a different type. */
+    getSetting<T extends SettingValue>(key: string, fallback: T): WidenedSetting<T> {
+        const value = this.settings[key];
+        return (typeof value === typeof fallback ? value : fallback) as WidenedSetting<T>;
+    }
+
+    /** Sets the setting `key`, saving it if `settingsStorageKey` allows. */
+    setSetting(key: string, value: SettingValue): void {
+        this.settings[key] = value;
+        if (this.settingsStorageKey && typeof localStorage !== 'undefined') {
+            try {
+                localStorage.setItem(this.settingsStorageKey, JSON.stringify(this.settings));
+            } catch {
+                // Settings still apply until the page is reloaded
+            }
+        }
         this.notify();
     }
 
@@ -950,6 +985,7 @@ export class ChatController extends WatchableBase {
     /** Toggles whether archived threads are included in `threads` and `searchHits`. */
     async setShowArchived(show: boolean): Promise<void> {
         this._showArchived = show;
+        this.setSetting('showArchived', show);
         await this.refreshThreads();
         const query = this._searchQuery;
         if (query.trim()) {
@@ -1298,7 +1334,7 @@ export class ChatController extends WatchableBase {
                 entry.resolve?.({ ...entry.record });
             }
         }
-        await Promise.allSettled(this.annotationWrites.values());
+        await Promise.allSettled([...this.annotationWrites.values(), ...this.metaWrites.values()]);
         await Promise.allSettled([...this.sessions.values()].map(session => session.close?.()));
         for (const plugin of this._plugins) {
             await plugin.dispose?.();
@@ -1334,7 +1370,7 @@ export class ChatController extends WatchableBase {
             this.runs.delete(threadId);
             this.liveTurns.delete(threadId);
             if (threadId !== this._activeThreadId) {
-                this.unseenDone.add(threadId);
+                await this.updateThreadMeta(threadId, { unread: true });
             }
             this.notify();
         }
@@ -1714,13 +1750,7 @@ export class ChatController extends WatchableBase {
                 return;
             }
 
-            const latestMeta = await this.store.getThreadMeta(threadId);
-            if (!latestMeta || latestMeta.titleManual) {
-                return;
-            }
-            await this.store.saveThreadMeta({ ...latestMeta, title: cleaned });
-            await this.refreshThreads();
-            this.notify();
+            await this.updateThreadMeta(threadId, meta => (meta.titleManual ? undefined : { title: cleaned }));
         } catch {
             // Auto-title failures are non-fatal and must never disrupt the active conversation.
         }
@@ -1731,12 +1761,7 @@ export class ChatController extends WatchableBase {
         turns: readonly ChatTurn[],
         { harness, model, effort, workingFolder }: CapturedRunSettings,
     ): Promise<void> {
-        const meta = await this.store.getThreadMeta(threadId);
-        if (!meta) {
-            return;
-        }
-        await this.store.saveThreadMeta({
-            ...meta,
+        await this.changeThreadMeta(threadId, meta => ({
             harness,
             model,
             effort,
@@ -1748,7 +1773,7 @@ export class ChatController extends WatchableBase {
                 ...turns.flatMap(turn => turn.workingFolder ? [turn.workingFolder] : []),
                 ...(workingFolder ? [workingFolder] : []),
             ])],
-        });
+        }));
     }
 
     private syncTurnInWindow(threadId: string, turn: ChatTurn): void {
@@ -1781,19 +1806,8 @@ export class ChatController extends WatchableBase {
         return this.store.loadAnnotations(id);
     }
 
-    private async saveAnnotations(id: string, annotations: ThreadAnnotations): Promise<void> {
-        const previous = this.annotationWrites.get(id);
-        const write = previous
-            ? previous.catch(() => undefined).then(() => this.store.saveAnnotations(id, annotations))
-            : this.store.saveAnnotations(id, annotations);
-        this.annotationWrites.set(id, write);
-        try {
-            await write;
-        } finally {
-            if (this.annotationWrites.get(id) === write) {
-                this.annotationWrites.delete(id);
-            }
-        }
+    private saveAnnotations(id: string, annotations: ThreadAnnotations): Promise<void> {
+        return queueWrite(this.annotationWrites, id, () => this.store.saveAnnotations(id, annotations));
     }
 
     private resetActiveThreadState(): void {
@@ -1977,6 +1991,39 @@ function resolveHarnesses(options: ChatControllerOptions): readonly AgentHarness
 
 function makeSessionKey(threadId: string, harnessId: string): string {
     return `${harnessId}\n${threadId}`;
+}
+
+/** Runs `write` after the earlier writes of `id` in `writes`, so that they don't interleave. */
+async function queueWrite(writes: Map<string, Promise<void>>, id: string, write: () => Promise<void>): Promise<void> {
+    const previous = writes.get(id);
+    const current = previous ? previous.catch(() => undefined).then(write) : write();
+    writes.set(id, current);
+    try {
+        await current;
+    } finally {
+        if (writes.get(id) === current) {
+            writes.delete(id);
+        }
+    }
+}
+
+function loadSettings(storageKey: string | false): Record<string, unknown> {
+    if (storageKey && typeof localStorage !== 'undefined') {
+        try {
+            const parsed: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                return { ...parsed };
+            }
+        } catch {
+            // Ignore unreadable settings
+        }
+    }
+    return {};
+}
+
+/** Parses a saved `FollowupMode`, defaulting to `'queue'`. */
+export function parseFollowupMode(value: string): FollowupMode {
+    return value === 'soon' || value === 'now' ? value : 'queue';
 }
 
 function resolveInitialAutoTitle(

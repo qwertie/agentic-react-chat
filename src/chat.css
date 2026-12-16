@@ -395,6 +395,10 @@
     color: var(--arc-ok);
 }
 
+.arc-thread-status.arc-woke {
+    color: var(--arc-draft-border);
+}
+
 .arc-thread-hotkey {
     color: var(--arc-text-muted);
 }
@@ -539,6 +543,29 @@
     cursor: pointer;
 }
 
+.arc-setting-text {
+    flex-wrap: wrap;
+    cursor: default;
+}
+
+.arc-setting-input {
+    flex: 1;
+    min-width: 160px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--arc-border);
+    border-radius: var(--arc-radius-sm);
+    background: var(--arc-surface);
+    color: var(--arc-text);
+    font: inherit;
+}
+
+.arc-setting-hint {
+    flex-basis: 100%;
+    font-size: 12px;
+    color: var(--arc-warning);
+}
+
 /* Context Menu */
 .arc-context-menu {
     position: fixed;
@@ -581,6 +608,24 @@
 
 .arc-context-menu-item.arc-danger {
     color: var(--arc-danger);
+}
+
+/* A context menu item that opens a submenu at its right on hover or focus */
+.arc-context-menu-sub {
+    position: relative;
+}
+
+.arc-context-menu.arc-context-submenu {
+    position: absolute;
+    left: 100%;
+    top: -5px;
+    display: none;
+    white-space: nowrap;
+}
+
+.arc-context-menu-sub:hover > .arc-context-submenu,
+.arc-context-menu-sub:focus-within > .arc-context-submenu {
+    display: flex;
 }
 
 /* Chat Main Column */
