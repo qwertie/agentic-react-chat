@@ -1,6 +1,6 @@
 {
   "name": "agentic-react-chat",
-  "version": "0.3.1",
+  "version": "0.3.9",
   "description": "Modular, stylable, reactive React components and plugin stack for agentic chat interfaces (in-browser sandbox and server/desktop modes)",
   "license": "MIT",
   "author": "David Piepgrass",
