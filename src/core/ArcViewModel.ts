@@ -11,10 +11,10 @@ import type {
 } from '../types.js';
 import { ActiveConversation, type FollowupMode } from './ActiveConversation.js';
 import { makeAutoTitleHooks } from './auto-title.js';
-import { ConversationCatalog } from './ConversationCatalog.js';
+import { ConversationCatalog, isEmptyThread } from './ConversationCatalog.js';
 import { ModelCatalog } from './ModelCatalog.js';
 import { makeSubagentPane } from './panes.js';
-import { DEFAULT_THREAD_TYPE, ThreadViewModel } from './ThreadViewModel.js';
+import { ThreadViewModel } from './ThreadViewModel.js';
 import { makeId } from './turn-recording.js';
 import { isDefaultFollowupPoint, TurnRunner, type FollowupPointContext } from './TurnRunner.js';
 
@@ -139,7 +139,8 @@ export class ArcViewModel {
     }
 
     /** Loads settings, models and conversations, and selects the conversation that was selected
-     *  last time (else the latest, else a new one). */
+     *  last time (else the latest, else a new one). An empty chat selected last time is deleted
+     *  rather than selected, since `ConversationCatalog.threads` leaves it out. */
     async init(): Promise<void> {
         await this.settings.load();
         const models = this.models.load();
@@ -369,7 +370,6 @@ export class ArcViewModel {
 
     /** Shows conversation `id` without recording history. */
     protected async activate(id: string): Promise<void> {
-        const previous = this.state.activeId;
         this.state.activeId = id;
         if (!this.catalog.getMeta(id) && !await this.catalog.fetchMeta(id)) {
             return;
@@ -378,10 +378,15 @@ export class ArcViewModel {
             return;
         }
         const thread = this.getThread(id);
-        this.settings.set('activeThread', id);
-        // An empty conversation stays while unlisted ones show, e.g. Settings, so Back returns to it
-        if (previous !== undefined && previous !== id && !this.catalog.isUnlisted(id)) {
-            void this.deleteIfEmpty(previous).catch(() => undefined);
+        // Leaving an empty chat deletes it, but not for an unlisted conversation (e.g. Settings),
+        // so Back can return to it; it is deleted when another listed one is selected, even after
+        // a restart (`init`), since it stays the one selected last
+        if (!this.catalog.isUnlisted(id)) {
+            const left = this.settings.get('activeThread', '');
+            this.settings.set('activeThread', id);
+            if (left && left !== id) {
+                void this.deleteIfEmpty(left).catch(() => undefined);
+            }
         }
         await thread.load();
         await this.catalog.update(id, meta => (meta.unread ? { unread: undefined } : undefined));
@@ -398,13 +403,11 @@ export class ArcViewModel {
         }
     }
 
-    /** Deletes conversation `id` if it never got anything: no turns, unsent prompt or follow-ups. */
+    /** Deletes conversation `id` if it is an empty chat (`isEmptyThread`) that isn't selected. */
     protected async deleteIfEmpty(id: string): Promise<void> {
         const meta = this.catalog.getMeta(id);
-        const isEmpty = meta && meta.turnCount === 0 && !meta.draftPreview && !meta.followups?.length
-            && (meta.type ?? DEFAULT_THREAD_TYPE) === DEFAULT_THREAD_TYPE && meta.parentId === undefined
-            && !this.findConversation(id)?.isBusy && this.catalog.threads.some(thread => thread.id === id)
-            && id !== this.state.activeId;
+        const isEmpty = meta && isEmptyThread(meta) && !this.findConversation(id)?.isBusy
+            && !this.catalog.isUnlisted(id) && id !== this.state.activeId;
         // Deleting removes it from memory before awaiting anything, so the user can't return to it
         // and start using it while it is deleted
         if (isEmpty) {

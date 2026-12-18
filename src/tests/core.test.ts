@@ -1204,6 +1204,7 @@ describe('ArcViewModel', () => {
         expect(t1.hasEarlierTurns).toBe(false);
 
         const t2 = await t1.vm.newThread();
+        t2.setDraftText('Unsent');
         await t1.vm.catalog.setSettled(t2.id, true);
         expect(getThreadIds(t1.vm)).toEqual([t1.id, t2.id]);
     });
@@ -1270,7 +1271,6 @@ describe('ArcViewModel', () => {
         await a.send('a');
         const b = await a.vm.newThread();
         await b.send('b');
-        await a.vm.newThread();
 
         const loadGate = makeGate();
         const loadWindow = store.loadWindow.bind(store);
@@ -1555,7 +1555,20 @@ describe('thread status', () => {
             catalog.update(thread.id, { snoozedUntil: 5 }),
             catalog.update(thread.id, meta => ({ title: `${meta.title}!` })),
         ]);
-        expect(catalog.threads[0]).toMatchObject({ unread: true, snoozedUntil: 5, title: 'New chat!' });
+        expect(catalog.getMeta(thread.id)).toMatchObject({ unread: true, snoozedUntil: 5, title: 'New chat!' });
+    });
+
+    it('Bug_2026_12_patchDeleted keeps a conversation deleted while a change to it is written', async () => {
+        const store = makeMemoryStore();
+        const thread = await startChat({ provider: makeReplyProvider(), store });
+        await thread.send('Hi');
+        const catalog = thread.vm.catalog;
+        const during = catalog.patch(thread.id, { title: 'During' });
+        const deleting = catalog.delete(thread.id);
+        const after = catalog.patch(thread.id, { title: 'After' });
+        await Promise.all([during, deleting, after]);
+        expect(catalog.getMeta(thread.id)).toBeUndefined();
+        expect(await store.getThreadMeta(thread.id)).toBeUndefined();
     });
 
     it('marks a thread read if its run finishes while it is being selected', async () => {
@@ -1826,22 +1839,65 @@ describe('navigation', () => {
 });
 
 describe('conversations kept across leaving them and restarts', () => {
-    it('saves a new conversation at once, and deletes it when left empty but not with an unsent prompt',
-        async () => {
+    it('lists a new chat once its prompt is started, unlists it if the prompt is cleared, and deletes '
+        + 'it when left empty', async () => {
         const first = await startChat({ provider: makeIdleProvider() });
         const vm = first.vm;
-        expect(vm.catalog.threads.map(meta => [meta.id, meta.title])).toEqual([[first.id, 'New chat']]);
+        expect(vm.catalog.getMeta(first.id)?.title).toBe('New chat');
+        expect(getThreadIds(vm)).toEqual([]);
+        first.setDraftText('u');
+        expect(getThreadIds(vm)).toEqual([first.id]);
+        first.setDraftText('');
+        expect(getThreadIds(vm)).toEqual([]);
+        expect(vm.active).toBe(first);
 
         const second = await vm.newThread();
-        await vi.waitFor(() => expect(getThreadIds(vm)).toEqual([second.id]));
+        await vi.waitFor(() => expect(vm.catalog.getMeta(first.id)).toBeUndefined());
         expect(vm.findThread(first.id)).toBeUndefined();
 
         second.setDraftText('unsent');
         const third = await vm.newThread();
-        expect(getThreadIds(vm).sort()).toEqual([second.id, third.id].sort());
+        expect(getThreadIds(vm)).toEqual([second.id]);
         await vm.select(second.id);
-        await vi.waitFor(() => expect(getThreadIds(vm)).toEqual([second.id]));
+        await vi.waitFor(() => expect(vm.catalog.getMeta(third.id)).toBeUndefined());
         expect(vm.catalog.getMeta(second.id)?.draftPreview).toBe('unsent');
+    });
+
+    it('lists a new chat while its first prompt runs', async () => {
+        const gate = makeGate();
+        const { provider } = makeScriptedProvider(async function* () {
+            await gate.promise;
+            yield* reply('Reply');
+        });
+        const thread = await startChat({ provider, autoTitle: false });
+        const run = thread.send('Hi');
+        expect(getThreadIds(thread.vm)).toEqual([thread.id]);
+        gate.open();
+        await run;
+        expect(getThreadIds(thread.vm)).toEqual([thread.id]);
+    });
+
+    it('deletes an empty chat that was selected when the app closed', async () => {
+        const options = makeRestartableOptions({ provider: makeSimpleProvider({}, () => 'Hi'), autoTitle: false });
+        const first = await startChat(options);
+        await first.send('Hi');
+        const empty = await first.vm.newThread();
+        const restarted = await restartChat(empty, options);
+        expect(restarted.id).toBe(first.id);
+        await vi.waitFor(async () => expect(await options.store!.getThreadMeta(empty.id)).toBeUndefined());
+    });
+
+    it('keeps an empty chat while an unlisted conversation shows, and deletes it on leaving that for '
+        + 'another chat', async () => {
+        const store = makeMemoryStore();
+        const first = await startChat({ provider: makeIdleProvider(), store });
+        const vm = first.vm;
+        first.setDraftText('first');
+        const empty = await vm.newThread();
+        await vm.openUnlisted({ id: 'page', title: 'Page', type: 'page' });
+        expect(vm.catalog.getMeta(empty.id)).toBeDefined();
+        await vm.select(first.id);
+        await vi.waitFor(async () => expect(await store.getThreadMeta(empty.id)).toBeUndefined());
     });
 
     it('keeps follow-ups and the unsent prompt across Stop and a restart, and resume() delivers them',

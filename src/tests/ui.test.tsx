@@ -870,7 +870,7 @@ describe('ThreadList rows', () => {
     it('show how long threads with turns have been idle', async () => {
         const now = Date.now();
         const vm = await makeVmWithThreads([
-            { title: 'new' },
+            { title: 'new', turnCount: 0, draftPreview: 'Unsent' },
             { title: 'recent', turnCount: 2, updatedAt: now - 89 * 60_000 },
             { title: 'old', turnCount: 2, updatedAt: now - 37 * 3_600_000 },
         ]);
@@ -962,6 +962,7 @@ describe('ThreadList rows', () => {
         const { container } = render(<ThreadList vm={vm} />);
         fireEvent.click(screen.getByRole('button', { name: 'New chat in alpha' }));
         await waitFor(() => expect(vm.active?.workingFolder).toBe('/w/alpha'));
+        act(() => vm.active!.setDraftText('Hi'));
         expect(getThreadRow(container, 'New chat')).toHaveClass('arc-active');
         expect(vm.catalog.getMeta('t1')?.workingFolder).toBe('/w/beta');
         expect(screen.getByRole('button', { name: /alpha.*▾/ })).toHaveAttribute('aria-expanded', 'true');
@@ -1008,26 +1009,26 @@ describe('ThreadList rows', () => {
         }
     });
 
-    it('show a new conversation as an ordinary row, deleted once left empty but kept with an unsent prompt',
-        async () => {
+    it('show a new conversation once its prompt is started, deleted once left empty but kept with an '
+        + 'unsent prompt', async () => {
         const vm = await startVm({ provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false });
         const { container } = render(<LeftSidebar vm={vm} />);
         const first = vm.active!;
+        expect(getSectionsAndTitles(container)).toEqual([]);
+        act(() => first.setDraftText('first'));
         expect(getSectionsAndTitles(container)).toEqual(['New chat']);
         expect(getRow(first.id)).toHaveClass('arc-active');
-        act(() => first.setDraftText('first'));
         expect(getRow(first.id)).toHaveClass('arc-has-draft');
 
         fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
         await waitFor(() => expect(vm.active?.id).not.toBe(first.id));
         const second = vm.activeId!;
-        expect(getSectionsAndTitles(container)).toEqual(['New chat', 'New chat']);
-        expect(getRow(second)).toHaveClass('arc-active');
-        expect(getRow(second)).not.toHaveClass('arc-has-draft');
+        expect(getSectionsAndTitles(container)).toEqual(['New chat']);
+        expect(getRow(first.id)).not.toHaveClass('arc-active');
 
         fireEvent.click(getRow(first.id));
-        await waitFor(() => expect(getSectionsAndTitles(container)).toEqual(['New chat']));
-        expect(vm.catalog.getMeta(second)).toBeUndefined();
+        await waitFor(() => expect(vm.catalog.getMeta(second)).toBeUndefined());
+        expect(getSectionsAndTitles(container)).toEqual(['New chat']);
         expect(getRow(first.id)).toHaveClass('arc-active');
         expect(vm.active!.draftText).toBe('first');
 
@@ -1258,7 +1259,7 @@ describe('ThreadList rows', () => {
         for (const [index, { turns, ...meta }] of metas.entries()) {
             const id = `t${index}`;
             await store.saveThreadMeta({
-                id, title: '', createdAt: 0, updatedAt: metas.length - index, turnCount: 0, ...meta,
+                id, title: '', createdAt: 0, updatedAt: metas.length - index, turnCount: 1, ...meta,
             });
             if (turns) {
                 await store.saveTurns(id, turns);

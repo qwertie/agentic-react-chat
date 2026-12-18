@@ -4,6 +4,9 @@ import type { SettingsStore } from '../store/settings-store.js';
 import type { ThreadMeta, ThreadSearchHit, ThreadStore, WorkspaceTools } from '../types.js';
 import { findFolderIconUrl } from './folder-icon.js';
 
+/** The type of conversations whose meta has no `type`: a chat with the agent. */
+export const DEFAULT_THREAD_TYPE = 'chat';
+
 /** Fields to change in a `ThreadMeta`, or a function of it that gets them (`undefined` changes
  *  nothing). */
 export type ThreadMetaChange =
@@ -17,6 +20,8 @@ export class ConversationCatalog {
     /** The store, in which conversations opened with `addUnlisted` stay in memory. */
     readonly store: ThreadStore;
     protected readonly state = makeReactiveState({
+        /** The listed conversations, including empty ones. */
+        stored: [] as readonly ThreadMeta[],
         threads: [] as readonly ThreadMeta[],
         metas: {} as Readonly<Record<string, ThreadMeta>>,
         searchQuery: '',
@@ -40,7 +45,9 @@ export class ConversationCatalog {
         this.store = makeUnlistedOverlay(store, this.unlistedIds);
     }
 
-    /** The listed conversations, without subagents' (see `getSubagents`), in the store's order. */
+    /** The listed conversations, without subagents' (see `getSubagents`) and empty chats
+     *  (`isEmptyThread`), in the store's order. A new chat joins the list once its prompt is
+     *  started, and leaves it if the prompt is cleared before anything is sent. */
     get threads(): readonly ThreadMeta[] {
         return this.state.threads;
     }
@@ -114,7 +121,7 @@ export class ConversationCatalog {
             metas[meta.id] = meta;
         }
         this.state.metas = metas;
-        this.state.threads = threads.filter(thread => thread.parentId === undefined);
+        this.setStored(threads.filter(thread => thread.parentId === undefined));
     }
 
     /** Saves a new conversation's metadata and lists it (unless it is unlisted). */
@@ -154,13 +161,14 @@ export class ConversationCatalog {
         this.pendingPatches.set(id, (this.pendingPatches.get(id) ?? 0) + 1);
         try {
             await this.enqueueWrite(id, async () => {
-                const meta = await this.store.getThreadMeta(id);
+                // A deleted conversation is forgotten at once, so it mustn't come back here
+                const meta = this.deletingIds.has(id) ? undefined : await this.store.getThreadMeta(id);
                 const changes = meta && resolveChange(meta, change);
                 if (meta && changes) {
                     const next = { ...meta, ...changes };
                     await this.store.saveThreadMeta(next);
                     isChanged = true;
-                    if (this.pendingPatches.get(id) === 1) {
+                    if (this.pendingPatches.get(id) === 1 && !this.deletingIds.has(id)) {
                         this.remember(next);
                     }
                 }
@@ -212,7 +220,7 @@ export class ConversationCatalog {
             this.deletingIds.add(gone);
         }
         this.state.metas = metas;
-        this.state.threads = this.state.threads.filter(thread => thread.id !== id);
+        this.setStored(this.state.stored.filter(thread => thread.id !== id));
         try {
             await this.settleWrites(id);
             await this.store.deleteThread(id);
@@ -314,9 +322,14 @@ export class ConversationCatalog {
 
     private remember(meta: ThreadMeta): void {
         this.state.metas = { ...this.state.metas, [meta.id]: meta };
-        if (this.state.threads.some(thread => thread.id === meta.id)) {
-            this.state.threads = this.state.threads.map(thread => (thread.id === meta.id ? meta : thread));
+        if (this.state.stored.some(thread => thread.id === meta.id)) {
+            this.setStored(this.state.stored.map(thread => (thread.id === meta.id ? meta : thread)));
         }
+    }
+
+    private setStored(stored: readonly ThreadMeta[]): void {
+        this.state.stored = stored;
+        this.state.threads = stored.filter(meta => !isEmptyThread(meta));
     }
 
     private async search(): Promise<void> {
@@ -327,6 +340,13 @@ export class ConversationCatalog {
             this.state.searchHits = hits;
         }
     }
+}
+
+/** Whether conversation `meta` is a chat that has nothing yet (no turns, unsent prompt, follow-ups
+ *  or run) and that the user didn't archive. */
+export function isEmptyThread(meta: ThreadMeta): boolean {
+    return meta.turnCount === 0 && !meta.draftPreview && !meta.followups?.length && !meta.running && !meta.archived
+        && (meta.type ?? DEFAULT_THREAD_TYPE) === DEFAULT_THREAD_TYPE && meta.parentId === undefined;
 }
 
 function resolveChange(meta: ThreadMeta, change: ThreadMetaChange): Partial<Omit<ThreadMeta, 'id'>> | undefined {

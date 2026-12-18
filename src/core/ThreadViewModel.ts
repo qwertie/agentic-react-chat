@@ -7,13 +7,12 @@ import type {
 } from '../types.js';
 import type { ActiveConversation } from './ActiveConversation.js';
 import type { ArcViewModel } from './ArcViewModel.js';
+import { DEFAULT_THREAD_TYPE } from './ConversationCatalog.js';
 import type { HarnessModel } from './ModelCatalog.js';
 import { makeTerminalPane } from './panes.js';
 import { ThreadPanes } from './ThreadPanes.js';
 import { findContextTokens, getWithTurn, makeId } from './turn-recording.js';
 
-/** The `ThreadMeta.type` of conversations that don't say. */
-export const DEFAULT_THREAD_TYPE = 'chat';
 const PROMPT_TITLE_LENGTH = 50;
 const NO_FOLLOWUPS: readonly QueuedFollowup[] = [];
 

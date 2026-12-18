@@ -29,7 +29,13 @@ extend and replace pieces of it (`ArcViewModelOptions.make`, `hooks`, `protected
   library's components (e.g. `TreeList.renderItem`) wraps its output in `Observer`.
 - **New conversations are normal conversations** (no drafts map or `__new__` keys). New chat saves
   a conversation at once; leaving one that has no turns, unsent prompt or follow-ups deletes it,
-  except when the user goes to an unlisted conversation such as Settings, so Back returns to it.
+  except when the user goes to an unlisted conversation such as Settings, so Back returns to it
+  (it goes once another listed conversation is selected, since it stays `activeThread`).
+  `ConversationCatalog.threads` leaves such empty chats out (`isEmptyThread`), so a new chat
+  joins the list once its prompt is started and leaves it if the prompt is cleared. The user
+  asked for this; it is a filter rather than keeping new chats in memory until typed in, so that
+  nothing moves between stores while the prompt is being saved. Startup deletes the empty chat
+  selected last, which would otherwise stay hidden in the store.
 - **No selection sequence number.** Each `ThreadViewModel` loads into itself, and every navigation
   sets `activeId` synchronously when called (the catalog knows a new conversation before it is
   saved), so the latest navigation wins without counting.
