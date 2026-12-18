@@ -1240,7 +1240,9 @@ function renderInlineTokenCore(token: ArcToken, ctx: RenderContext, keyPrefix: s
             if (!note) {
                 return token.raw;
             }
-            return <FootnoteRef label={token.label} renderNote={() => renderBlockTokenList(note, noDecor, keyPrefix)} />;
+            return (
+                <FootnoteRef label={token.label} renderNote={() => renderBlockTokenList(note, noDecor, keyPrefix)} />
+            );
         }
 
         case 'inlineFootnote':

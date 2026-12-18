@@ -26,6 +26,8 @@
     --arc-question: #0d9488;
     --arc-context-bar-bg: #e2e8f0;
     --arc-repeat-bg: rgba(245, 158, 11, 0.08);
+    --arc-housekeeping-open-bg: rgba(250, 204, 21, 0.3);
+    --arc-housekeeping-confirmed-bg: rgba(16, 185, 129, 0.14);
     --arc-draft-bg: #fef9c3;
     --arc-draft-border: #eab308;
     --arc-draft-prompt-bg: rgba(250, 204, 21, 0.12);
@@ -895,8 +897,13 @@
 }
 
 .arc-infotip-icon:hover,
-.arc-infotip-icon:focus-visible {
+.arc-infotip-icon:focus-visible,
+.arc-infotip-error .arc-infotip-icon {
     opacity: 1;
+}
+
+.arc-infotip-error .arc-infotip-icon {
+    color: var(--arc-danger);
 }
 
 .arc-infotip-bubble {
@@ -1747,6 +1754,10 @@
     cursor: help;
 }
 
+.arc-footnote-ref-clickable {
+    cursor: pointer;
+}
+
 .arc-footnote-popover {
     position: fixed;
     z-index: 50;
@@ -1803,6 +1814,65 @@
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--arc-accent) 60%, transparent);
         background: color-mix(in srgb, var(--arc-accent) 25%, transparent);
     }
+}
+
+/* Housekeeping (makeHousekeepingPlugin): earlier text that the agent marked */
+.arc-hk-outdated,
+.arc-hk-done {
+    opacity: 0.5;
+}
+
+.arc-hk-wrong {
+    opacity: 0.5;
+    text-decoration: line-through;
+}
+
+.arc-hk-open {
+    background: var(--arc-housekeeping-open-bg);
+    border-radius: 3px;
+}
+
+.arc-hk-confirmed {
+    background: var(--arc-housekeeping-confirmed-bg);
+    border-radius: 3px;
+}
+
+.arc-hk-replacement {
+    text-decoration: underline dotted var(--arc-accent);
+    text-underline-offset: 3px;
+}
+
+.arc-hk-missing {
+    text-decoration: underline wavy var(--arc-danger);
+    text-underline-offset: 3px;
+}
+
+.arc-hk-reveal {
+    padding: 0 3px;
+    border: none;
+    background: none;
+    color: var(--arc-accent);
+    cursor: pointer;
+    font: inherit;
+}
+
+.arc-hk-note,
+.arc-hk-tip {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.arc-hk-tip-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.arc-hk-tip-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
 }
 
 /* Tool Call Card, Question Card, HTML Links & Inline HTML.

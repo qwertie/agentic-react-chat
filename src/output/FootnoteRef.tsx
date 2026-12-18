@@ -9,6 +9,8 @@ export interface FootnoteRefProps {
     label: string;
     /** Renders the note, shown in a popover while the marker is hovered or focused. */
     renderNote: () => ReactNode;
+    /** Called when the marker is clicked, or activated with Enter. */
+    onClick?(): void;
 }
 
 const HIDE_DELAY_MS = 150;
@@ -28,8 +30,15 @@ export function FootnoteRef(p: FootnoteRefProps) {
     return (
         <sup
             ref={markerRef}
-            className="arc-footnote-ref"
+            className={p.onClick ? 'arc-footnote-ref arc-footnote-ref-clickable' : 'arc-footnote-ref'}
             tabIndex={0}
+            role={p.onClick ? 'button' : undefined}
+            onClick={p.onClick}
+            onKeyDown={p.onClick && (e => {
+                if (e.key === 'Enter') {
+                    p.onClick?.();
+                }
+            })}
             aria-describedby={shown ? popoverId : undefined}
             onMouseEnter={() => setActive('hovered', true)}
             onMouseLeave={() => setActive('hovered', false)}

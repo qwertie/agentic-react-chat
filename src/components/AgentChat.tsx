@@ -7,6 +7,7 @@ import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../i18n.js';
 import { OverhangSplitPane } from '../layout/OverhangSplitPane.js';
 import { SplitPane } from '../layout/SplitPane.js';
+import { makeHousekeepingPlugin } from '../plugins/housekeeping-plugin.js';
 import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
 import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
@@ -44,6 +45,8 @@ export interface AgentChatProps {
     /** Shorthand for `harnesses: [makeApiHarness(provider)]`. */
     provider?: InferenceProvider;
     store?: ThreadStore;
+    /** The conversation's plugins when there is no `vm` (default: `makeQuestionPlugin`,
+     *  `makeHtmlPreviewPlugin` and `makeHousekeepingPlugin`). */
     plugins?: readonly ToolPlugin[];
     systemPrompt?: SystemPromptConfig;
     autoTitle?: 'auto' | boolean;
@@ -107,7 +110,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
             harnesses: p.harnesses,
             provider: p.provider,
             store: p.store,
-            plugins: p.plugins ?? [makeQuestionPlugin(), makeHtmlPreviewPlugin()],
+            plugins: p.plugins ?? [makeQuestionPlugin(), makeHtmlPreviewPlugin(), makeHousekeepingPlugin()],
             systemPrompt: p.systemPrompt,
             autoTitle: p.autoTitle,
             terminals: p.terminals,

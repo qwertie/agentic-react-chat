@@ -66,6 +66,9 @@ export * from './output/work-groups.js';
 
 export * from './plugins/question-plugin.js';
 export * from './plugins/html-preview-plugin.js';
+export * from './plugins/housekeeping-plugin.js';
+export * from './plugins/housekeeping-parser.js';
+export * from './plugins/housekeeping-triggers.js';
 export * from './plugins/remote-workspace.js';
 export * from './plugins/mcp-plugin.js';
 export * from './plugins/thread-list-plugin.js';

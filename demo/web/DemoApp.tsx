@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-    AgentChat, autoTheme, CLAUDE_CODE_ICON, CODEX_ICON, makeAnthropicProvider, makeApiHarness, makeHtmlPreviewPlugin,
-    makeOpenAIProvider, makeQuestionPlugin, makeRemoteHarnesses, makeRemoteStore, makeRemoteTerminals,
-    makeRemoteWorkspacePlugin, type AgentHarness, type HarnessBilling, type InferenceProvider,
+    AgentChat, autoTheme, CLAUDE_CODE_ICON, CODEX_ICON, makeAnthropicProvider, makeApiHarness, makeHousekeepingPlugin,
+    makeHtmlPreviewPlugin, makeOpenAIProvider, makeQuestionPlugin, makeRemoteHarnesses, makeRemoteStore,
+    makeRemoteTerminals, makeRemoteWorkspacePlugin, type AgentHarness, type HarnessBilling, type InferenceProvider,
 } from 'agentic-react-chat';
 
 import {
@@ -14,7 +14,7 @@ import { DemoSettingsNotes, makeDemoSettingsTabs } from './DemoSettingsTabs.js';
 const store = makeRemoteStore({ url: API_PATHS.threads });
 const terminals = makeRemoteTerminals({ url: getSocketUrl(API_PATHS.terminals) });
 const plugins = [makeRemoteWorkspacePlugin({ baseUrl: API_PATHS.workspace }), makeQuestionPlugin(),
-    makeHtmlPreviewPlugin()];
+    makeHtmlPreviewPlugin(), makeHousekeepingPlugin()];
 
 /** The demo page: an `AgentChat` whose harnesses, conversations and working folders are on the
  *  demo server, plus the inference APIs enabled in the demo's settings. */

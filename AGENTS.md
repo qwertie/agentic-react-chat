@@ -1,13 +1,15 @@
 # agentic-react-chat
 
-This repo holds a modular, stylable, reactive React library for building agentic chat interfaces:
+This repo holds ARC (short for agentic-react-chat), a modular, stylable, reactive React library for
+building agentic chat interfaces:
 `AgentChat`, `ThreadList`, `ThreadTranscript`, `BlockList`, `MarkdownView`, `Composer`, `ModelPicker`, `QuestionCard`,
 `RightPanel`, `FreshRightSidebarMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`,
 `SearchTab`, `ContextMeter`, `SplitPane`, `OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`,
 `Tabs`, `TerminalView`, `PaneGroup`, `ArcViewModel` (with `ConversationCatalog`, `ThreadViewModel`,
 `ActiveConversation`, `TurnRunner`, `ModelCatalog`, `ThreadPanes`), terminals (`makeRemoteTerminals`, `makeTerminalHost`),
 inference provider plugins (OpenAI & Anthropic built in), tool and workspace plugins (browser
-QuickJS/IndexedDB sandbox and remote/desktop workspace), output plugins, adornments, and pluggable
+QuickJS/IndexedDB sandbox and remote/desktop workspace), output plugins, transcript decorators
+(e.g. the repeat detector and `makeHousekeepingPlugin`), adornments, and pluggable
 storage and translation.
 
 ## Architecture & Conventions

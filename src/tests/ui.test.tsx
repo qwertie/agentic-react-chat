@@ -323,14 +323,35 @@ describe('AgentChat end-to-end UI', () => {
     });
 
     it('shows an InfoTip bubble while its icon is focused or hovered', () => {
+        vi.useFakeTimers();
         render(<InfoTip>Help text</InfoTip>);
         const icon = screen.getByRole('img', { name: 'More information' });
         fireEvent.focus(icon);
         expect(screen.getByRole('tooltip')).toHaveTextContent('Help text');
         fireEvent.blur(icon);
+        act(() => vi.advanceTimersByTime(200));
         expect(screen.queryByRole('tooltip')).toBeNull();
         fireEvent.mouseEnter(icon);
         expect(icon).toHaveAccessibleDescription('Help text');
+        vi.useRealTimers();
+    });
+
+    it('keeps an InfoTip bubble open while the pointer moves into it, so its buttons can be clicked', () => {
+        vi.useFakeTimers();
+        const onClick = vi.fn();
+        const { container } = render(
+            <InfoTip variant="error"><button type="button" onClick={onClick}>Retry</button></InfoTip>,
+        );
+        const tip = container.querySelector('.arc-infotip')!;
+        fireEvent.mouseEnter(tip);
+        fireEvent.mouseLeave(tip);
+        act(() => vi.advanceTimersByTime(50));
+        fireEvent.mouseEnter(tip);
+        act(() => vi.advanceTimersByTime(200));
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(onClick).toHaveBeenCalled();
+        expect(screen.getByRole('img', { name: 'Error' })).toBeInTheDocument();
+        vi.useRealTimers();
     });
 
     it('Bug_2026_12_infoTipFocus keeps focused help open when the pointer leaves', () => {

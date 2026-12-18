@@ -52,7 +52,8 @@ describe('makeRepeatDetector', () => {
             turn('t1', 'This short phrase repeats. One two three four five six seven.'),
             turn('t2', 'This short phrase repeats here. One two three four five six seven.'),
         ];
-        const marks = makeRepeatDetector({ minWords: 7, minChars: 35 }).decorateTranscript(makeDecorationContext(turns));
+        const detector = makeRepeatDetector({ minWords: 7, minChars: 35 });
+        const marks = detector.decorateTranscript(makeDecorationContext(turns));
         expect(marks.get('t2') ?? []).toEqual([]);
     });
 
@@ -443,7 +444,8 @@ describe('MarkdownView', () => {
         expect(marked.map(el => el.textContent).join('')).toBe('cleanup hook only when');
         expect(marked[0]).toHaveAttribute('title', 'Done');
         expect(marked[0]).toHaveAttribute('data-decoration-id', 'd1');
-        expect(container.querySelector('p')?.textContent).toBe('Use the cleanup hook only when† needed. Next sentence.');
+        expect(container.querySelector('p')?.textContent)
+            .toBe('Use the cleanup hook only when† needed. Next sentence.');
     });
 
     it('draws a decoration\'s replacement instead of its range, and later decorations inside earlier ones', () => {
@@ -475,7 +477,7 @@ describe('MarkdownView', () => {
         expect(inQuote).toBe('text\ngoes');
     });
 
-    it('draws what follows a decoration after the Markdown that closes it, and offsets ranges by decorationOffset', () => {
+    it('draws what follows a decoration after the Markdown that closes it, offsetting by decorationOffset', () => {
         const text = 'Say **it twice**. Done';
         const offset = 100;
         const marker = <sup data-testid="marker">†</sup>;

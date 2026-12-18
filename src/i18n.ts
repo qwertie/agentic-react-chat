@@ -25,6 +25,12 @@ export function setTranslations(catalog: Catalog, language: Language) {
     activeLanguage = language;
 }
 
+/** Gets the language set by `setTranslations` (default: `'en'`), e.g. to adapt a system prompt
+ *  to the UI's language. */
+export function getLanguage(): Language {
+    return activeLanguage;
+}
+
 /** Plugs a host app's translation function (e.g. Strataq's `t`) into every library component. */
 export function setTranslator(fn: TranslatorFn | undefined) {
     customTranslator = fn;
