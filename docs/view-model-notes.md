@@ -8,7 +8,7 @@ Why the view-model layer looks the way it does (December 2026), for later work o
 extend and replace pieces of it (`ArcViewModelOptions.make`, `hooks`, `protected` internals):
 
 - **`ArcViewModel`** (the outermost; holds the parts, navigation and app-wide settings).
-- **`ConversationCatalog`**: conversations' metadata, search, ordered metadata writes. `patch`
+- **`ThreadCatalog`**: conversations' metadata, search, ordered metadata writes. `patch`
   applies a change in memory at once, so follow-ups (stored in `ThreadMeta.followups`) can be taken
   synchronously while their write waits.
 - **`ThreadViewModel`**: one per conversation in use (what a visible conversation needs).
@@ -31,7 +31,7 @@ extend and replace pieces of it (`ArcViewModelOptions.make`, `hooks`, `protected
   a conversation at once; leaving one that has no turns, unsent prompt or follow-ups deletes it,
   except when the user goes to an unlisted conversation such as Settings, so Back returns to it
   (it goes once another listed conversation is selected, since it stays `activeThread`).
-  `ConversationCatalog.threads` leaves such empty chats out (`isEmptyThread`), so a new chat
+  `ThreadCatalog.threads` leaves such empty chats out (`isEmptyThread`), so a new chat
   joins the list once its prompt is started and leaves it if the prompt is cleared. The user
   asked for this; it is a filter rather than keeping new chats in memory until typed in, so that
   nothing moves between stores while the prompt is being saved. Startup deletes the empty chat

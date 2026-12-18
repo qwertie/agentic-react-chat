@@ -44,7 +44,7 @@ export * from './store/settings-store.js';
 export * from './core/system-prompt.js';
 export * from './core/ArcViewModel.js';
 export * from './core/ActiveConversation.js';
-export * from './core/ConversationCatalog.js';
+export * from './core/ThreadCatalog.js';
 export * from './core/ModelCatalog.js';
 export * from './core/ThreadViewModel.js';
 export * from './core/ThreadPanes.js';

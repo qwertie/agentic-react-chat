@@ -7,7 +7,7 @@ import type {
 } from '../types.js';
 import type { ActiveConversation } from './ActiveConversation.js';
 import type { ArcViewModel } from './ArcViewModel.js';
-import { DEFAULT_THREAD_TYPE } from './ConversationCatalog.js';
+import { DEFAULT_THREAD_TYPE } from './ThreadCatalog.js';
 import type { HarnessModel } from './ModelCatalog.js';
 import { makeTerminalPane } from './panes.js';
 import { ThreadPanes } from './ThreadPanes.js';

@@ -6,7 +6,7 @@ building agentic chat interfaces:
 `MarkdownView`, `PromptArea`, `ModelPicker`, `QuestionCard`,
 `RightSidebar`, `FreshRightSidebarMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`,
 `SearchTab`, `ContextMeter`, `SplitPane`, `OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`,
-`Tabs`, `TerminalView`, `PaneGroup`, `ArcViewModel` (with `ConversationCatalog`, `ThreadViewModel`,
+`Tabs`, `TerminalView`, `PaneGroup`, `ArcViewModel` (with `ThreadCatalog`, `ThreadViewModel`,
 `ActiveConversation`, `TurnRunner`, `ModelCatalog`, `ThreadPanes`), terminals (`makeRemoteTerminals`, `makeTerminalHost`),
 inference provider plugins (OpenAI & Anthropic built in), tool and workspace plugins (browser
 QuickJS/IndexedDB sandbox and remote/desktop workspace), output plugins, transcript decorators

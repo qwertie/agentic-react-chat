@@ -20,7 +20,7 @@ model that runs entirely in your browser.
   (`makeAnthropicProvider`) built in, preserving strict append-only multi-turn conversation history
   for local KV-cache prefix reuse.
 - **Replaceable view models:** `ArcViewModel` holds the app's parts: `SettingsStore` (with a
-  pluggable `SettingsStorage`), `ModelCatalog`, `ConversationCatalog` and `TurnRunner`, a
+  pluggable `SettingsStorage`), `ModelCatalog`, `ThreadCatalog` and `TurnRunner`, a
   `ThreadViewModel` per conversation in use (transcript window, unsent prompt, annotations, panes,
   model and folder) and an `ActiveConversation` per conversation whose agent is at work. Each part
   can be subclassed or replaced through `ArcViewModelOptions.make`, and `hooks` follow

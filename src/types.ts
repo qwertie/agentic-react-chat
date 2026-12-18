@@ -215,7 +215,7 @@ export interface ThreadMeta {
     /** Active working folder remembered for this thread. */
     workingFolder?: string;
     /** The git branch checked out in `workingFolder` when it was last looked up (see
-     *  `ConversationCatalog.refreshBranch`). */
+     *  `ThreadCatalog.refreshBranch`). */
     lastKnownBranch?: string;
     /** Harness, model and effort of the latest prompt, restored when the thread is selected. */
     harness?: string;
@@ -231,8 +231,8 @@ export interface ThreadMeta {
     unread?: boolean;
     /** When a snoozed conversation wakes up (ms since the epoch). */
     snoozedUntil?: number;
-    /** The conversation whose agent started this one, a subagent's. `ConversationCatalog.threads`
-     *  leaves such threads out (see `ConversationCatalog.getSubagents`). */
+    /** The conversation whose agent started this one, a subagent's. `ThreadCatalog.threads`
+     *  leaves such threads out (see `ThreadCatalog.getSubagents`). */
     parentId?: string;
     /** The subagent whose conversation this is, and the status of its latest run. */
     agent?: Pick<SubagentRecord, 'id' | 'name' | 'model' | 'status'>;

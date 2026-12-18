@@ -37,10 +37,6 @@ export interface ChatColors {
     housekeepingOpenBg?: string;
     /** Background of text that housekeeping marks as confirmed. */
     housekeepingConfirmedBg?: string;
-    /** Yellow-tinted background for the unsent "new conversation" draft item in `ThreadList`. */
-    draftThreadBg?: string;
-    /** Border color for the unsent "new conversation" draft item in `ThreadList`. */
-    draftThreadBorder?: string;
     /** Translucent tint for threads in `ThreadList` whose prompt area holds an unsent prompt; it is
      *  layered over the item's background, so the selection color shows through. */
     draftPromptBg?: string;
@@ -96,8 +92,6 @@ export const lightColors: ChatColors = {
     selectionMatchBg: 'rgba(37, 99, 235, 0.12)',
     housekeepingOpenBg: 'rgba(250, 204, 21, 0.3)',
     housekeepingConfirmedBg: 'rgba(16, 185, 129, 0.14)',
-    draftThreadBg: '#fef9c3',
-    draftThreadBorder: '#eab308',
     draftPromptBg: 'rgba(250, 204, 21, 0.12)',
     overhangShadow: '-6px 0 24px rgba(15, 23, 42, 0.14)',
 };
@@ -131,8 +125,6 @@ export const darkColors: ChatColors = {
     selectionMatchBg: 'rgba(96, 165, 250, 0.16)',
     housekeepingOpenBg: 'rgba(250, 204, 21, 0.2)',
     housekeepingConfirmedBg: 'rgba(52, 211, 153, 0.14)',
-    draftThreadBg: 'rgba(234, 179, 8, 0.18)',
-    draftThreadBorder: 'rgba(234, 179, 8, 0.45)',
     draftPromptBg: 'rgba(234, 179, 8, 0.07)',
     overhangShadow: '-8px 0 28px rgba(0, 0, 0, 0.45)',
 };
@@ -189,8 +181,6 @@ const COLOR_VAR_MAP: Record<Exclude<keyof ChatColors, 'colorScheme'>, string> = 
     selectionMatchBg: '--arc-selection-match-bg',
     housekeepingOpenBg: '--arc-housekeeping-open-bg',
     housekeepingConfirmedBg: '--arc-housekeeping-confirmed-bg',
-    draftThreadBg: '--arc-draft-bg',
-    draftThreadBorder: '--arc-draft-border',
     draftPromptBg: '--arc-draft-prompt-bg',
     overhangShadow: '--arc-overhang-shadow',
 };

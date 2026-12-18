@@ -137,7 +137,7 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
     return (
         <BlockList<TurnBlock, TurnRenderContext>
             handleRef={listRef}
-            className={cx('arc-message-list', p.className)}
+            className={cx('arc-thread-transcript', p.className)}
             style={p.style}
             blocks={blocks}
             plugins={plugins}

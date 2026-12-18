@@ -16,7 +16,7 @@ export type ThreadMetaChange =
 /** The stored conversations' metadata: the list of conversations (without subagents'), search,
  *  and changes to metadata. Changes to one conversation's metadata are written in order, and
  *  `getMeta` sees each change as soon as it is written. */
-export class ConversationCatalog {
+export class ThreadCatalog {
     /** The store, in which conversations opened with `addUnlisted` stay in memory. */
     readonly store: ThreadStore;
     protected readonly state = makeReactiveState({
@@ -64,15 +64,6 @@ export class ConversationCatalog {
     /** Whether `threads` and `searchHits` include archived conversations. */
     get showArchived(): boolean {
         return this.settings.get('showArchived', false);
-    }
-
-    /** Whether `ThreadList` groups conversations under their working folders. */
-    get groupByFolder(): boolean {
-        return this.settings.get('groupByFolder', false);
-    }
-
-    setGroupByFolder(enabled: boolean): void {
-        this.settings.set('groupByFolder', enabled);
     }
 
     /** The metadata of all known conversations, including subagents' and unlisted ones. */

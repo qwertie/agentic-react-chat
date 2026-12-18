@@ -11,7 +11,7 @@ import type {
 } from '../types.js';
 import { ActiveConversation, type FollowupMode } from './ActiveConversation.js';
 import { makeAutoTitleHooks } from './auto-title.js';
-import { ConversationCatalog, isEmptyThread } from './ConversationCatalog.js';
+import { ThreadCatalog, isEmptyThread } from './ThreadCatalog.js';
 import { ModelCatalog } from './ModelCatalog.js';
 import { makeSubagentPane } from './panes.js';
 import { ThreadViewModel } from './ThreadViewModel.js';
@@ -65,7 +65,7 @@ export interface ArcViewModelOptions {
 export interface ArcFactories {
     settings?(storage: SettingsStorage): SettingsStore;
     models?(harnesses: readonly AgentHarness[], settings: SettingsStore): ModelCatalog;
-    catalog?(store: ThreadStore, settings: SettingsStore, workspace: WorkspaceTools | undefined): ConversationCatalog;
+    catalog?(store: ThreadStore, settings: SettingsStore, workspace: WorkspaceTools | undefined): ThreadCatalog;
     turnRunner?(vm: ArcViewModel): TurnRunner;
     thread?(vm: ArcViewModel, threadId: string): ThreadViewModel;
     conversation?(vm: ArcViewModel, threadId: string): ActiveConversation;
@@ -94,7 +94,7 @@ export interface NewThreadOptions {
 export class ArcViewModel {
     readonly settings: SettingsStore;
     readonly models: ModelCatalog;
-    readonly catalog: ConversationCatalog;
+    readonly catalog: ThreadCatalog;
     readonly runner: TurnRunner;
     readonly plugins: readonly ToolPlugin[];
     readonly systemPrompt: SystemPromptConfig | undefined;
@@ -126,7 +126,7 @@ export class ArcViewModel {
         this.workspace = this.plugins.find(plugin => plugin.workspace)?.workspace;
         const store = options.store ?? (typeof indexedDB !== 'undefined' ? makeIndexedDBStore() : makeMemoryStore());
         this.catalog = make.catalog?.(store, this.settings, this.workspace)
-            ?? new ConversationCatalog(store, this.settings, this.workspace);
+            ?? new ThreadCatalog(store, this.settings, this.workspace);
         this.systemPrompt = options.systemPrompt;
         this.terminals = options.terminals;
         this.hooks = [makeAutoTitleHooks(), ...options.hooks ?? []];
@@ -140,7 +140,7 @@ export class ArcViewModel {
 
     /** Loads settings, models and conversations, and selects the conversation that was selected
      *  last time (else the latest, else a new one). An empty chat selected last time is deleted
-     *  rather than selected, since `ConversationCatalog.threads` leaves it out. */
+     *  rather than selected, since `ThreadCatalog.threads` leaves it out. */
     async init(): Promise<void> {
         await this.settings.load();
         const models = this.models.load();

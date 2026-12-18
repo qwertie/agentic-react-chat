@@ -61,7 +61,7 @@ describe('AgentChat end-to-end UI', () => {
 
         const { container } = render(<AgentChat vm={vm} />);
         const textarea = screen.getByRole('textbox', { name: /message/i });
-        expect(textarea.closest('.arc-message-list')).toBeTruthy();
+        expect(textarea.closest('.arc-thread-transcript')).toBeTruthy();
         fireEvent.change(textarea, { target: { value: 'Hi agent' } });
         fireEvent.keyDown(textarea, { key: 'Enter' });
 
@@ -318,7 +318,7 @@ describe('AgentChat end-to-end UI', () => {
         await writer.active!.send('test');
         const reader = await startVm(options);
         const { container } = render(<AgentChat vm={reader} />);
-        expect(container.querySelector('.arc-message-list')?.textContent).toMatch(/test.*Before.*example.*After/s);
+        expect(container.querySelector('.arc-thread-transcript')?.textContent).toMatch(/test.*Before.*example.*After/s);
         for (const paragraph of ['Before', 'After']) {
             const block = screen.getByText(paragraph, { selector: '.arc-md-p' }).closest('.arc-block')!;
             fireEvent.mouseEnter(block);
@@ -592,7 +592,7 @@ describe('AgentChat end-to-end UI', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
         expect(await screen.findByRole('region', { name: 'Settings' })).toHaveTextContent('Custom setting');
-        expect(container.querySelector('.arc-message-list')).toBeNull();
+        expect(container.querySelector('.arc-thread-transcript')).toBeNull();
         expect(container.querySelector('.arc-active')).toBeNull();
         fireEvent.click(screen.getByRole('switch', { name: 'Generate titles' }));
         expect(vm.autoTitleEnabled).toBe(true);
@@ -607,7 +607,7 @@ describe('AgentChat end-to-end UI', () => {
         expect(vm.followupMode).toBe('soon');
 
         fireEvent.click(container.querySelector('.arc-thread-item')!);
-        await waitFor(() => expect(container.querySelector('.arc-message-list')).toBeTruthy());
+        await waitFor(() => expect(container.querySelector('.arc-thread-transcript')).toBeTruthy());
         expect(container.querySelector('.arc-thread-item')).toHaveClass('arc-active');
     });
 
