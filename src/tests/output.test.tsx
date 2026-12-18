@@ -488,7 +488,9 @@ describe('MarkdownView', () => {
         );
         expect(container.querySelector('strong .m')).toHaveTextContent('it twice');
         expect(container.querySelector('p')?.textContent).toBe('Say it twice†. Done');
-        expect(screen.getByTestId('marker').previousElementSibling?.tagName).toBe('STRONG');
+        const after = screen.getByTestId('marker').parentElement;
+        expect(after).toHaveClass('arc-decoration-after');
+        expect(after?.previousElementSibling?.tagName).toBe('STRONG');
     });
 
     it('shows footnote definitions collapsed in place and their notes on hovering a reference', () => {

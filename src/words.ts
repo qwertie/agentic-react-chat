@@ -22,3 +22,39 @@ export function extractWords(text: string): IndexedWord[] {
     }
     return out;
 }
+
+/** Text normalized for loose matching, and the offset in the original text of each character. */
+export interface LooseText {
+    text: string;
+    offsets: number[];
+}
+
+/** Characters that loose matching skips: Markdown markers and escapes. */
+const SKIPPED_CHARS = '`*_~\\';
+const QUOTE_CHARS: Readonly<Record<string, string>> = { '‘': "'", '’': "'", '‚': "'", '“': '"', '”': '"', '„': '"' };
+
+/** Normalizes `text` for loose matching: lowercase, spacing collapsed to single spaces, quotes
+ *  straightened, and Markdown markers removed. */
+export function makeLooseText(text: string): LooseText {
+    let out = '';
+    const offsets: number[] = [];
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (SKIPPED_CHARS.includes(char)) {
+            continue;
+        }
+        if (/\s/.test(char)) {
+            if (out.length > 0 && !out.endsWith(' ')) {
+                out += ' ';
+                offsets.push(i);
+            }
+            continue;
+        }
+        const lower = (QUOTE_CHARS[char] ?? char).toLowerCase();
+        out += lower;
+        for (let k = 0; k < lower.length; k++) {
+            offsets.push(i);
+        }
+    }
+    return { text: out, offsets };
+}

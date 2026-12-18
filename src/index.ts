@@ -4,6 +4,7 @@
 
 export * from './types.js';
 export * from './reactivity.js';
+export * from './selection.js';
 export * from './i18n.js';
 export * from './time-spec.js';
 export * from './styles.js';

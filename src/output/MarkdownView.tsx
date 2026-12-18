@@ -279,6 +279,10 @@ export const MarkdownView = reactive(function MarkdownView(p: MarkdownViewProps)
     );
 });
 
+/** The class of the span around what follows a decoration (`TextDecoration.after`), e.g. a footnote
+ *  marker, which isn't part of the text. */
+export const DECORATION_AFTER_CLASS = 'arc-decoration-after';
+
 /** Draws plain `text` (not Markdown) with decorations over ranges of it. */
 export function DecoratedText(p: { text: string; decorations?: readonly TextDecoration[] }) {
     if (!p.decorations || p.decorations.length === 0) {
@@ -1415,7 +1419,8 @@ function renderAftersUpTo(decor: DecorationCursor, offset: number, keyPrefix: st
     for (const { deco, end } of decor.decorations) {
         if (end <= offset && deco.after !== undefined && !decor.shownAfter.has(deco)) {
             decor.shownAfter.add(deco);
-            afters.push(<React.Fragment key={`${keyPrefix}-${afters.length}`}>{deco.after}</React.Fragment>);
+            afters.push(
+                <span key={`${keyPrefix}-${afters.length}`} className={DECORATION_AFTER_CLASS}>{deco.after}</span>);
         }
     }
     return afters.length > 0 ? afters : null;

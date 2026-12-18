@@ -31,6 +31,8 @@ export interface ChatColors {
     contextBarBg?: string;
     /** Background tint for detected repeated phrases. */
     repeatBg?: string;
+    /** Background of the occurrences of the selected text in the transcript. */
+    selectionMatchBg?: string;
     /** Background of text that housekeeping marks as still open (`makeHousekeepingPlugin`). */
     housekeepingOpenBg?: string;
     /** Background of text that housekeeping marks as confirmed. */
@@ -91,6 +93,7 @@ export const lightColors: ChatColors = {
     question: '#0d9488',
     contextBarBg: '#e2e8f0',
     repeatBg: 'rgba(245, 158, 11, 0.08)',
+    selectionMatchBg: 'rgba(37, 99, 235, 0.12)',
     housekeepingOpenBg: 'rgba(250, 204, 21, 0.3)',
     housekeepingConfirmedBg: 'rgba(16, 185, 129, 0.14)',
     draftThreadBg: '#fef9c3',
@@ -125,6 +128,7 @@ export const darkColors: ChatColors = {
     question: '#2dd4bf',
     contextBarBg: '#222',
     repeatBg: 'rgba(251, 191, 36, 0.07)',
+    selectionMatchBg: 'rgba(96, 165, 250, 0.16)',
     housekeepingOpenBg: 'rgba(250, 204, 21, 0.2)',
     housekeepingConfirmedBg: 'rgba(52, 211, 153, 0.14)',
     draftThreadBg: 'rgba(234, 179, 8, 0.18)',
@@ -182,6 +186,7 @@ const COLOR_VAR_MAP: Record<Exclude<keyof ChatColors, 'colorScheme'>, string> = 
     question: '--arc-question',
     contextBarBg: '--arc-context-bar-bg',
     repeatBg: '--arc-repeat-bg',
+    selectionMatchBg: '--arc-selection-match-bg',
     housekeepingOpenBg: '--arc-housekeeping-open-bg',
     housekeepingConfirmedBg: '--arc-housekeeping-confirmed-bg',
     draftThreadBg: '--arc-draft-bg',

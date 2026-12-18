@@ -1,5 +1,5 @@
 import type { ChatTurn } from '../types.js';
-import { extractWords, type IndexedWord } from '../words.js';
+import { extractWords, makeLooseText, type IndexedWord, type LooseText } from '../words.js';
 
 /** A range of a turn's text (`ChatTurn.content`) that a search found. */
 export interface TranscriptMatch {
@@ -22,15 +22,6 @@ export interface TranscriptSearchOptions {
     isExcluded?(turn: ChatTurn, start: number, end: number): boolean;
 }
 
-/** Text normalized for loose matching, and the offset in the original text of each character. */
-interface LooseText {
-    text: string;
-    offsets: number[];
-}
-
-/** Characters that loose matching skips: Markdown markers and escapes. */
-const SKIPPED_CHARS = '`*_~\\';
-const QUOTE_CHARS: Readonly<Record<string, string>> = { '‘': "'", '’': "'", '‚': "'", '“': '"', '”': '"', '„': '"' };
 /** Punctuation that ends a sentence or a line, which a closest match doesn't extend across. */
 const SENTENCE_BREAK_RE = /[.!?:;\n]/;
 
@@ -222,32 +213,6 @@ function getWords(turn: ChatTurn): IndexedWord[] {
     const words = extractWords(turn.content);
     turnWords.set(turn, { content: turn.content, words });
     return words;
-}
-
-/** Normalizes `text` for loose matching: lowercase, spacing collapsed to single spaces, quotes
- *  straightened, and Markdown markers removed. */
-function makeLooseText(text: string): LooseText {
-    let out = '';
-    const offsets: number[] = [];
-    for (let i = 0; i < text.length; i++) {
-        const char = text[i];
-        if (SKIPPED_CHARS.includes(char)) {
-            continue;
-        }
-        if (/\s/.test(char)) {
-            if (out.length > 0 && !out.endsWith(' ')) {
-                out += ' ';
-                offsets.push(i);
-            }
-            continue;
-        }
-        const lower = (QUOTE_CHARS[char] ?? char).toLowerCase();
-        out += lower;
-        for (let k = 0; k < lower.length; k++) {
-            offsets.push(i);
-        }
-    }
-    return { text: out, offsets };
 }
 
 function countWords(words: readonly string[]): Map<string, number> {

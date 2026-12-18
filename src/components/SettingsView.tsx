@@ -12,6 +12,9 @@ import { Tabs } from '../widgets/Tabs.js';
 import { getHarnessName } from './ModelPicker.js';
 import { ModelSettings } from './ModelSettings.js';
 import { SettingSelect, SettingToggle } from './SettingControls.js';
+import {
+    getSelectionHighlightMode, SELECTION_HIGHLIGHT_SETTING, type SelectionHighlightMode,
+} from './ThreadTranscript.js';
 
 const DEFAULT_PLUGINS = makeDefaultThreadListPlugins();
 
@@ -60,6 +63,15 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
                     { value: 'now', label: t('Send immediately (interrupt tool calls)') },
                 ]}
                 onChange={mode => vm.setFollowupMode(mode)} />
+            <SettingSelect<SelectionHighlightMode> label={t('Highlight selected text elsewhere')}
+                value={getSelectionHighlightMode(vm.settings)}
+                info={t('Faintly highlights where else the conversation has the text you select, e.g. in the prompt.')}
+                options={[
+                    { value: 'loose', label: t('Ignoring case and formatting') },
+                    { value: 'exact', label: t('Exact matches only') },
+                    { value: 'off', label: t('Off') },
+                ]}
+                onChange={mode => vm.settings.set(SELECTION_HIGHLIGHT_SETTING, mode)} />
             {(p.threadListPlugins ?? DEFAULT_PLUGINS).map(plugin => plugin.renderSettings?.(vm))}
             {vm.plugins.map(plugin => (
                 <React.Fragment key={plugin.id}>{plugin.renderSettings?.(vm.settings)}</React.Fragment>

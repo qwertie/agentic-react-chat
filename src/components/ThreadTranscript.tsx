@@ -1,12 +1,15 @@
-import React, { useMemo, useRef, type ReactNode } from 'react';
+import React, { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../i18n.js';
+import { DECORATION_AFTER_CLASS } from '../output/MarkdownView.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
 import { decomposeTurns, type TurnBlock } from '../output/turn-blocks.js';
 import { makeTurnPlugins, type TurnRenderContext } from '../output/turn-renderers.js';
 import { reactive } from '../reactivity.js';
+import { highlightSelectionMatches } from '../selection.js';
+import type { SettingsStore } from '../store/settings-store.js';
 import { cx } from '../styles.js';
 import type {
     ChatTurn, MarkdownRenderers, OutputPlugin, PartStyle, TextDecoration, ToolCallRecord, ToolPlugin,
@@ -30,6 +33,10 @@ export interface ThreadTranscriptProps extends PartStyle {
     decorators?: readonly TranscriptDecorator[];
     /** Whether to mark text repeated from earlier turns (`makeRepeatDetector`; default: true). */
     enableRepeatDetector?: boolean;
+    /** Whether to highlight, wherever it occurs in the transcript, the text selected anywhere in
+     *  the page, e.g. in the prompt (`highlightSelectionMatches`; default: true). The setting
+     *  `SELECTION_HIGHLIGHT_SETTING` chooses how, or turns it off. */
+    enableSelectionHighlights?: boolean;
     onClickPath?(path: string, line?: number): void;
     onClickSymbol?(symbol: string): void;
     /** Content before the transcript, e.g. a `ChatToolbar` that pins itself to the scroll area's top. */
@@ -53,6 +60,20 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
     const shownRef = useRef<{ decorations: ReadonlyMap<string, readonly TextDecoration[]>; blocks: TurnBlock[] }>(
         undefined);
     const repeatDetector = useMemo(() => makeRepeatDetector(), []);
+    const selectionMatching = p.enableSelectionHighlights === false ? 'off' : getSelectionHighlightMode(vm.settings);
+    // Highlights only in what the list has drawn (not offscreen blocks, nor reasoning and tool
+    // output in collapsed groups), so a search takes little time however long the conversation is
+    useEffect(() => {
+        const element = listRef.current?.getElement();
+        return element && selectionMatching !== 'off'
+            ? highlightSelectionMatches(element, {
+                name: SELECTION_HIGHLIGHT_NAME,
+                matching: selectionMatching,
+                scope: '.arc-list-block',
+                skip: SELECTION_SKIPPED,
+            })
+            : undefined;
+    }, [selectionMatching]);
     const turns = thread.turns;
     const isReadOnly = thread.isSubagent;
     const isStreaming = isReadOnly ? thread.meta?.agent?.status === 'running' : thread.isBusy;
@@ -168,6 +189,25 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
     }
 });
 
+/** The setting (in `SettingsStore`) of how `ThreadTranscript` finds the selected text: `'loose'`
+ *  (the default), `'exact'` or `'off'` (see `SelectionHighlightMode`). */
+export const SELECTION_HIGHLIGHT_SETTING = 'selectionHighlight';
+
+/** How `ThreadTranscript` finds the text selected in the page to highlight it: loosely (ignoring
+ *  case, spacing and Markdown markers), exactly, or not at all. */
+export type SelectionHighlightMode = 'loose' | 'exact' | 'off';
+
+/** Gets `SELECTION_HIGHLIGHT_SETTING`. */
+export function getSelectionHighlightMode(settings: SettingsStore): SelectionHighlightMode {
+    const mode = settings.get(SELECTION_HIGHLIGHT_SETTING, 'loose');
+    return mode === 'exact' || mode === 'off' ? mode : 'loose';
+}
+
+/** The name of the highlight of the selected text, styled by `::highlight(arc-selection-match)`. */
+const SELECTION_HIGHLIGHT_NAME = 'arc-selection-match';
+/** The elements to leave out of the text when searching for the selected text: buttons, footnote
+ *  markers and what decorations draw after their text. */
+const SELECTION_SKIPPED = `button, .arc-footnote-ref, .${DECORATION_AFTER_CLASS}`;
 const PATH_LINE_RE = /^(.*?):(\d+)(?::\d+)?$/;
 const FLASH_MS = 1500;
 const NO_DECORATIONS = new Map<string, readonly TextDecoration[]>();

@@ -56,6 +56,8 @@ export interface BlockListHandle {
     /** Scrolls to the block with `key`, expanding the groups it's in, and centers the element in
      *  it that `findTarget` finds (default: the whole block). */
     scrollToBlock(key: string, findTarget?: (block: HTMLElement) => HTMLElement | undefined): void;
+    /** Gets the list's scrolling element, which holds the blocks (`.arc-list-block`). */
+    getElement(): HTMLElement | null;
 }
 
 /** Props for `BlockList`. */
@@ -128,7 +130,7 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
 
     const blocksRef = useRef(p.blocks);
     blocksRef.current = p.blocks;
-    useImperativeHandle(p.handleRef, () => ({ scrollToBlock }));
+    useImperativeHandle(p.handleRef, () => ({ scrollToBlock, getElement: () => scrollRef.current }));
 
     // After every render: keep the prepended blocks from moving the view, or follow new content
     useIsoLayoutEffect(() => {

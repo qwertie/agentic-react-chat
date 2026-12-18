@@ -6,6 +6,7 @@ import { AgentChat } from '../components/AgentChat.js';
 import { Composer } from '../components/Composer.js';
 import { SettingsView } from '../components/SettingsView.js';
 import { ThreadList } from '../components/ThreadList.js';
+import { SELECTION_HIGHLIGHT_SETTING } from '../components/ThreadTranscript.js';
 import type { PaneKinds } from '../components/pane-kinds.js';
 import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js';
 import { makeFilePane, makeHtmlPane } from '../core/panes.js';
@@ -25,6 +26,7 @@ import type {
 afterEach(() => {
     cleanup();
     localStorage.clear();
+    vi.unstubAllGlobals();
 });
 
 function makeMockProvider(replyText = 'See `src/app.ts` and `Widget`.'): InferenceProvider {
@@ -114,6 +116,57 @@ describe('AgentChat end-to-end UI', () => {
         act(() => reveal?.(vm.active!.turns[1].id, 'm-assistant'));
         expect(scrollIntoView.mock.contexts.at(-1)).toBe(container.querySelector('strong .x-mark'));
         expect(container.querySelector('strong .x-mark')).toHaveClass('arc-decoration-flash');
+    });
+
+    it('highlights the text selected in the prompt or the transcript, ignoring footnotes', async () => {
+        vi.stubGlobal('Highlight', class extends Set<AbstractRange> {});
+        vi.stubGlobal('CSS', { highlights: new Map<string, Set<AbstractRange>>() });
+        const footnoter: ToolPlugin = {
+            id: 'footnoter',
+            tools: [],
+            decorateTranscript: ctx => new Map(ctx.turns.filter(turn => turn.role === 'assistant').map(turn => {
+                const start = turn.content.indexOf('foo');
+                return [turn.id, [{ start, end: start + 3, after: <sup className="x-note">1</sup> }]];
+            })),
+        };
+        const vm = await startVm({
+            provider: makeMockProvider('First **foo** bar. Then foo  bar.'),
+            store: makeMemoryStore(),
+            autoTitle: false,
+            plugins: [footnoter],
+        });
+        const { container } = render(<AgentChat vm={vm} />);
+        await act(() => vm.active!.send('Say foo bar'));
+        await waitFor(() => expect(container.querySelector('.x-note')).not.toBeNull());
+        const matchTexts = () => Array.from(CSS.highlights.get('arc-selection-match') ?? [], range => `${range}`);
+
+        // In the prompt
+        const prompt = screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement;
+        fireEvent.change(prompt, { target: { value: 'foo bar' } });
+        prompt.focus();
+        prompt.setSelectionRange(0, 7);
+        fireEvent(document, new Event('selectionchange'));
+        await waitFor(() => expect(matchTexts()).toEqual(['foo bar', 'foo1 bar', 'foo  bar']));
+        // Searches again with the new setting, though the selection is the same
+        act(() => vm.settings.set(SELECTION_HIGHLIGHT_SETTING, 'exact'));
+        await waitFor(() => expect(matchTexts()).toEqual(['foo bar', 'foo1 bar']));
+        act(() => vm.settings.set(SELECTION_HIGHLIGHT_SETTING, 'loose'));
+
+        // In the transcript, across the footnote, which the highlights leave in place
+        prompt.blur();
+        const strong = container.querySelector('strong')!;
+        const range = document.createRange();
+        range.setStart(strong.querySelector('span')!.firstChild!, 0);
+        range.setEnd(strong.nextSibling!, 4);
+        document.getSelection()!.removeAllRanges();
+        document.getSelection()!.addRange(range);
+        fireEvent(document, new Event('selectionchange'));
+        await waitFor(() => expect(matchTexts()).toEqual(['foo bar', 'foo1 bar', 'foo  bar']));
+        expect(document.getSelection()!.toString()).toBe('foo1 bar');
+
+        document.getSelection()!.removeAllRanges();
+        fireEvent(document, new Event('selectionchange'));
+        await waitFor(() => expect(matchTexts()).toEqual([]));
     });
 
     it('retries a failed response from its error box', async () => {

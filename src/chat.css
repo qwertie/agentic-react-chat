@@ -26,6 +26,7 @@
     --arc-question: #0d9488;
     --arc-context-bar-bg: #e2e8f0;
     --arc-repeat-bg: rgba(245, 158, 11, 0.08);
+    --arc-selection-match-bg: rgba(37, 99, 235, 0.12);
     --arc-housekeeping-open-bg: rgba(250, 204, 21, 0.3);
     --arc-housekeeping-confirmed-bg: rgba(16, 185, 129, 0.14);
     --arc-draft-bg: #fef9c3;
@@ -1801,6 +1802,11 @@
     border-bottom: 1px dotted color-mix(in srgb, var(--arc-warning) 60%, transparent);
     border-radius: 3px;
     padding: 0 2px;
+}
+
+/* The occurrences of the selected text in the transcript (`highlightSelectionMatches`) */
+::highlight(arc-selection-match) {
+    background-color: var(--arc-selection-match-bg);
 }
 
 /* A decoration that `ThreadTranscript` scrolled to */
