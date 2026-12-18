@@ -20,6 +20,7 @@ export * from './widgets/place-popover.js';
 export * from './widgets/TerminalView.js';
 
 export * from './socket.js';
+export * from './words.js';
 export * from './terminals/terminal-types.js';
 export * from './terminals/terminal-protocol.js';
 export * from './terminals/remote-terminals.js';
@@ -49,6 +50,7 @@ export * from './core/ThreadPanes.js';
 export * from './core/TurnRunner.js';
 export * from './core/auto-title.js';
 export * from './core/panes.js';
+export * from './core/transcript-search.js';
 export * from './core/turn-recording.js';
 
 export * from './output/repeat-detector.js';
