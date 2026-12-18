@@ -1,4 +1,4 @@
-import type { SystemPromptConfig, ToolPlugin, WorkspaceAdapter } from '../types.js';
+import type { SystemPromptConfig, ToolPlugin, WorkspaceTools } from '../types.js';
 
 /** Default formatting guidance merged into the native system prompt. */
 export const DEFAULT_CALLOUT_GUIDANCE = [
@@ -17,7 +17,7 @@ export const DEFAULT_CALLOUT_GUIDANCE = [
 export function buildSystemPrompt(
     config: SystemPromptConfig | undefined,
     plugins: readonly ToolPlugin[],
-    workspace?: WorkspaceAdapter,
+    workspace?: WorkspaceTools,
 ): string {
     const fragments: string[] = [DEFAULT_CALLOUT_GUIDANCE];
     for (const plugin of plugins) {

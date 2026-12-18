@@ -14,19 +14,19 @@ export interface ChatToolbarProps {
 
 /** Buttons in the first row of the conversation (as `ThreadTranscriptProps.header`), at its top left
  *  and pinned there as it scrolls: they show or hide the BottomTray (if the view model has
- *  `terminals`) and the right panel. */
+ *  `terminals`) and the right sidebar. */
 export const ChatToolbar = reactive(function ChatToolbar(p: ChatToolbarProps) {
     const thread = p.thread;
     const config = useChatConfig();
     const trayOpen = thread.isBottomTrayOpen;
-    const panelOpen = thread.panes.isOpen('right');
+    const isSidebarOpen = thread.panes.isOpen('right');
     return (
         <div className={cx('arc-chat-toolbar', p.className)}>
             <div className="arc-chat-toolbar-buttons">
                 {thread.vm.terminals && renderToggle(trayOpen, trayOpen ? t('Hide terminal') : t('Show terminal'),
                     config.icons.bottomTray, () => thread.setBottomTrayOpen(!trayOpen))}
-                {renderToggle(panelOpen, panelOpen ? t('Hide right panel') : t('Show right panel'),
-                    config.icons.rightPanel, () => thread.panes.setOpen('right', !panelOpen))}
+                {renderToggle(isSidebarOpen, isSidebarOpen ? t('Hide right sidebar') : t('Show right sidebar'),
+                    config.icons.rightSidebar, () => thread.panes.setOpen('right', !isSidebarOpen))}
             </div>
         </div>
     );

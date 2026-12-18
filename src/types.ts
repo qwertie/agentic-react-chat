@@ -60,7 +60,7 @@ export interface SubagentRecord {
 /** Where a subagent is in its life; only `running` ones can be stopped. */
 export type SubagentStatus = 'running' | 'done' | 'stopped' | 'failed';
 
-/** Durable reference to a workspace HTML file displayed in the right panel. */
+/** Durable reference to a workspace HTML file displayed in the right sidebar. */
 export interface HtmlFileLink {
     id: string;
     path: string;
@@ -189,7 +189,7 @@ export interface MarginNote {
 
 /** All user annotations & margin notes for a thread, stored out-of-band from LLM history. */
 export interface ThreadAnnotations {
-    /** Unsent composer contents stored alongside this conversation. */
+    /** Unsent prompt stored alongside this conversation. */
     draft?: { text: string; pictures: ImageAttachment[] };
     /** Keyed by `${turnId}:${blockKey}`. */
     blocks: Record<string, BlockAnnotation>;
@@ -516,7 +516,7 @@ export interface ToolExecutionContext {
     turnId: string;
     workingFolder?: string;
     signal: AbortSignal;
-    workspace?: WorkspaceAdapter;
+    workspace?: WorkspaceTools;
     /** Opens or focuses a pane beside the conversation (e.g. an HTML preview or a file editor). */
     openPane(pane: Pane): void;
     /** Emits a durable HTML file link onto the current assistant turn. */
@@ -544,8 +544,8 @@ export interface ToolPlugin {
     readonly id: string;
     tools: readonly ToolDefinition[];
     /** Guidance merged into the library's native system prompt. */
-    systemPromptFragment?: string | ((ctx: { workspace?: WorkspaceAdapter }) => string);
-    workspace?: WorkspaceAdapter;
+    systemPromptFragment?: string | ((ctx: { workspace?: WorkspaceTools }) => string);
+    workspace?: WorkspaceTools;
     /** Decorates the transcripts of conversations (see `TranscriptDecorator`). */
     decorateTranscript?: TranscriptDecorator['decorateTranscript'];
     /** Draws the plugin's settings in the General tab of `SettingsView`. */
@@ -579,7 +579,7 @@ export interface WorkspaceSearchHit {
     preview: string;
 }
 
-/** Context-menu action for files in the right panel (e.g. Open in VS Code, Reveal in Explorer). */
+/** Context-menu action for files in the right sidebar (e.g. Open in VS Code, Reveal in Explorer). */
 export interface FileContextAction {
     id: string;
     label: string;
@@ -589,7 +589,7 @@ export interface FileContextAction {
 }
 
 /** Abstraction over either browser storage (Web mode) or a real folder (App mode). */
-export interface WorkspaceAdapter {
+export interface WorkspaceTools {
     readonly mode: 'browser' | 'folder';
     /** True when the user can choose different working folders per thread. */
     readonly supportsFolders?: boolean;
@@ -725,7 +725,7 @@ export interface PaneTabBarProps {
     onClose(paneId: string): void;
 }
 
-/** Context-window fill metrics shown in the composer's `ContextMeter`. */
+/** Context-window fill metrics shown in the prompt area's `ContextMeter`. */
 export interface ContextUsage {
     usedTokens: number;
     maxTokens?: number;

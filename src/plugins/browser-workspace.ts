@@ -11,12 +11,12 @@ import type {
     ToolDefinition,
     ToolExecutionContext,
     ToolPlugin,
-    WorkspaceAdapter,
+    WorkspaceTools,
     WorkspaceFileEntry,
     WorkspaceSearchHit,
 } from '../types.js';
 
-/** Configuration options for `makeBrowserWorkspacePlugin` and `BrowserWorkspaceAdapter`. */
+/** Configuration options for `makeBrowserWorkspacePlugin` and `BrowserWorkspaceTools`. */
 export interface BrowserWorkspaceOptions {
     /** IndexedDB database name for persisting workspace files (default: `'arc-workspace'`). */
     dbName?: string;
@@ -64,8 +64,8 @@ const BROWSER_WORKSPACE_PROMPT = [
     '`fetchText` for web requests.',
 ].join(' ');
 
-/** Browser-backed `WorkspaceAdapter` using IndexedDB with an automatic in-memory fallback. */
-export class BrowserWorkspaceAdapter implements WorkspaceAdapter {
+/** Browser-backed `WorkspaceTools` using IndexedDB with an automatic in-memory fallback. */
+export class BrowserWorkspaceTools implements WorkspaceTools {
     readonly mode = 'browser' as const;
     readonly supportsFolders = false;
 
@@ -266,7 +266,7 @@ export class BrowserWorkspaceAdapter implements WorkspaceAdapter {
         return map;
     }
 
-    /** Closes any open IndexedDB handle held by this adapter. */
+    /** Closes any open IndexedDB handle held by these tools. */
     dispose(): void {
         if (this.backendPromise) {
             void this.backendPromise.then((b) => b.close()).catch(() => undefined);
@@ -284,19 +284,19 @@ export class BrowserWorkspaceAdapter implements WorkspaceAdapter {
 
 /** Creates a browser-sandboxed workspace `ToolPlugin` (IndexedDB storage + lazy QuickJS runner). */
 export function makeBrowserWorkspacePlugin(options: BrowserWorkspaceOptions = {}): ToolPlugin {
-    const adapter = new BrowserWorkspaceAdapter(options.dbName ?? DEFAULT_DB_NAME);
+    const workspace = new BrowserWorkspaceTools(options.dbName ?? DEFAULT_DB_NAME);
     const enableJsRunner = options.enableJsRunner ?? true;
     const defaultTimeoutMs = options.scriptTimeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS;
     const memoryLimitBytes = options.memoryLimitBytes ?? DEFAULT_MEMORY_LIMIT_BYTES;
 
     const tools: ToolDefinition[] = [
-        makeReadFilesTool(adapter),
-        makeWriteFilesTool(adapter),
-        makeListFilesTool(adapter),
+        makeReadFilesTool(workspace),
+        makeWriteFilesTool(workspace),
+        makeListFilesTool(workspace),
     ];
 
     if (enableJsRunner) {
-        tools.push(makeRunJsTool(adapter, {
+        tools.push(makeRunJsTool(workspace, {
             defaultTimeoutMs,
             memoryLimitBytes,
             fetchProxy: options.fetchProxy,
@@ -306,13 +306,13 @@ export function makeBrowserWorkspacePlugin(options: BrowserWorkspaceOptions = {}
     return {
         id: 'browser-workspace',
         tools,
-        workspace: adapter,
+        workspace,
         systemPromptFragment: BROWSER_WORKSPACE_PROMPT,
-        dispose: () => adapter.dispose(),
+        dispose: () => workspace.dispose(),
     };
 }
 
-function makeReadFilesTool(adapter: BrowserWorkspaceAdapter): ToolDefinition {
+function makeReadFilesTool(workspace: BrowserWorkspaceTools): ToolDefinition {
     return {
         name: 'read_files',
         description: 'Read one or more files from the browser workspace in a single call.',
@@ -332,13 +332,13 @@ function makeReadFilesTool(adapter: BrowserWorkspaceAdapter): ToolDefinition {
             if (!paths || paths.length === 0) {
                 return { ok: false, text: 'read_files requires a non-empty "paths" array.' };
             }
-            const result = await adapter.readFiles(paths);
+            const result = await workspace.readFiles(paths);
             return { ok: true, text: JSON.stringify(result) };
         },
     };
 }
 
-function makeWriteFilesTool(adapter: BrowserWorkspaceAdapter): ToolDefinition {
+function makeWriteFilesTool(workspace: BrowserWorkspaceTools): ToolDefinition {
     return {
         name: 'write_files',
         description: 'Create or overwrite one or more files in the browser workspace in a single call.',
@@ -366,13 +366,13 @@ function makeWriteFilesTool(adapter: BrowserWorkspaceAdapter): ToolDefinition {
             if (!files || files.length === 0) {
                 return { ok: false, text: 'write_files requires a non-empty "files" array.' };
             }
-            const result = await adapter.writeFiles(files);
+            const result = await workspace.writeFiles(files);
             return { ok: true, text: JSON.stringify(result) };
         },
     };
 }
 
-function makeListFilesTool(adapter: BrowserWorkspaceAdapter): ToolDefinition {
+function makeListFilesTool(workspace: BrowserWorkspaceTools): ToolDefinition {
     return {
         name: 'list_files',
         description: 'List files stored in the browser workspace, optionally filtered by a path prefix.',
@@ -387,7 +387,7 @@ function makeListFilesTool(adapter: BrowserWorkspaceAdapter): ToolDefinition {
         },
         execute: async (args) => {
             const prefix = typeof args.prefix === 'string' ? args.prefix : undefined;
-            const entries = await adapter.listFiles(prefix);
+            const entries = await workspace.listFiles(prefix);
             return { ok: true, text: JSON.stringify(entries) };
         },
     };
@@ -399,7 +399,7 @@ interface JsRunnerConfig {
     fetchProxy?: BrowserWorkspaceOptions['fetchProxy'];
 }
 
-function makeRunJsTool(adapter: BrowserWorkspaceAdapter, config: JsRunnerConfig): ToolDefinition {
+function makeRunJsTool(workspace: BrowserWorkspaceTools, config: JsRunnerConfig): ToolDefinition {
     return {
         name: 'run_js',
         description: 'Run sandboxed JavaScript in QuickJS with workspace `fs` and `fetch` / `fetchText`.',
@@ -417,14 +417,14 @@ function makeRunJsTool(adapter: BrowserWorkspaceAdapter, config: JsRunnerConfig)
             },
             required: ['code'],
         },
-        execute: (args, ctx) => executeQuickJs(args, ctx, adapter, config),
+        execute: (args, ctx) => executeQuickJs(args, ctx, workspace, config),
     };
 }
 
 async function executeQuickJs(
     args: Record<string, unknown>,
     ctx: ToolExecutionContext,
-    adapter: BrowserWorkspaceAdapter,
+    workspace: BrowserWorkspaceTools,
     config: JsRunnerConfig,
 ): Promise<ToolCallResult> {
     const code = typeof args.code === 'string' ? args.code : '';
@@ -437,7 +437,7 @@ async function executeQuickJs(
     const deadline = started + timeoutMs;
 
     const quickJs = await loadQuickJsModule();
-    const filesMap = await adapter.getAllStoredFiles();
+    const filesMap = await workspace.getAllStoredFiles();
     const workingFiles = new Map<string, string>();
     for (const [path, file] of filesMap) {
         workingFiles.set(path, file.content);
@@ -477,7 +477,7 @@ async function executeQuickJs(
         if (evalResult.error) {
             const errMsg = extractErrorMessage(vm, evalResult.error, timedOutOrAborted);
             evalResult.error.dispose();
-            await flushWorkspaceChanges(adapter, workingFiles, dirtyPaths, deletedPaths);
+            await flushWorkspaceChanges(workspace, workingFiles, dirtyPaths, deletedPaths);
             return formatScriptResult(false, logs, undefined, errMsg, Date.now() - started);
         }
 
@@ -491,7 +491,7 @@ async function executeQuickJs(
         );
         evalResult.value.dispose();
 
-        await flushWorkspaceChanges(adapter, workingFiles, dirtyPaths, deletedPaths);
+        await flushWorkspaceChanges(workspace, workingFiles, dirtyPaths, deletedPaths);
 
         if (!settled.ok) {
             return formatScriptResult(false, logs, undefined, settled.error, Date.now() - started);
@@ -831,7 +831,7 @@ function waitForAnyTask(
 }
 
 async function flushWorkspaceChanges(
-    adapter: BrowserWorkspaceAdapter,
+    workspace: BrowserWorkspaceTools,
     workingFiles: Map<string, string>,
     dirtyPaths: Set<string>,
     deletedPaths: Set<string>,
@@ -845,11 +845,11 @@ async function flushWorkspaceChanges(
             }
         }
         if (batch.length > 0) {
-            await adapter.writeFiles(batch);
+            await workspace.writeFiles(batch);
         }
     }
     for (const path of deletedPaths) {
-        await adapter.deleteFile(path);
+        await workspace.deleteFile(path);
     }
 }
 

@@ -11,8 +11,8 @@ import { FolderCombo } from './FolderCombo.js';
 import { ContextMeter } from './ContextMeter.js';
 import { ModelPicker } from './ModelPicker.js';
 
-/** Props for `Composer`. */
-export interface ComposerProps {
+/** Props for `PromptArea`. */
+export interface PromptAreaProps {
     thread: ThreadViewModel;
     placeholder?: string;
     onOpenWorkspaceFiles?(): void;
@@ -39,9 +39,9 @@ const REMOVE_BTN_STYLE: React.CSSProperties = {
     padding: 0,
 };
 
-/** Message composer supporting image paste/drag-drop/picker, working-folder selector, model and
- *  effort picker, live `ContextMeter`, and send/stop controls. */
-export const Composer = reactive(function Composer(p: ComposerProps) {
+/** Prompt area for messages, supporting image paste/drag-drop/picker, working-folder selector,
+ *  model and effort picker, live `ContextMeter`, and send/stop controls. */
+export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
     const thread = p.thread;
     const vm = thread.vm;
     const { icons } = useChatConfig();
@@ -63,7 +63,7 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
 
     return (
         <div
-            {...makePartProps(p, cx('arc-composer', dragOver && 'arc-composer-drag-over'))}
+            {...makePartProps(p, cx('arc-prompt-area', dragOver && 'arc-prompt-area-drag-over'))}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
@@ -94,7 +94,7 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
             )}
 
             <textarea
-                className="arc-composer-input"
+                className="arc-prompt-area-input"
                 value={thread.draftText}
                 placeholder={p.placeholder ?? t('Message... (Enter to send, Shift+Enter for newline)')}
                 aria-label={t('Message input')}
@@ -113,7 +113,7 @@ export const Composer = reactive(function Composer(p: ComposerProps) {
                 onChange={handleFileInputChange}
             />
 
-            <div className="arc-composer-toolbar">
+            <div className="arc-prompt-area-toolbar">
                 {workspace?.supportsFolders && (
                     <FolderCombo key={thread.id}
                         value={{

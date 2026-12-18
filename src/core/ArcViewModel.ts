@@ -7,7 +7,7 @@ import { makeLocalSettingsStorage, SettingsStore, type SettingsStorage } from '.
 import type { TerminalBackend } from '../terminals/terminal-types.js';
 import type {
     AgentHarness, ChatTurn, InferenceProvider, SystemPromptConfig, ThreadMeta, ThreadStatus, ThreadStore, ToolPlugin,
-    WorkspaceAdapter,
+    WorkspaceTools,
 } from '../types.js';
 import { ActiveConversation, type FollowupMode } from './ActiveConversation.js';
 import { makeAutoTitleHooks } from './auto-title.js';
@@ -65,7 +65,7 @@ export interface ArcViewModelOptions {
 export interface ArcFactories {
     settings?(storage: SettingsStorage): SettingsStore;
     models?(harnesses: readonly AgentHarness[], settings: SettingsStore): ModelCatalog;
-    catalog?(store: ThreadStore, settings: SettingsStore, workspace: WorkspaceAdapter | undefined): ConversationCatalog;
+    catalog?(store: ThreadStore, settings: SettingsStore, workspace: WorkspaceTools | undefined): ConversationCatalog;
     turnRunner?(vm: ArcViewModel): TurnRunner;
     thread?(vm: ArcViewModel, threadId: string): ThreadViewModel;
     conversation?(vm: ArcViewModel, threadId: string): ActiveConversation;
@@ -99,7 +99,7 @@ export class ArcViewModel {
     readonly plugins: readonly ToolPlugin[];
     readonly systemPrompt: SystemPromptConfig | undefined;
     /** The workspace of the first plugin that has one. */
-    readonly workspace: WorkspaceAdapter | undefined;
+    readonly workspace: WorkspaceTools | undefined;
     /** Opens shells for the user (`ArcViewModelOptions.terminals`). */
     readonly terminals: TerminalBackend | undefined;
     readonly hooks: readonly ConversationHooks[];

@@ -27,7 +27,7 @@ import type {
     ToolDefinition,
     ToolPlugin,
     TurnMetrics,
-    WorkspaceAdapter,
+    WorkspaceTools,
 } from '../types.js';
 
 afterEach(() => {
@@ -422,7 +422,7 @@ describe('model lists', () => {
 
 describe('buildSystemPrompt', () => {
     it('assembles default callout guidance, plugin fragments, native overrides, and user prompt', () => {
-        const fakeWorkspace = { mode: 'browser' } as WorkspaceAdapter;
+        const fakeWorkspace = { mode: 'browser' } as WorkspaceTools;
         const plugins: ToolPlugin[] = [
             { id: 'p1', tools: [], systemPromptFragment: 'Use search wisely.' },
             {
@@ -1661,7 +1661,7 @@ describe('thread metadata', () => {
             id: 't', title: 'T', createdAt: 0, updatedAt: 5, turnCount: 1, workingFolder: '/old',
         });
         let finishLookup: ((branch: string) => void) | undefined;
-        const workspace: WorkspaceAdapter = {
+        const workspace: WorkspaceTools = {
             mode: 'folder',
             getBranch: () => new Promise(resolve => { finishLookup = resolve; }),
             listFiles: async () => [], readFiles: async () => ({}), writeFiles: async () => ({}),
@@ -1681,7 +1681,7 @@ describe('thread metadata', () => {
         const store = makeMemoryStore();
         await store.saveThreadMeta({ id: 't', title: 'T', createdAt: 0, updatedAt: 5, turnCount: 1, workingFolder: '/w' });
         let branch: () => Promise<string | undefined> = async () => 'main';
-        const workspace: WorkspaceAdapter = {
+        const workspace: WorkspaceTools = {
             mode: 'folder',
             getBranch: folder => (folder === '/w' ? branch() : Promise.resolve(undefined)),
             listFiles: async () => [],
@@ -1710,7 +1710,7 @@ describe('thread metadata', () => {
                 : folder === '/w' && path === 'app/icon.svg' ? { content: '<svg/>', encoding: 'utf8' as const }
                     : { content: '', error: 'File not found' },
         ])));
-        const workspace: WorkspaceAdapter = {
+        const workspace: WorkspaceTools = {
             mode: 'folder', listFiles: async () => [], readFiles, writeFiles: async () => ({}),
         };
         const { catalog } = new ArcViewModel({

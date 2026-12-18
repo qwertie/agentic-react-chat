@@ -233,8 +233,8 @@
     background: var(--arc-accent);
 }
 
-/* Left ThreadList Sidebar */
-.arc-thread-list {
+/* LeftSidebar: search, ThreadList and SettingsToolbar */
+.arc-left-sidebar {
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -243,7 +243,7 @@
     min-width: 0;
 }
 
-.arc-thread-list-head {
+.arc-left-sidebar-head {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -337,7 +337,7 @@
     box-shadow: inset 3px 0 0 var(--arc-draft-border);
 }
 
-/* Threads whose composer holds an unsent prompt: a translucent tint over the item's own
+/* Threads whose prompt area holds an unsent prompt: a translucent tint over the item's own
    background, so the hover and selection colors show through */
 .arc-thread-item.arc-has-draft {
     background-image: linear-gradient(var(--arc-draft-prompt-bg) 0 0);
@@ -733,7 +733,7 @@
     font-weight: 400;
 }
 
-.arc-thread-list-foot {
+.arc-settings-toolbar {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -743,7 +743,7 @@
     color: var(--arc-text-muted);
 }
 
-.arc-thread-list-foot .arc-back-btn {
+.arc-settings-toolbar .arc-back-btn {
     margin-left: auto;
 }
 
@@ -757,7 +757,7 @@
     padding: 16px var(--arc-right-gutter-width, 40px) 16px calc(8px + var(--arc-gutter-width));
 }
 
-.arc-chat-column.arc-sidebar-closed .arc-settings {
+.arc-conversation-area.arc-sidebar-closed .arc-settings {
     padding-top: 40px;
 }
 
@@ -1013,7 +1013,7 @@
 }
 
 /* Chat Main Column */
-.arc-chat-column {
+.arc-conversation-area {
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -1021,7 +1021,7 @@
     min-height: 0;
 }
 
-.arc-chat-column.arc-sidebar-closed .arc-message-list {
+.arc-conversation-area.arc-sidebar-closed .arc-message-list {
     padding-top: 40px;
 }
 
@@ -1040,7 +1040,7 @@
 }
 
 /* Beside the Show sidebar button (8px from the top, below the list's 40px padding) */
-.arc-chat-column.arc-sidebar-closed .arc-message-list > .arc-chat-toolbar {
+.arc-conversation-area.arc-sidebar-closed .arc-message-list > .arc-chat-toolbar {
     --arc-toolbar-shift: -32px;
     margin-left: 32px;
 }
@@ -1175,8 +1175,8 @@
 }
 
 /* Pinned inside the scroll area so it lines up with the assistant's text */
-.arc-message-list > .arc-composer,
-.arc-message-list > .arc-composer-dock {
+.arc-message-list > .arc-prompt-area,
+.arc-message-list > .arc-prompt-area-dock {
     position: sticky;
     bottom: 12px;
     z-index: 1;
@@ -2136,15 +2136,15 @@
     display: block;
 }
 
-/* Composer, with queued follow-up messages above it */
-.arc-composer-dock,
+/* PromptArea, with queued follow-up messages above it */
+.arc-prompt-area-dock,
 .arc-followups {
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
 
-.arc-composer-dock > .arc-composer {
+.arc-prompt-area-dock > .arc-prompt-area {
     margin: 0;
 }
 
@@ -2170,7 +2170,7 @@
     width: 1em;
 }
 
-.arc-composer {
+.arc-prompt-area {
     padding: 10px 14px 12px;
     margin: 0 14px 12px;
     min-width: 0;
@@ -2185,7 +2185,7 @@
     gap: 8px;
 }
 
-.arc-composer-input {
+.arc-prompt-area-input {
     width: 100%;
     min-height: 65px;
     max-height: min(40vh, 400px);
@@ -2200,11 +2200,11 @@
     outline: none;
 }
 
-.arc-composer:focus-within {
+.arc-prompt-area:focus-within {
     border-color: var(--arc-accent);
 }
 
-.arc-composer-toolbar {
+.arc-prompt-area-toolbar {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -2437,7 +2437,7 @@
 }
 
 /* Right Tabbed Panel */
-.arc-right-panel {
+.arc-right-sidebar {
     display: flex;
     flex-direction: column;
     height: 100%;

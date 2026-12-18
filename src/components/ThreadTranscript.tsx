@@ -41,7 +41,7 @@ export interface ThreadTranscriptProps extends PartStyle {
     onClickSymbol?(symbol: string): void;
     /** Content before the transcript, e.g. a `ChatToolbar` that pins itself to the scroll area's top. */
     header?: ReactNode;
-    /** Content pinned to the bottom of the scroll area (e.g. the `Composer`), sharing the
+    /** Content pinned to the bottom of the scroll area (e.g. the `PromptArea`), sharing the
      *  transcript's margins so a scrollbar never overlaps it. */
     footer?: ReactNode;
 }

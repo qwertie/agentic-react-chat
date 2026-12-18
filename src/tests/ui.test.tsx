@@ -3,8 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
-import { Composer } from '../components/Composer.js';
+import { PromptArea } from '../components/PromptArea.js';
 import { SettingsView } from '../components/SettingsView.js';
+import { LeftSidebar } from '../components/LeftSidebar.js';
 import { ThreadList } from '../components/ThreadList.js';
 import { SELECTION_HIGHLIGHT_SETTING } from '../components/ThreadTranscript.js';
 import type { PaneKinds } from '../components/pane-kinds.js';
@@ -73,10 +74,10 @@ describe('AgentChat end-to-end UI', () => {
         const toggleBtn = container.querySelector('.arc-sidebar-toggle-anchor button') as HTMLButtonElement;
         expect(toggleBtn).toBeTruthy();
         fireEvent.click(toggleBtn);
-        expect(container.querySelector('.arc-thread-list')).toBeNull();
+        expect(container.querySelector('.arc-left-sidebar')).toBeNull();
         expect(container.querySelector('.arc-sidebar-toggle-anchor button')).toBeTruthy();
 
-        // Rewind user message puts text back in composer and removes turn
+        // Rewind user message puts text back in prompt area and removes turn
         const rewindBtn = screen.getByTitle(/rewind/i);
         fireEvent.click(rewindBtn);
         await waitFor(() => {
@@ -421,7 +422,7 @@ describe('AgentChat end-to-end UI', () => {
     it('Bug_2026_12_modelPopupBounds keeps the effort list inside the viewport and supports the keyboard', async () => {
         const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
         const thread = vm.active!;
-        render(<Composer thread={thread} />);
+        render(<PromptArea thread={thread} />);
         const getBounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
             .mockReturnValue(new DOMRect(window.innerWidth - 100, 0, 300, 200));
         fireEvent.click(screen.getByTitle('Model and effort'));
@@ -449,7 +450,7 @@ describe('AgentChat end-to-end UI', () => {
             ],
         };
         const vm = await startVm({ provider, store: makeMemoryStore(), autoTitle: false });
-        render(<><SettingsView vm={vm} /><Composer thread={vm.active!} /></>);
+        render(<><SettingsView vm={vm} /><PromptArea thread={vm.active!} /></>);
 
         fireEvent.click(screen.getByRole('tab', { name: 'mock' }));
         fireEvent.click(screen.getByRole('switch', { name: 'Sonnet' }));
@@ -517,7 +518,7 @@ describe('AgentChat end-to-end UI', () => {
         await waitFor(() => expect(container.querySelector('.arc-handoff')).toHaveTextContent('Thinker → Mock'));
     });
 
-    it('opens a subagent from its tool call or its row in the right panel, and confirms before Stop stops it too',
+    it('opens a subagent from its tool call or its row in the right sidebar, and confirms before Stop stops it too',
         async () => {
         const stopped: string[] = [];
         const harness: AgentHarness = {
@@ -540,7 +541,7 @@ describe('AgentChat end-to-end UI', () => {
         const subagent = container.querySelector<HTMLElement>('.arc-subagent')!;
         fireEvent.click(within(subagent).getByRole('button', { name: 'Open' }));
         await waitFor(() => expect(container.querySelector('.arc-subagent-tab')).toHaveTextContent('Subagent at work'));
-        expect(container.querySelector('.arc-subagent-tab .arc-composer')).toBeNull();
+        expect(container.querySelector('.arc-subagent-tab .arc-prompt-area')).toBeNull();
         fireEvent.click(within(subagent).getByRole('button', { name: 'Stop' }));
         expect(stopped).toEqual(['t1']);
 
@@ -566,18 +567,18 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.click(row);
         await waitFor(() => expect(container.querySelector('.arc-subagent-tab')).toHaveTextContent('Subagent at work'));
 
-        const getComposer = () => container.querySelector<HTMLElement>('.arc-composer')!;
-        fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop' }));
+        const getPromptArea = () => container.querySelector<HTMLElement>('.arc-prompt-area')!;
+        fireEvent.click(within(getPromptArea()).getByRole('button', { name: 'Stop' }));
         expect(thread.isBusy).toBe(true);
-        expect(getComposer()).toHaveTextContent('Also stop 1 running subagent(s)?');
+        expect(getPromptArea()).toHaveTextContent('Also stop 1 running subagent(s)?');
 
         // Bug_2026_12_stopConfirmReset: the confirmation doesn't follow the user to another conversation
         await act(() => vm.newThread());
         expect(container.querySelector('.arc-thread-subagent')).toBeNull();
         await act(() => vm.select(thread.id));
-        expect(getComposer()).not.toHaveTextContent('Also stop');
-        fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop' }));
-        fireEvent.click(within(getComposer()).getByRole('button', { name: 'Stop all' }));
+        expect(getPromptArea()).not.toHaveTextContent('Also stop');
+        fireEvent.click(within(getPromptArea()).getByRole('button', { name: 'Stop' }));
+        fireEvent.click(within(getPromptArea()).getByRole('button', { name: 'Stop all' }));
         await act(() => run);
         expect(thread.turns[1].toolCalls?.[0].agent?.status).toBe('stopped');
     });
@@ -610,7 +611,7 @@ describe('AgentChat end-to-end UI', () => {
         expect(container.querySelector('.arc-thread-item')).toHaveClass('arc-active');
     });
 
-    it('pins messages sent while busy above the composer, each with Edit, Send soon and Interrupt', async () => {
+    it('pins messages sent while busy above the prompt area, each with Edit, Send soon and Interrupt', async () => {
         const vm = await startVm({
             provider: makeBusyProvider('Redirected'), store: makeMemoryStore(), autoTitle: false,
         });
@@ -627,7 +628,7 @@ describe('AgentChat end-to-end UI', () => {
 
         const queued = [...container.querySelectorAll<HTMLElement>('.arc-followup')];
         expect(queued.map(item => item.querySelector('.arc-user-bubble')?.textContent)).toEqual(['second', 'third']);
-        expect(queued[0].closest('.arc-composer-dock')).toContainElement(textarea);
+        expect(queued[0].closest('.arc-prompt-area-dock')).toContainElement(textarea);
 
         const soon = within(queued[0]).getByRole('button', { name: 'Send soon' });
         const check = soon.querySelector('.arc-followup-check')!;
@@ -732,7 +733,7 @@ describe('AgentChat end-to-end UI', () => {
         await waitFor(() => expect(vm.active?.type).toBe('settings'));
     });
 
-    it('Regression_2026_12_A shows settings without the right panel, and goes back with Back or X', async () => {
+    it('Regression_2026_12_A shows settings without the right sidebar, and goes back with Back or X', async () => {
         const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
         vm.active!.panes.open(makeFilePane('a.ts', 'a.ts'));
         render(<AgentChat vm={vm} />);
@@ -798,7 +799,7 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
         await waitFor(() => expect(vm.active?.id).not.toBe(existing.id));
         const draftId = vm.activeId!;
-        const getComposerText = () => (screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value;
+        const getPromptAreaText = () => (screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value;
         const getRow = (id: string) => container.querySelector(`.arc-thread-item[data-thread-id="${id}"]`)!;
         fireEvent.change(screen.getByRole('textbox', { name: /message/i }),
             { target: { value: 'Unsent prompt I do not want to lose' } });
@@ -808,12 +809,12 @@ describe('AgentChat end-to-end UI', () => {
         // Switching to the existing thread shows its own prompt, and keeps the new conversation, which
         // has an unsent prompt
         fireEvent.click(getRow(existing.id));
-        await waitFor(() => expect(getComposerText()).toBe(''));
+        await waitFor(() => expect(getPromptAreaText()).toBe(''));
         await act(() => vm.catalog.settleWrites());
         expect(getRow(draftId)).toHaveClass('arc-has-draft');
 
         fireEvent.click(getRow(draftId));
-        await waitFor(() => expect(getComposerText()).toBe('Unsent prompt I do not want to lose'));
+        await waitFor(() => expect(getPromptAreaText()).toBe('Unsent prompt I do not want to lose'));
 
         // As after reloading the page: a new view model of the same store
         unmount();
@@ -1010,7 +1011,7 @@ describe('ThreadList rows', () => {
     it('show a new conversation as an ordinary row, deleted once left empty but kept with an unsent prompt',
         async () => {
         const vm = await startVm({ provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false });
-        const { container } = render(<ThreadList vm={vm} />);
+        const { container } = render(<LeftSidebar vm={vm} />);
         const first = vm.active!;
         expect(getSectionsAndTitles(container)).toEqual(['New chat']);
         expect(getRow(first.id)).toHaveClass('arc-active');
@@ -1351,7 +1352,7 @@ function listOptionNames(list: HTMLElement): string[] {
     return within(list).getAllByRole('option').map(option => option.getAttribute('aria-label') ?? '');
 }
 
-/** Chooses a model in the composer's model picker, opening it if needed. */
+/** Chooses a model in the prompt area's model picker, opening it if needed. */
 function pickModel(label: string): void {
     if (!screen.queryByRole('dialog', { name: 'Model and effort' })) {
         fireEvent.click(screen.getByTitle('Model and effort'));

@@ -2,8 +2,9 @@
 
 This repo holds ARC (short for agentic-react-chat), a modular, stylable, reactive React library for
 building agentic chat interfaces:
-`AgentChat`, `ThreadList`, `ThreadTranscript`, `BlockList`, `MarkdownView`, `Composer`, `ModelPicker`, `QuestionCard`,
-`RightPanel`, `FreshRightSidebarMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`,
+`AgentChat`, `LeftSidebar`, `ThreadList`, `SettingsToolbar`, `ConversationArea`, `ThreadTranscript`, `BlockList`,
+`MarkdownView`, `PromptArea`, `ModelPicker`, `QuestionCard`,
+`RightSidebar`, `FreshRightSidebarMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`,
 `SearchTab`, `ContextMeter`, `SplitPane`, `OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`,
 `Tabs`, `TerminalView`, `PaneGroup`, `ArcViewModel` (with `ConversationCatalog`, `ThreadViewModel`,
 `ActiveConversation`, `TurnRunner`, `ModelCatalog`, `ThreadPanes`), terminals (`makeRemoteTerminals`, `makeTerminalHost`),

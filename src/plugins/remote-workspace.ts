@@ -4,7 +4,7 @@ import type {
     ToolDefinition,
     ToolExecutionContext,
     ToolPlugin,
-    WorkspaceAdapter,
+    WorkspaceTools,
     WorkspaceFileEntry,
     WorkspaceSearchHit,
 } from '../types.js';
@@ -71,12 +71,12 @@ export interface RemoteWorkspaceOptions {
 export function makeRemoteWorkspacePlugin(options: RemoteWorkspaceOptions): ToolPlugin {
     const enableJsRunner = options.enableJsRunner ?? true;
     const allowTypeScript = options.allowTypeScript ?? true;
-    const adapter = makeRemoteWorkspaceAdapter(options);
+    const workspace = makeRemoteWorkspaceTools(options);
 
     const tools: ToolDefinition[] = [
-        makeReadFilesTool(adapter),
-        makeWriteFilesTool(adapter),
-        makeListFilesTool(adapter),
+        makeReadFilesTool(workspace),
+        makeWriteFilesTool(workspace),
+        makeListFilesTool(workspace),
     ];
 
     if (enableJsRunner) {
@@ -86,12 +86,12 @@ export function makeRemoteWorkspacePlugin(options: RemoteWorkspaceOptions): Tool
     return {
         id: 'remote-workspace',
         tools,
-        workspace: adapter,
+        workspace,
         systemPromptFragment: makeRemotePrompt(enableJsRunner, allowTypeScript),
     };
 }
 
-function makeRemoteWorkspaceAdapter(options: RemoteWorkspaceOptions): WorkspaceAdapter {
+function makeRemoteWorkspaceTools(options: RemoteWorkspaceOptions): WorkspaceTools {
     const transport = options.transport;
 
     return {
@@ -176,7 +176,7 @@ function makeRemoteWorkspaceAdapter(options: RemoteWorkspaceOptions): WorkspaceA
     };
 }
 
-function makeReadFilesTool(adapter: WorkspaceAdapter): ToolDefinition {
+function makeReadFilesTool(workspace: WorkspaceTools): ToolDefinition {
     return {
         name: 'read_files',
         description: 'Read one or more files from the active working folder in a single call.',
@@ -196,13 +196,13 @@ function makeReadFilesTool(adapter: WorkspaceAdapter): ToolDefinition {
             if (!paths || paths.length === 0) {
                 return { ok: false, text: 'read_files requires a non-empty "paths" array.' };
             }
-            const result = await adapter.readFiles(paths, ctx.workingFolder);
+            const result = await workspace.readFiles(paths, ctx.workingFolder);
             return { ok: true, text: JSON.stringify(result) };
         },
     };
 }
 
-function makeWriteFilesTool(adapter: WorkspaceAdapter): ToolDefinition {
+function makeWriteFilesTool(workspace: WorkspaceTools): ToolDefinition {
     return {
         name: 'write_files',
         description: 'Create or overwrite one or more files in the active working folder in a single call.',
@@ -230,13 +230,13 @@ function makeWriteFilesTool(adapter: WorkspaceAdapter): ToolDefinition {
             if (!files || files.length === 0) {
                 return { ok: false, text: 'write_files requires a non-empty "files" array.' };
             }
-            const result = await adapter.writeFiles(files, ctx.workingFolder);
+            const result = await workspace.writeFiles(files, ctx.workingFolder);
             return { ok: true, text: JSON.stringify(result) };
         },
     };
 }
 
-function makeListFilesTool(adapter: WorkspaceAdapter): ToolDefinition {
+function makeListFilesTool(workspace: WorkspaceTools): ToolDefinition {
     return {
         name: 'list_files',
         description: 'List files in the active working folder, optionally filtered by a path prefix.',
@@ -251,7 +251,7 @@ function makeListFilesTool(adapter: WorkspaceAdapter): ToolDefinition {
         },
         execute: async (args, ctx) => {
             const prefix = typeof args.prefix === 'string' ? args.prefix : undefined;
-            const entries = await adapter.listFiles(prefix, ctx.workingFolder);
+            const entries = await workspace.listFiles(prefix, ctx.workingFolder);
             return { ok: true, text: JSON.stringify(entries) };
         },
     };

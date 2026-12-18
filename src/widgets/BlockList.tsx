@@ -74,7 +74,7 @@ export interface BlockListProps<B extends Block, C> {
     onToggleExpanded?(block: B, expanded: boolean): boolean | void;
     /** Content above the blocks, inside the scroll area. */
     header?: ReactNode;
-    /** Content below the blocks, inside the scroll area, e.g. a composer pinned with `sticky`. */
+    /** Content below the blocks, inside the scroll area, e.g. a prompt area pinned with `sticky`. */
     footer?: ReactNode;
     /** Shown instead of the blocks when there are none. */
     emptyState?: ReactNode;

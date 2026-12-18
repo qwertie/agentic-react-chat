@@ -4,11 +4,11 @@ import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
 import { getScaledFontSize } from '../theme.js';
-import type { StorageInfo, WorkspaceAdapter, WorkspaceFileEntry } from '../types.js';
+import type { StorageInfo, WorkspaceTools, WorkspaceFileEntry } from '../types.js';
 
 /** Props for `WorkspaceFilesPanel`. */
 export interface WorkspaceFilesPanelProps {
-    workspace: WorkspaceAdapter;
+    workspace: WorkspaceTools;
     onOpenFile?(path: string): void;
     onOpenHtml?(path: string): void;
 }

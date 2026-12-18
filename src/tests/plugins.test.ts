@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-    BrowserWorkspaceAdapter,
+    BrowserWorkspaceTools,
     makeBrowserWorkspacePlugin,
 } from '../plugins/browser-workspace.js';
 import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
@@ -22,7 +22,7 @@ import type {
     QuestionRecord,
     ToolDefinition,
     ToolExecutionContext,
-    WorkspaceAdapter,
+    WorkspaceTools,
 } from '../types.js';
 
 const MINUTE = 60_000;
@@ -135,7 +135,7 @@ describe('makeHtmlPreviewPlugin', () => {
         const tool = findTool(plugin.tools, 'display_html');
         const openedTabs: Pane[] = [];
         const emittedLinks: Omit<HtmlFileLink, 'id'>[] = [];
-        const folderWorkspace: WorkspaceAdapter = {
+        const folderWorkspace: WorkspaceTools = {
             mode: 'folder',
             listFiles: async () => [],
             readFiles: async () => ({}),
@@ -216,7 +216,7 @@ describe('makeBrowserWorkspacePlugin', () => {
         });
 
         const plugin = makeBrowserWorkspacePlugin({ dbName: `test-ws-${Date.now()}` });
-        const adapter = plugin.workspace as BrowserWorkspaceAdapter;
+        const adapter = plugin.workspace as BrowserWorkspaceTools;
         expect(adapter.mode).toBe('browser');
         expect(adapter.supportsFolders).toBe(false);
 
@@ -291,7 +291,7 @@ describe('makeBrowserWorkspacePlugin', () => {
         });
 
         const plugin = makeBrowserWorkspacePlugin();
-        const adapter = plugin.workspace as BrowserWorkspaceAdapter;
+        const adapter = plugin.workspace as BrowserWorkspaceTools;
 
         await adapter.writeFiles([
             {
@@ -326,7 +326,7 @@ describe('makeBrowserWorkspacePlugin', () => {
 
         const fetchProxy = vi.fn(async (url: string) => new Response(`fetched:${url}`, { status: 200 }));
         const plugin = makeBrowserWorkspacePlugin({ fetchProxy, scriptTimeoutMs: 5_000 });
-        const adapter = plugin.workspace as BrowserWorkspaceAdapter;
+        const adapter = plugin.workspace as BrowserWorkspaceTools;
         const runJs = findTool(plugin.tools, 'run_js');
         const ctx = makeToolContext({ workspace: adapter });
 
@@ -552,7 +552,7 @@ describe('makeMcpToolPlugin', () => {
 
     it('Bug_2026_12_workspaceEdgeCases blocks path traversal in listFiles and handles 204 deleteFile', async () => {
         const browserPlugin = makeBrowserWorkspacePlugin();
-        const browserAdapter = browserPlugin.workspace as BrowserWorkspaceAdapter;
+        const browserAdapter = browserPlugin.workspace as BrowserWorkspaceTools;
         await browserAdapter.writeFiles([{ path: 'safe.txt', content: 'hello' }]);
         expect(await browserAdapter.listFiles('../escape')).toEqual([]);
 

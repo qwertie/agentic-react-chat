@@ -4,14 +4,14 @@ import { useChatConfig, type FileEditorRenderProps } from '../config.js';
 import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { getScaledFontSize } from '../theme.js';
-import type { FileContextAction, WorkspaceAdapter } from '../types.js';
+import type { FileContextAction, WorkspaceTools } from '../types.js';
 
 /** Props for `FileEditorTab`. */
 export interface FileEditorTabProps {
     path: string;
     line?: number;
     workingFolder?: string;
-    workspace?: WorkspaceAdapter;
+    workspace?: WorkspaceTools;
     renderFileEditor?: (props: FileEditorRenderProps) => React.ReactNode;
     fileContextActions?: readonly FileContextAction[];
 }

@@ -11,8 +11,8 @@ export interface ChatIcons {
     sidebarToggle?: ReactNode;
     /** Shows or hides the BottomTray (a terminal). */
     bottomTray?: ReactNode;
-    /** Shows or hides the right panel. */
-    rightPanel?: ReactNode;
+    /** Shows or hides the right sidebar. */
+    rightSidebar?: ReactNode;
     newChat?: ReactNode;
     picture?: ReactNode;
     folder?: ReactNode;
@@ -124,7 +124,7 @@ const defaultIcons: Required<ChatIcons> = {
     bottomTray: svgIcon(<>
         <rect x="1.5" y="2.5" width="13" height="11" rx="1"/><line x1="1.5" y1="10.5" x2="14.5" y2="10.5"/>
     </>, 16, 16),
-    rightPanel: svgIcon(<>
+    rightSidebar: svgIcon(<>
         <rect x="1.5" y="2.5" width="13" height="11" rx="1"/><line x1="10.5" y1="2.5" x2="10.5" y2="13.5"/>
     </>, 16, 16),
     newChat: svgIcon(<><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>),

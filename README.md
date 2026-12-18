@@ -12,8 +12,9 @@ model that runs entirely in your browser.
 ## Features
 
 - **Pit-of-success `<AgentChat>` shell** composed from standalone, reusable widgets:
-  `ThreadList`, `ThreadTranscript` (a `BlockList`), `MarkdownView`, `Composer`, `FollowupQueue`,
-  `ContextMeter`, `QuestionCard`, `ToolCallCard`, `RightPanel`, `HtmlSidebar`, `FileEditorTab`,
+  `LeftSidebar` (`ThreadList` and `SettingsToolbar`), `ConversationArea`, `ThreadTranscript` (a
+  `BlockList`), `MarkdownView`, `PromptArea`, `FollowupQueue`,
+  `ContextMeter`, `QuestionCard`, `ToolCallCard`, `RightSidebar`, `HtmlSidebar`, `FileEditorTab`,
   `SearchTab`, `WorkspaceFilesPanel`, `SplitPane`, `OverhangSplitPane`, and `Draggable`.
 - **Pluggable inference providers** with **OpenAI** (`makeOpenAIProvider`) and **Anthropic**
   (`makeAnthropicProvider`) built in, preserving strict append-only multi-turn conversation history
@@ -47,7 +48,7 @@ model that runs entirely in your browser.
   - **HTML preview & MCP bridge:** `makeHtmlPreviewPlugin` (`display_html` + `display_inline_html`)
     and `makeMcpToolPlugin`.
 - **Follow-ups while the agent works:** messages sent mid-run wait in a `FollowupQueue` pinned
-  above the composer, each with Edit, Send soon and Interrupt. Queued ones go together when the
+  above the prompt area, each with Edit, Send soon and Interrupt. Queued ones go together when the
   agent stops; Send soon ones go after the current tool results, or mid-response at a finished
   thought or newline once the response is 10 s old (`followupDelayMs`, `isFollowupPoint`); the
   Followup behavior setting (`followupMode`) picks what Send does while the agent works.
@@ -83,7 +84,7 @@ import { makeBrowserWorkspacePlugin } from 'agentic-react-chat/web-sandbox';
 const provider = makeOpenAIProvider({
     baseUrl: 'http://127.0.0.1:8080/v1',
     model: 'my-model',
-    // Optional: models offered in the Composer's model picker, or 'fetch' to ask the server
+    // Optional: models offered in the PromptArea's model picker, or 'fetch' to ask the server
     models: ['my-model', { id: 'my-big-model', name: 'Big', efforts: ['low', 'high'] }],
 });
 

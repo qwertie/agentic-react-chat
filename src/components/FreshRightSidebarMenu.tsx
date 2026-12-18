@@ -12,7 +12,7 @@ export interface FreshRightSidebarMenuProps {
     className?: string;
 }
 
-/** What the right panel offers when it has no tabs: the selected conversation's subagents, and a
+/** What the right sidebar offers when it has no tabs: the selected conversation's subagents, and a
  *  new terminal (if the view model has `terminals`), with a button that closes the panel. */
 export const FreshRightSidebarMenu = reactive(function FreshRightSidebarMenu(p: FreshRightSidebarMenuProps) {
     const thread = p.thread;
@@ -24,7 +24,7 @@ export const FreshRightSidebarMenu = reactive(function FreshRightSidebarMenu(p: 
     return (
         <div className={cx('arc-fresh-sidebar-menu', p.className)}>
             <button type="button" className="arc-icon-btn arc-fresh-sidebar-menu-close"
-                aria-label={t('Close right panel')} title={t('Close right panel')}
+                aria-label={t('Close right sidebar')} title={t('Close right sidebar')}
                 onClick={() => thread.panes.setOpen('right', false)}>
                 {config.icons.close}
             </button>

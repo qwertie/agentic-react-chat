@@ -1,7 +1,7 @@
 import { makeReactiveState } from '../reactivity.js';
 import { makeUnlistedOverlay } from '../store/memory-store.js';
 import type { SettingsStore } from '../store/settings-store.js';
-import type { ThreadMeta, ThreadSearchHit, ThreadStore, WorkspaceAdapter } from '../types.js';
+import type { ThreadMeta, ThreadSearchHit, ThreadStore, WorkspaceTools } from '../types.js';
 import { findFolderIconUrl } from './folder-icon.js';
 
 /** Fields to change in a `ThreadMeta`, or a function of it that gets them (`undefined` changes
@@ -35,7 +35,7 @@ export class ConversationCatalog {
     constructor(
         store: ThreadStore,
         protected readonly settings: SettingsStore,
-        protected readonly workspace?: WorkspaceAdapter,
+        protected readonly workspace?: WorkspaceTools,
     ) {
         this.store = makeUnlistedOverlay(store, this.unlistedIds);
     }

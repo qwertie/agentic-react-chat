@@ -3,13 +3,13 @@ import React, { useEffect, useState } from 'react';
 import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { getScaledFontSize } from '../theme.js';
-import type { WorkspaceAdapter } from '../types.js';
+import type { WorkspaceTools } from '../types.js';
 
 /** Props for `HtmlSidebar`. */
 export interface HtmlSidebarProps {
     path: string;
     workingFolder?: string;
-    workspace?: WorkspaceAdapter;
+    workspace?: WorkspaceTools;
     title?: string;
 }
 

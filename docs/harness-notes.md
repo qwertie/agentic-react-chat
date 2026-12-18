@@ -125,7 +125,7 @@ entries last within each step.
   sees only the call's result (the report). The UI draws the nested turn under the tool card,
   with a tooltip saying only the report reaches the agent.
 - **Stopping.** `AgentSession.stopAgent(agentId)` stops one subagent (Stop button on its view).
-  The composer's Stop asks "Also stop N running subagent(s)?" first when any run. **Interrupt**
+  The prompt area's Stop asks "Also stop N running subagent(s)?" first when any run. **Interrupt**
   (a `FollowupInterrupt` abort reason, which survives the WebSocket) lets subagents finish: the
   main agent stops after the step that spawned them.
 - **API harness:** `makeApiHarness(provider, { subagents: true })` offers a `spawn_agent` tool
@@ -174,7 +174,7 @@ entries last within each step.
   calls become subagents: Claude Code also reports long-running Bash commands as tasks.
 - A failed `setModel`/`applyFlagSettings` now replaces the Claude Code query like any other
   failure. A finished subagent's (and the main turn's) tool cards that never got a result end
-  with "Ended without a result." The composer's Stop confirmation resets when the conversation
+  with "Ended without a result." The prompt area's Stop confirmation resets when the conversation
   changes or the run ends.
 
 ## Subagents as conversations, and turns the agent starts on its own
@@ -201,7 +201,7 @@ entries last within each step.
   with `sender: 'harness'`, since the model sees it. A wake makes the conversation busy like a
   send (messages sent meanwhile queue), and a wake that arrives while busy runs after the current
   turn. The Claude adapter reads each process's messages for its whole life (`startMessagePump`),
-  and a run ends at its own `result`, so the composer is free while background subagents work.
+  and a run ends at its own `result`, so the prompt area is free while background subagents work.
 - **Notice text.** Claude Code doesn't emit the text it injects; the adapter uses a
   `task-notification` user message if one comes, or else `Background agent "<name>" <status>:
   <summary>` from `task_notification`.
@@ -271,7 +271,7 @@ folder would ask first, e.g. in a `QuestionCard`: "Claude Code does not support 
 mid-conversation, so changing it will restart it and rebuild the conversation, which stops 2
 running sub-agents. [Switch and send] [Soft folder change and send] [Cancel]". Checking at send
 time, not when the folder is picked, avoids a race with subagents the agent starts in between.
-The composer's folder, context and attachment widgets would also take per-harness facts (e.g.
+The prompt area's folder, context and attachment widgets would also take per-harness facts (e.g.
 attachment limits) from that shared code, with one shared component drawing them.
 
 ## Terminals, the BottomTray and signing in

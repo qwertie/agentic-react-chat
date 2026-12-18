@@ -41,7 +41,7 @@ export interface ChatColors {
     draftThreadBg?: string;
     /** Border color for the unsent "new conversation" draft item in `ThreadList`. */
     draftThreadBorder?: string;
-    /** Translucent tint for threads in `ThreadList` whose composer holds an unsent prompt; it is
+    /** Translucent tint for threads in `ThreadList` whose prompt area holds an unsent prompt; it is
      *  layered over the item's background, so the selection color shows through. */
     draftPromptBg?: string;
     /** Shadow used when one pane overhangs the other in `OverhangSplitPane`. */

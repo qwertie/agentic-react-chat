@@ -28,9 +28,6 @@ export interface ThreadListProps {
     style?: React.CSSProperties;
     /** Add sections, menu items and statuses (default: `makeDefaultThreadListPlugins()`). */
     plugins?: readonly ThreadListPlugin[];
-    /** Builds the footer tray from its built-in items (default: just those, i.e. the Back
-     *  button). */
-    renderFooter?: (defaultItems: ReactNode) => ReactNode;
 }
 
 /** A row of the thread tree: the header of a section other than the main one (whose threads
@@ -72,19 +69,19 @@ interface TipState {
     anchor: DOMRect;
 }
 
-/** Sidebar listing threads with full-conversation search, inline rename, a right-click context
- *  menu (Mark as unread, plugins' items, Rename, Delete) and a Back button. Threads go in the
- *  main section or the sections of `plugins` (under headers that show their thread counts and
- *  collapse them when clicked). One `TreeList` holds the headers and threads as siblings,
- *  grouping threads under working folders (each with a button for a new chat in it) if
- *  `vm.groupByFolder`. Its selection is the active thread (none if it is unlisted).
- *  Each thread row shows its working folder
- *  (unless grouped), status, title, preview and harness (just the title and status in a compact
- *  section, e.g. Settled), and is tinted if it has an unsent prompt. A search lists matching
- *  threads by relevance, and shows up to three snippets in place of each preview (even in a
- *  compact section), with the matches in bold. While the pointer is on a thread, a plugin's button (e.g. Settle) replaces
- *  its status, and a tooltip beside it shows its folder, branch, model and subagents.
- *  Clicking the selected thread shows or hides its
+/** Lists threads, with inline rename and a right-click context menu (Mark as unread, plugins'
+ *  items, Rename, Delete); `LeftSidebar` puts it between the search box and the
+ *  `SettingsToolbar`. Threads go in the main section or the sections of `plugins` (under
+ *  headers that show their thread counts and collapse them when clicked). One `TreeList` holds
+ *  the headers and threads as siblings, grouping threads under working folders (each with a
+ *  button for a new chat in it) if `vm.groupByFolder`. Its selection is the active thread (none
+ *  if it is unlisted). Each thread row shows its working folder (unless grouped), status, title,
+ *  preview and harness (just the title and status in a compact section, e.g. Settled), and is
+ *  tinted if it has an unsent prompt. A search (`catalog.searchQuery`) lists matching threads by
+ *  relevance, and shows up to three snippets in place of each preview (even in a compact
+ *  section), with the matches in bold. While the pointer is on a thread, a plugin's button (e.g.
+ *  Settle) replaces its status, and a tooltip beside it shows its folder, branch, model and
+ *  subagents. Clicking the selected thread shows or hides its
  *  subagents' conversations under it. Holding Ctrl numbers the first threads of the main
  *  section, which Ctrl+1, Ctrl+2... open. */
 export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
@@ -258,42 +255,10 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     // Free space goes above the compact sections (e.g. Settled), keeping them at the bottom
     const firstCompactNode = treeNodes.find(node => node.kind === 'section' && node.section.isCompact);
     const menuItems = menuThread && getMenuItems(menuThread);
-    const backButton = (
-        <button
-            type="button"
-            className="arc-icon-btn arc-back-btn"
-            title={t('Back')}
-            aria-label={t('Back')}
-            disabled={!vm.canGoBack}
-            onClick={() => void vm.goBack()}
-        >
-            {icons.back}
-        </button>
-    );
 
     return (
-        <aside {...makePartProps(p, 'arc-thread-list')} aria-label={t('Conversations')}>
-            <div className="arc-thread-list-head">
-                <input
-                    className="arc-thread-search"
-                    type="search"
-                    value={catalog.searchQuery}
-                    placeholder={t('Search chats...')}
-                    aria-label={t('Search chats')}
-                    onChange={e => void catalog.setSearchQuery(e.target.value)}
-                />
-                <button
-                    type="button"
-                    className="arc-icon-btn"
-                    title={t('New chat')}
-                    aria-label={t('New chat')}
-                    onClick={() => void vm.newThread()}
-                >
-                    {icons.newChat}
-                </button>
-            </div>
-
-            <div className="arc-thread-items" role="list" onScroll={hideTip}>
+        <>
+            <div {...makePartProps(p, 'arc-thread-items')} role="list" onScroll={hideTip}>
                 {visibleThreads.length === 0 ? (
                     <div className="arc-thread-meta" style={{ padding: '12px 8px' }}>
                         {hasSearch ? t('No matching chats') : t('No chats yet')}
@@ -322,10 +287,6 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 )}
             </div>
 
-            <div className="arc-thread-list-foot">
-                {p.renderFooter ? p.renderFooter(backButton) : backButton}
-            </div>
-
             {menu && menuItems && (
                 <div
                     ref={menuRef}
@@ -338,7 +299,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 </div>
             )}
             {tipThread && renderThreadTip(tipThread)}
-        </aside>
+        </>
     );
 
     /** Finds the section that `thread` goes in: the one with the highest priority that includes
@@ -478,7 +439,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
         }
     }
 
-    /** Renders the row of a subagent's conversation, which opens it in the right panel. */
+    /** Renders the row of a subagent's conversation, which opens it in the right sidebar. */
     function renderSubagentRow(thread: ThreadMeta) {
         return (
             <div

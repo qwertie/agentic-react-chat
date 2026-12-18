@@ -13,7 +13,7 @@ export interface FollowupQueueProps extends PartStyle {
 }
 
 /** Messages sent while the agent works, awaiting delivery, each with Edit, Send soon (a toggle)
- *  and Interrupt buttons. `AgentChat` pins it above the composer. */
+ *  and Interrupt buttons. `AgentChat` pins it above the prompt area. */
 export const FollowupQueue = reactive(function FollowupQueue(p: FollowupQueueProps) {
     const thread = p.thread;
     if (thread.followups.length === 0) {

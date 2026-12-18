@@ -6,14 +6,14 @@ import { SplitPane } from '../layout/SplitPane.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
 import { getScaledFontSize } from '../theme.js';
-import type { FileContextAction, WorkspaceAdapter, WorkspaceSearchHit } from '../types.js';
+import type { FileContextAction, WorkspaceTools, WorkspaceSearchHit } from '../types.js';
 import { FileEditorTab } from './FileEditorTab.js';
 
 /** Props for `SearchTab`. */
 export interface SearchTabProps {
     initialQuery: string;
     workingFolder?: string;
-    workspace?: WorkspaceAdapter;
+    workspace?: WorkspaceTools;
     renderFileEditor?: (props: FileEditorRenderProps) => React.ReactNode;
     fileContextActions?: readonly FileContextAction[];
 }
