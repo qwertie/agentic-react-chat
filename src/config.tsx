@@ -3,7 +3,7 @@ import React, { createContext, useContext, useMemo, type ReactNode } from 'react
 import type { TranslatorFn } from './i18n.js';
 import type { ChatTheme } from './theme.js';
 import type {
-    FileContextAction, MarkdownRenderers, OutputPlugin, PaneTabBarProps, TextPostProcessor,
+    FileContextAction, MarkdownRenderers, OutputPlugin, PaneTabBarProps, TranscriptDecorator,
 } from './types.js';
 
 /** Customizable SVG icons used throughout the chat UI. */
@@ -55,7 +55,8 @@ export interface ChatConfigValue {
     translator?: TranslatorFn;
     markdownRenderers?: MarkdownRenderers;
     outputPlugins?: readonly OutputPlugin[];
-    postProcessors?: readonly TextPostProcessor[];
+    /** Decorate the text of every `ThreadTranscript`. */
+    decorators?: readonly TranscriptDecorator[];
     renderPaneTabs?: (props: PaneTabBarProps) => ReactNode;
     renderFileEditor?: (props: FileEditorRenderProps) => ReactNode;
     fileContextActions?: readonly FileContextAction[];
@@ -80,7 +81,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
         ...(p.renderPaneTabs !== undefined && { renderPaneTabs: p.renderPaneTabs }),
         ...(p.renderFileEditor !== undefined && { renderFileEditor: p.renderFileEditor }),
         ...(p.outputPlugins !== undefined && { outputPlugins: p.outputPlugins }),
-        ...(p.postProcessors !== undefined && { postProcessors: p.postProcessors }),
+        ...(p.decorators !== undefined && { decorators: p.decorators }),
         ...(p.fileContextActions !== undefined && { fileContextActions: p.fileContextActions }),
         ...(p.streamRenderIntervalMs !== undefined && { streamRenderIntervalMs: p.streamRenderIntervalMs }),
         ...(p.streamSpanIntervalMs !== undefined && { streamSpanIntervalMs: p.streamSpanIntervalMs }),
@@ -93,7 +94,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
         }),
     }), [
         outer, p.theme, p.icons, p.harnessIcons, p.translator, p.markdownRenderers, p.outputPlugins,
-        p.postProcessors, p.renderPaneTabs, p.renderFileEditor, p.fileContextActions,
+        p.decorators, p.renderPaneTabs, p.renderFileEditor, p.fileContextActions,
         p.streamRenderIntervalMs, p.streamSpanIntervalMs,
     ]);
     return <ChatConfigContext.Provider value={merged}>{p.children}</ChatConfigContext.Provider>;

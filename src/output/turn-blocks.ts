@@ -39,6 +39,8 @@ export interface TurnBlockKinds {
     };
     markdown: {
         text: string;
+        /** Where `text` starts in the turn's `content`. */
+        contentStart: number;
         /** Prefix of the keys of its paragraphs' annotations. */
         keyPrefix: string;
         isStreaming: boolean;
@@ -176,6 +178,7 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
                     key,
                     kind: 'markdown',
                     text: turn.content.slice(part.start, part.end),
+                    contentStart: part.start,
                     keyPrefix: turn.parts && i ? `s${i}:` : '',
                     isStreaming: isStreaming && i === parts.length - 1,
                 }];

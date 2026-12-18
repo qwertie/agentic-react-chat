@@ -61,6 +61,9 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
                 ]}
                 onChange={mode => vm.setFollowupMode(mode)} />
             {(p.threadListPlugins ?? DEFAULT_PLUGINS).map(plugin => plugin.renderSettings?.(vm))}
+            {vm.plugins.map(plugin => (
+                <React.Fragment key={plugin.id}>{plugin.renderSettings?.(vm.settings)}</React.Fragment>
+            ))}
         </>
     );
     const defaultTabs: SettingsTab[] = [

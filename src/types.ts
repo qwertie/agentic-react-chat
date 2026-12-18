@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 
+import type { SettingsStore } from './store/settings-store.js';
+
 /** Effort level sent with a prompt; `undefined` lets the model use its default. */
 export type EffortLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
@@ -544,6 +546,10 @@ export interface ToolPlugin {
     /** Guidance merged into the library's native system prompt. */
     systemPromptFragment?: string | ((ctx: { workspace?: WorkspaceAdapter }) => string);
     workspace?: WorkspaceAdapter;
+    /** Decorates the transcripts of conversations (see `TranscriptDecorator`). */
+    decorateTranscript?: TranscriptDecorator['decorateTranscript'];
+    /** Draws the plugin's settings in the General tab of `SettingsView`. */
+    renderSettings?(settings: SettingsStore): ReactNode;
     dispose?(): void | Promise<void>;
 }
 
@@ -640,25 +646,50 @@ export interface MarkdownRenderers {
     inlineHtml?(props: { html: string }, fallback: () => ReactNode): ReactNode;
 }
 
-/** Span inside plain text marked by a `TextPostProcessor` (e.g. repeated phrase). */
-export interface PostProcessSpan {
+/** A mark on a range of a turn's text (`ChatTurn.content`), which `MarkdownView` draws over
+ *  exactly that range of the Markdown, e.g. a highlight of a repeated phrase, or a footnote after
+ *  a sentence. Overlapping decorations nest, so a later one is drawn inside an earlier one. */
+export interface TextDecoration {
+    /** Identifies it for `TranscriptDecorationContext.reveal`; drawn as `data-decoration-id`. */
+    id?: string;
+    /** The range, as offsets in the turn's text. It must not be empty. */
     start: number;
     end: number;
-    className: string;
+    className?: string;
     title?: string;
-    kind: string;
+    /** Drawn instead of the text in the range. The last overlapping replacement wins. */
+    replacement?: ReactNode;
+    /** Drawn right after the range, e.g. a footnote marker. */
+    after?: ReactNode;
 }
 
-/** Post-processor that inspects completed assistant text blocks and returns highlight spans. */
-export interface TextPostProcessor {
+/** What a `TranscriptDecorator` decorates, and what its decorations can do. */
+export interface TranscriptDecorationContext {
+    threadId: string;
+    /** The loaded turns: the last ones of the conversation, unless all are loaded. */
+    turns: readonly ChatTurn[];
+    /** The index of `turns[0]` in the whole conversation. */
+    firstTurnIndex: number;
+    /** Whether earlier turns can be loaded (`loadEarlierTurns`). */
+    hasEarlierTurns: boolean;
+    /** Whether the last turn is still being written. */
+    isStreaming: boolean;
+    settings: SettingsStore;
+    /** Scrolls the transcript to the decoration of turn `turnId` whose `id` is `decorationId`. */
+    reveal(turnId: string, decorationId: string): void;
+    loadEarlierTurns(): Promise<void>;
+    /** Sends a message to the agent, queued as a follow-up while it works. */
+    send(text: string): void;
+}
+
+/** Decorates the text of a conversation's turns, e.g. to mark repeated text. Its decorations
+ *  are drawn by `ThreadTranscript`, which calls it whenever it renders, so it should keep what it
+ *  found and return the same decoration objects while they don't change, so that the paragraphs
+ *  they're in needn't render again. */
+export interface TranscriptDecorator {
     readonly id: string;
-    process(ctx: {
-        turnId: string;
-        turnIndex: number;
-        blockKey: string;
-        text: string;
-        priorAssistantTurns: readonly { id: string; index: number; content: string }[];
-    }): PostProcessSpan[];
+    /** Gets the decorations of each turn, by turn id. */
+    decorateTranscript(ctx: TranscriptDecorationContext): ReadonlyMap<string, readonly TextDecoration[]>;
 }
 
 /** Pluggable output renderer for non-text message parts or custom blocks. */

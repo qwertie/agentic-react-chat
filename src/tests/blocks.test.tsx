@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decomposeTurns, type TurnBlock, type TurnDecompositionContext } from '../output/turn-blocks.js';
 import { makeEmptyAnnotations } from '../store/memory-store.js';
 import type { ChatTurn } from '../types.js';
-import { BlockList, type Block, type BlockPlugins } from '../widgets/BlockList.js';
+import { BlockList, type Block, type BlockListHandle, type BlockPlugins } from '../widgets/BlockList.js';
 
 afterEach(() => {
     cleanup();
@@ -76,6 +76,23 @@ describe('BlockList', () => {
             onLoadEarlier={onLoadEarlier} loadEarlierLabel="More" />);
         await act(async () => fireEvent.click(screen.getByRole('button', { name: 'More' })));
         expect(onLoadEarlier).toHaveBeenCalledTimes(1);
+    });
+
+    it('scrolls to a block in a collapsed group by expanding the group, centering the target in it', () => {
+        const scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView;
+        const handle = React.createRef<BlockListHandle>();
+        const blocks: NoteBlock[] = [
+            note('above'),
+            { key: 'g', kind: 'group', label: 'Group', children: [note('inside')] },
+        ];
+        render(<BlockList handleRef={handle} blocks={blocks} plugins={plugins} context={{ prefix: '' }} />);
+        expect(screen.queryByText('inside')).toBeNull();
+
+        act(() => handle.current?.scrollToBlock('inside', block => block.querySelector('p') ?? undefined));
+        expect(screen.getByText('inside')).toBeInTheDocument();
+        act(() => handle.current?.scrollToBlock('inside', block => block.querySelector('p') ?? undefined));
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByText('inside'));
     });
 
     it('shows its empty state, and a button that loads earlier blocks', async () => {

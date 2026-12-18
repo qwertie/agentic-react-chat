@@ -5,25 +5,18 @@ import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../i18n.js';
 import type {
     BlockAnnotation, ChatTurn, HtmlFileLink, ImageAttachment, MarginNote, MarkdownRenderers, OutputPlugin,
-    SubagentRecord, TextPostProcessor, ToolCallRecord,
+    SubagentRecord, TextDecoration, ToolCallRecord,
 } from '../types.js';
 import type { BlockPlugins } from '../widgets/BlockList.js';
 import { BlockGutter, measureTextSize } from './BlockGutter.js';
 import { InlineHtmlFrame } from './InlineHtmlFrame.js';
 import { MarginNotes } from './MarginNotes.js';
-import { MarkdownView } from './MarkdownView.js';
+import { DecoratedText, MarkdownView } from './MarkdownView.js';
 import { QuestionCard } from './QuestionCard.js';
 import { SubagentHeader } from './SubagentHeader.js';
 import { ToolCallCard } from './ToolCallCard.js';
 import type { TurnBlock } from './turn-blocks.js';
 import { formatWorkDuration } from './work-groups.js';
-
-/** An earlier assistant turn, which `MarkdownView` compares with to spot repeated text. */
-export interface PriorTurnEntry {
-    id: string;
-    index: number;
-    content: string;
-}
 
 /** What the renderers of `makeTurnPlugins` draw turn blocks with. */
 export interface TurnRenderContext {
@@ -31,10 +24,9 @@ export interface TurnRenderContext {
     thread: ThreadViewModel;
     /** Whether the conversation only shows, e.g. a subagent's: no rewinding or retrying. */
     isReadOnly: boolean;
-    /** The earlier assistant turns of each assistant turn, by turn id. */
-    priorTurns: ReadonlyMap<string, readonly PriorTurnEntry[]>;
+    /** The decorations of each turn's text, by turn id (see `TranscriptDecorator`). */
+    decorations: ReadonlyMap<string, readonly TextDecoration[]>;
     markdownRenderers?: MarkdownRenderers;
-    postProcessors?: readonly TextPostProcessor[];
     outputPlugins: readonly OutputPlugin[];
     /** Custom renderers of tool cards, by tool name (`ToolDefinition.renderCard`). */
     toolRenderers: ReadonlyMap<string, (record: ToolCallRecord) => ReactNode>;
@@ -97,9 +89,9 @@ export function makeTurnPlugins(): BlockPlugins<TurnBlock, TurnRenderContext> {
                         streaming={block.isStreaming}
                         turnId={turnId}
                         turnIndex={block.turnIndex}
-                        priorAssistantTurns={ctx.priorTurns.get(turnId) ?? NO_PRIOR_TURNS}
                         renderers={ctx.markdownRenderers}
-                        postProcessors={ctx.postProcessors}
+                        decorations={ctx.decorations.get(turnId)}
+                        decorationOffset={block.contentStart}
                         annotations={thread.annotations.blocks}
                         notes={thread.annotations.notes}
                         onSetAnnotation={actions.setAnnotation}
@@ -181,7 +173,11 @@ export function makeTurnPlugins(): BlockPlugins<TurnBlock, TurnRenderContext> {
 }
 
 /** A user message's pictures and text bubble, as shown in the transcript. */
-export function UserMessageContent(p: { text: string; pictures?: readonly ImageAttachment[] }) {
+export function UserMessageContent(p: {
+    text: string;
+    pictures?: readonly ImageAttachment[];
+    decorations?: readonly TextDecoration[];
+}) {
     return (
         <>
             {p.pictures && p.pictures.length > 0 && (
@@ -193,18 +189,19 @@ export function UserMessageContent(p: { text: string; pictures?: readonly ImageA
                     ))}
                 </div>
             )}
-            {p.text && <div className="arc-user-bubble">{p.text}</div>}
+            {p.text && (
+                <div className="arc-user-bubble"><DecoratedText text={p.text} decorations={p.decorations} /></div>
+            )}
         </>
     );
 }
-
-const NO_PRIOR_TURNS: readonly PriorTurnEntry[] = [];
 
 function UserTurnView(p: { turn: ChatTurn; ctx: TurnRenderContext }) {
     const { turn, ctx } = p;
     return (
         <div className="arc-turn arc-turn-user" data-turn-id={turn.id}>
-            <UserMessageContent text={turn.content} pictures={turn.pictures} />
+            <UserMessageContent text={turn.content} pictures={turn.pictures}
+                decorations={ctx.decorations.get(turn.id)} />
             <div className="arc-user-actions">
                 <span>{formatTurnTimestamp(turn.createdAt)}</span>
                 {!ctx.isReadOnly && (

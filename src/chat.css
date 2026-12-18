@@ -1792,6 +1792,19 @@
     padding: 0 2px;
 }
 
+/* A decoration that `ThreadTranscript` scrolled to */
+.arc-decoration-flash {
+    animation: arc-decoration-flash 1.5s ease-out;
+    border-radius: 3px;
+}
+
+@keyframes arc-decoration-flash {
+    from {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--arc-accent) 60%, transparent);
+        background: color-mix(in srgb, var(--arc-accent) 25%, transparent);
+    }
+}
+
 /* Tool Call Card, Question Card, HTML Links & Inline HTML.
  * Tool calls are unframed. To frame one, style `.arc-tool-card > .arc-block-body`, which holds only
  * the text, not the margins with their token bars and buttons. */

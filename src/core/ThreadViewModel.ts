@@ -79,6 +79,11 @@ export class ThreadViewModel {
         return this.state.hasEarlierTurns;
     }
 
+    /** The index in the conversation of the first loaded turn, `turns[0]`. */
+    get firstTurnIndex(): number {
+        return this.state.windowStart;
+    }
+
     get totalTurns(): number {
         return this.state.totalTurns;
     }

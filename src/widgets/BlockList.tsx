@@ -1,5 +1,5 @@
 import { TreeListCore, type TreeItem } from 'datatable-tree';
-import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { t } from '../i18n.js';
 import { Observer } from '../reactivity.js';
@@ -51,8 +51,16 @@ export interface BlockPlugins<B extends Block, C> {
     estimateHeight?(block: B): number | false;
 }
 
+/** What the owner of a `BlockList` can do with it (`BlockListProps.handleRef`). */
+export interface BlockListHandle {
+    /** Scrolls to the block with `key`, expanding the groups it's in, and centers the element in
+     *  it that `findTarget` finds (default: the whole block). */
+    scrollToBlock(key: string, findTarget?: (block: HTMLElement) => HTMLElement | undefined): void;
+}
+
 /** Props for `BlockList`. */
 export interface BlockListProps<B extends Block, C> {
+    handleRef?: React.Ref<BlockListHandle>;
     blocks: readonly B[];
     plugins: BlockPlugins<B, C>;
     /** Passed to every renderer and annotator. */
@@ -84,6 +92,9 @@ const NEAR_BOTTOM_PX = 64;
 const NEAR_TOP_PX = 32;
 const DEFAULT_HEIGHT = 40;
 const VIRTUAL_MARGIN_PX = 1200;
+/** How many times `scrollToBlock` scrolls toward a block that hasn't rendered yet. */
+const MAX_SCROLL_STEPS = 30;
+const SCROLL_STEP_MS = 50;
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 /** A scrolling list of blocks of any kinds, drawn by plugins, as a tree whose groups the user can
@@ -114,6 +125,10 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
         pendingAnchorRef.current = undefined;
         scrollToBottom();
     }, [p.scrollResetKey]);
+
+    const blocksRef = useRef(p.blocks);
+    blocksRef.current = p.blocks;
+    useImperativeHandle(p.handleRef, () => ({ scrollToBlock }));
 
     // After every render: keep the prepended blocks from moving the view, or follow new content
     useIsoLayoutEffect(() => {
@@ -198,13 +213,54 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
         for (const annotator of plugins.annotators ?? []) {
             content = annotator.annotate(content, block, context);
         }
-        return <div className="arc-list-block-content">{content}</div>;
+        return <div className="arc-list-block-content" data-block-key={block.key}>{content}</div>;
     }
 
     function setExpanded(block: B, expanded: boolean) {
         const isHandled = p.onToggleExpanded ? p.onToggleExpanded(block, expanded) !== false : false;
         if (!isHandled) {
             setOwnExpanded(previous => new Map(previous).set(block.key, expanded));
+        }
+    }
+
+    function scrollToBlock(key: string, findTarget?: (block: HTMLElement) => HTMLElement | undefined) {
+        const path = findBlockPath(p.blocks, key);
+        if (!path) {
+            return;
+        }
+        for (const group of path.slice(0, -1)) {
+            if (!expandedKeys.has(group.key)) {
+                setExpanded(group as B, true);
+            }
+        }
+        stickToBottomRef.current = false;
+        let steps = 0;
+        step();
+
+        // Rows far off-screen are placeholders, so scroll toward the block until it renders
+        function step() {
+            const el = scrollRef.current;
+            if (!el) {
+                return;
+            }
+            const rows = Array.from(el.querySelectorAll<HTMLElement>('[data-block-key]'));
+            const row = rows.find(item => item.dataset.blockKey === key);
+            if (row) {
+                (findTarget?.(row) ?? row).scrollIntoView({ block: 'center', behavior: 'smooth' });
+                return;
+            }
+            if (steps++ >= MAX_SCROLL_STEPS) {
+                return;
+            }
+            const order = flattenBlockKeys(blocksRef.current);
+            const target = order.indexOf(key);
+            const shown = rows.map(item => order.indexOf(item.dataset.blockKey ?? ''));
+            if (steps === 1 || shown.length === 0) {
+                el.scrollTop = (target / Math.max(1, order.length)) * el.scrollHeight - el.clientHeight / 2;
+            } else {
+                el.scrollTop += target < Math.min(...shown) ? -el.clientHeight : el.clientHeight;
+            }
+            setTimeout(step, SCROLL_STEP_MS);
         }
     }
 
@@ -264,6 +320,24 @@ function findExpandedKeys(blocks: readonly Block[], overrides: ReadonlyMap<strin
             }
         }
     }
+}
+
+/** Finds the block with `key` and the groups it's in, outermost first. */
+function findBlockPath(blocks: readonly Block[], key: string): Block[] | undefined {
+    for (const block of blocks) {
+        if (block.key === key) {
+            return [block];
+        }
+        const inner = block.children && findBlockPath(block.children, key);
+        if (inner) {
+            return [block, ...inner];
+        }
+    }
+    return undefined;
+}
+
+function flattenBlockKeys(blocks: readonly Block[]): string[] {
+    return blocks.flatMap(block => [block.key, ...flattenBlockKeys(block.children ?? [])]);
 }
 
 function renderNoIndent() {

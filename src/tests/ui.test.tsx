@@ -18,7 +18,9 @@ import { GROUP_WORKING_SETTING } from '../plugins/section-plugins.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeMemorySettingsStorage } from '../store/settings-store.js';
 import { InfoTip } from '../widgets/InfoTip.js';
-import type { AgentHarness, ChatTurn, InferenceEvent, InferenceProvider, ThreadMeta, ToolPlugin } from '../types.js';
+import type {
+    AgentHarness, ChatTurn, InferenceEvent, InferenceProvider, ThreadMeta, ToolPlugin, TranscriptDecorationContext,
+} from '../types.js';
 
 afterEach(() => {
     cleanup();
@@ -79,6 +81,39 @@ describe('AgentChat end-to-end UI', () => {
             expect(screen.queryByText('Hello from mock!', { selector: '.arc-md-p' })).not.toBeInTheDocument();
         });
         expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('Hi agent');
+    });
+
+    it('draws the decorations of plugins over user and assistant text, and reveals them', async () => {
+        const scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView;
+        let reveal: TranscriptDecorationContext['reveal'] | undefined;
+        const marker: ToolPlugin = {
+            id: 'marker',
+            tools: [],
+            decorateTranscript(ctx) {
+                reveal = ctx.reveal;
+                return new Map(ctx.turns.map(turn => {
+                    const start = turn.content.indexOf('mark');
+                    const id = `m-${turn.role}`;
+                    return [turn.id, start < 0 ? [] : [{ id, start, end: start + 4, className: 'x-mark' }]];
+                }));
+            },
+        };
+        const vm = await startVm({
+            provider: makeMockProvider('Please **mark** this.'),
+            store: makeMemoryStore(),
+            autoTitle: false,
+            plugins: [marker],
+        });
+        const { container } = render(<AgentChat vm={vm} />);
+        await act(() => vm.active!.send('Do not mark me'));
+
+        await waitFor(() => expect(container.querySelectorAll('.x-mark')).toHaveLength(2));
+        expect(container.querySelector('.arc-user-bubble .x-mark')).toHaveTextContent('mark');
+        expect(container.querySelector('strong .x-mark')).toHaveTextContent('mark');
+        act(() => reveal?.(vm.active!.turns[1].id, 'm-assistant'));
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(container.querySelector('strong .x-mark'));
+        expect(container.querySelector('strong .x-mark')).toHaveClass('arc-decoration-flash');
     });
 
     it('retries a failed response from its error box', async () => {

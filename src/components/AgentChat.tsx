@@ -22,9 +22,9 @@ import type {
     OutputPlugin,
     PaneTabBarProps,
     SystemPromptConfig,
-    TextPostProcessor,
     ThreadStore,
     ToolPlugin,
+    TranscriptDecorator,
 } from '../types.js';
 import { BottomTray } from './BottomTray.js';
 import { ChatToolbar } from './ChatToolbar.js';
@@ -60,7 +60,7 @@ export interface AgentChatProps {
     placeholder?: string;
     markdownRenderers?: MarkdownRenderers;
     outputPlugins?: readonly OutputPlugin[];
-    postProcessors?: readonly TextPostProcessor[];
+    decorators?: readonly TranscriptDecorator[];
     enableRepeatDetector?: boolean;
     renderPaneTabs?: (props: PaneTabBarProps) => React.ReactNode;
     renderFileEditor?: (props: FileEditorRenderProps) => React.ReactNode;
@@ -147,7 +147,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
                 emptyState={p.emptyState}
                 markdownRenderers={p.markdownRenderers}
                 outputPlugins={p.outputPlugins}
-                postProcessors={p.postProcessors}
+                decorators={p.decorators}
                 enableRepeatDetector={p.enableRepeatDetector}
                 onClickPath={(path, line) => chatThread.panes.open(makeFilePane(path, getBaseName(path),
                     { line, workingFolder: chatThread.workingFolder }))}
