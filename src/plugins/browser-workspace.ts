@@ -15,6 +15,8 @@ import type {
     WorkspaceFileEntry,
     WorkspaceSearchHit,
 } from '../types.js';
+import { makeFileTools, makeRunTool, type RunCodeOptions, type RunLanguage } from './run-tools.js';
+import { makeHelperScript, WORKSPACE_HELPERS_PROMPT } from './workspace-helpers.js';
 
 /** Configuration options for `makeBrowserWorkspacePlugin` and `BrowserWorkspaceTools`. */
 export interface BrowserWorkspaceOptions {
@@ -26,8 +28,11 @@ export interface BrowserWorkspaceOptions {
     scriptTimeoutMs?: number;
     /** QuickJS heap memory limit in bytes (default: 32 MiB). */
     memoryLimitBytes?: number;
-    /** Whether to register the QuickJS `run_js` tool (default: true). */
+    /** Whether the `run` tool runs JavaScript (`js`) in QuickJS with the workspace helpers (default:
+     *  true). Without it (and without `runLanguages`), only `write` and `edit` are available. */
     enableJsRunner?: boolean;
+    /** More languages for the `run` tool (e.g. `py`), replacing built-in ones of the same name. */
+    runLanguages?: Readonly<Record<string, RunLanguage>>;
 }
 
 interface StoredFile {
@@ -56,13 +61,8 @@ const STORE_NAME = 'files';
 
 let cachedQuickJsModule: Promise<QuickJSWASMModule> | undefined;
 
-const BROWSER_WORKSPACE_PROMPT = [
-    'You have a sandboxed browser workspace with `read_files`, `write_files`, `list_files`,',
-    'and (when enabled) `run_js`. Batch multiple paths in `read_files` and `write_files` to',
-    'reduce round-trips. In `run_js`, use `fs` (`readFileSync`, `writeFileSync`, `readdirSync`,',
-    '`existsSync`, `unlinkSync`, and `fs.promises`) to process workspace files, and `fetch` /',
-    '`fetchText` for web requests.',
-].join(' ');
+const BROWSER_JS_PROMPT = 'In this sandbox, `fs` has `readFileSync`, `writeFileSync`, `existsSync`, '
+    + '`unlinkSync` and `fs.promises`, and `fetch` / `fetchText` make web requests.';
 
 /** Browser-backed `WorkspaceTools` using IndexedDB with an automatic in-memory fallback. */
 export class BrowserWorkspaceTools implements WorkspaceTools {
@@ -289,107 +289,28 @@ export function makeBrowserWorkspacePlugin(options: BrowserWorkspaceOptions = {}
     const defaultTimeoutMs = options.scriptTimeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS;
     const memoryLimitBytes = options.memoryLimitBytes ?? DEFAULT_MEMORY_LIMIT_BYTES;
 
-    const tools: ToolDefinition[] = [
-        makeReadFilesTool(workspace),
-        makeWriteFilesTool(workspace),
-        makeListFilesTool(workspace),
-    ];
-
+    const languages: Record<string, RunLanguage> = {};
     if (enableJsRunner) {
-        tools.push(makeRunJsTool(workspace, {
-            defaultTimeoutMs,
-            memoryLimitBytes,
-            fetchProxy: options.fetchProxy,
-        }));
+        const config = { defaultTimeoutMs, memoryLimitBytes, fetchProxy: options.fetchProxy };
+        languages.js = {
+            description: 'JavaScript to run in a QuickJS sandbox over the workspace, with the workspace helpers.',
+            run: (code, runOptions, ctx) => executeQuickJs(code, runOptions, ctx, workspace, config),
+        };
     }
-
+    const hasHelperLanguage = enableJsRunner && !Object.hasOwn(options.runLanguages ?? {}, 'js');
+    Object.assign(languages, options.runLanguages);
+    const tools: ToolDefinition[] = makeFileTools(workspace);
+    if (Object.keys(languages).length > 0) {
+        tools.push(makeRunTool(languages));
+    }
     return {
         id: 'browser-workspace',
         tools,
         workspace,
-        systemPromptFragment: BROWSER_WORKSPACE_PROMPT,
+        systemPromptFragment: hasHelperLanguage
+            ? `For \`run\` with \`js\`:\n${WORKSPACE_HELPERS_PROMPT}\n${BROWSER_JS_PROMPT}`
+            : 'Use the `write` and `edit` tools to change files in the workspace.',
         dispose: () => workspace.dispose(),
-    };
-}
-
-function makeReadFilesTool(workspace: BrowserWorkspaceTools): ToolDefinition {
-    return {
-        name: 'read_files',
-        description: 'Read one or more files from the browser workspace in a single call.',
-        parameters: {
-            type: 'object',
-            properties: {
-                paths: {
-                    type: 'array',
-                    items: { type: 'string' },
-                    description: 'List of file paths to read.',
-                },
-            },
-            required: ['paths'],
-        },
-        execute: async (args) => {
-            const paths = parseStringArray(args.paths);
-            if (!paths || paths.length === 0) {
-                return { ok: false, text: 'read_files requires a non-empty "paths" array.' };
-            }
-            const result = await workspace.readFiles(paths);
-            return { ok: true, text: JSON.stringify(result) };
-        },
-    };
-}
-
-function makeWriteFilesTool(workspace: BrowserWorkspaceTools): ToolDefinition {
-    return {
-        name: 'write_files',
-        description: 'Create or overwrite one or more files in the browser workspace in a single call.',
-        parameters: {
-            type: 'object',
-            properties: {
-                files: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            path: { type: 'string' },
-                            content: { type: 'string' },
-                            encoding: { type: 'string', enum: ['utf8', 'base64'] },
-                        },
-                        required: ['path', 'content'],
-                    },
-                    description: 'Files to write to the workspace.',
-                },
-            },
-            required: ['files'],
-        },
-        execute: async (args) => {
-            const files = parseWriteFileItems(args.files);
-            if (!files || files.length === 0) {
-                return { ok: false, text: 'write_files requires a non-empty "files" array.' };
-            }
-            const result = await workspace.writeFiles(files);
-            return { ok: true, text: JSON.stringify(result) };
-        },
-    };
-}
-
-function makeListFilesTool(workspace: BrowserWorkspaceTools): ToolDefinition {
-    return {
-        name: 'list_files',
-        description: 'List files stored in the browser workspace, optionally filtered by a path prefix.',
-        parameters: {
-            type: 'object',
-            properties: {
-                prefix: {
-                    type: 'string',
-                    description: 'Optional directory or path prefix to filter results.',
-                },
-            },
-        },
-        execute: async (args) => {
-            const prefix = typeof args.prefix === 'string' ? args.prefix : undefined;
-            const entries = await workspace.listFiles(prefix);
-            return { ok: true, text: JSON.stringify(entries) };
-        },
     };
 }
 
@@ -399,48 +320,25 @@ interface JsRunnerConfig {
     fetchProxy?: BrowserWorkspaceOptions['fetchProxy'];
 }
 
-function makeRunJsTool(workspace: BrowserWorkspaceTools, config: JsRunnerConfig): ToolDefinition {
-    return {
-        name: 'run_js',
-        description: 'Run sandboxed JavaScript in QuickJS with workspace `fs` and `fetch` / `fetchText`.',
-        parameters: {
-            type: 'object',
-            properties: {
-                code: {
-                    type: 'string',
-                    description: 'JavaScript source code to execute.',
-                },
-                timeout_ms: {
-                    type: 'number',
-                    description: 'Optional execution timeout in milliseconds.',
-                },
-            },
-            required: ['code'],
-        },
-        execute: (args, ctx) => executeQuickJs(args, ctx, workspace, config),
-    };
-}
-
 async function executeQuickJs(
-    args: Record<string, unknown>,
+    code: string,
+    runOptions: RunCodeOptions,
     ctx: ToolExecutionContext,
     workspace: BrowserWorkspaceTools,
     config: JsRunnerConfig,
 ): Promise<ToolCallResult> {
-    const code = typeof args.code === 'string' ? args.code : '';
-    if (!code.trim()) {
-        return { ok: false, text: 'run_js requires a non-empty "code" string.' };
-    }
-
     const started = Date.now();
-    const timeoutMs = parsePositiveNumber(args.timeout_ms, config.defaultTimeoutMs);
-    const deadline = started + timeoutMs;
+    const deadline = started + (runOptions.timeoutMs ?? config.defaultTimeoutMs);
 
     const quickJs = await loadQuickJsModule();
     const filesMap = await workspace.getAllStoredFiles();
     const workingFiles = new Map<string, string>();
+    const binaryPaths = new Set<string>();
     for (const [path, file] of filesMap) {
         workingFiles.set(path, file.content);
+        if (file.encoding === 'base64') {
+            binaryPaths.add(path);
+        }
     }
     const dirtyPaths = new Set<string>();
     const deletedPaths = new Set<string>();
@@ -469,11 +367,11 @@ async function executeQuickJs(
 
     try {
         installConsole(vm, logs);
-        installFs(vm, workingFiles, dirtyPaths, deletedPaths);
+        installFs(vm, workingFiles, binaryPaths, dirtyPaths, deletedPaths);
         installFetch(vm, activeDeferreds, pendingHostTasks, config.fetchProxy, fetchAbort.signal);
         installBootstrap(vm);
 
-        const evalResult = evaluateScript(vm, code);
+        const evalResult = vm.evalCode(makeHelperScript(code, 'quickjs'), 'script.js', { type: 'global' });
         if (evalResult.error) {
             const errMsg = extractErrorMessage(vm, evalResult.error, timedOutOrAborted);
             evalResult.error.dispose();
@@ -547,9 +445,12 @@ function installConsole(vm: QuickJSContext, logs: string[]): void {
     consoleObj.dispose();
 }
 
+/** Installs `fs` over `workingFiles` (base64 content for `binaryPaths`), and `__hostStat(path)`
+ *  for the workspace helpers, which gives JSON `{ isFolder, size, binary }` or undefined. */
 function installFs(
     vm: QuickJSContext,
     workingFiles: Map<string, string>,
+    binaryPaths: Set<string>,
     dirtyPaths: Set<string>,
     deletedPaths: Set<string>,
 ): void {
@@ -572,6 +473,7 @@ function installFs(
         }
         const content = contentHandle ? vm.getString(contentHandle) : '';
         workingFiles.set(norm, content);
+        binaryPaths.delete(norm);
         dirtyPaths.add(norm);
         deletedPaths.delete(norm);
     });
@@ -610,9 +512,27 @@ function installFs(
             throw new Error(`ENOENT: no such file '${raw}'`);
         }
         workingFiles.delete(norm);
+        binaryPaths.delete(norm);
         dirtyPaths.delete(norm);
         deletedPaths.add(norm);
     });
+
+    const hostStat = vm.newFunction('__hostStat', (pathHandle) => {
+        const norm = normalizePath(pathHandle ? vm.getString(pathHandle) : '');
+        const content = norm ? workingFiles.get(norm) : undefined;
+        if (norm !== undefined && content !== undefined) {
+            const binary = binaryPaths.has(norm);
+            const size = binary ? decodeBase64(content).length : encodeUtf8(content).length;
+            return vm.newString(JSON.stringify({ isFolder: false, size, binary }));
+        }
+        const prefix = norm ? `${norm}/` : '';
+        const isFolder = norm === '' || Array.from(workingFiles.keys()).some(path => path.startsWith(prefix));
+        return norm !== undefined && isFolder
+            ? vm.newString(JSON.stringify({ isFolder: true, size: 0 }))
+            : vm.undefined;
+    });
+    vm.setProp(vm.global, '__hostStat', hostStat);
+    hostStat.dispose();
 
     const entries: readonly [string, QuickJSHandle][] = [
         ['readFileSync', readFileSync],
@@ -725,18 +645,6 @@ function installBootstrap(vm: QuickJSContext): void {
         throw new Error(`QuickJS bootstrap failed: ${msg}`);
     }
     res.value.dispose();
-}
-
-function evaluateScript(vm: QuickJSContext, code: string) {
-    if (/\bawait\b/.test(code)) {
-        const check = vm.evalCode(code, 'script.js', { type: 'global', compileOnly: true });
-        if (check.error) {
-            check.error.dispose();
-            return vm.evalCode(`(async () => {\n${code}\n})()`, 'script.js', { type: 'global' });
-        }
-        check.value.dispose();
-    }
-    return vm.evalCode(code, 'script.js', { type: 'global' });
 }
 
 async function awaitQuickJsResult(
@@ -908,7 +816,7 @@ function extractErrorMessage(vm: QuickJSContext, errHandle: QuickJSHandle, timed
         if (name === 'InternalError' && message === 'interrupted') {
             return 'Script interrupted (timeout or aborted).';
         }
-        return `${name}: ${message}`;
+        return name === 'Error' ? message : `${name}: ${message}`;
     }
     return String(dumped);
 }
@@ -1244,45 +1152,6 @@ function isTextMimeType(mimeType: string): boolean {
         || mimeType === 'application/json'
         || mimeType === 'application/xml'
         || mimeType === 'image/svg+xml';
-}
-
-function parseStringArray(value: unknown): string[] | undefined {
-    if (!Array.isArray(value)) {
-        return undefined;
-    }
-    const items: string[] = [];
-    for (const item of value) {
-        if (typeof item === 'string') {
-            items.push(item);
-        }
-    }
-    return items;
-}
-
-function parseWriteFileItems(
-    value: unknown,
-): { path: string; content: string; encoding?: 'utf8' | 'base64' }[] | undefined {
-    if (!Array.isArray(value)) {
-        return undefined;
-    }
-    const items: { path: string; content: string; encoding?: 'utf8' | 'base64' }[] = [];
-    for (const raw of value) {
-        if (typeof raw === 'object' && raw !== null) {
-            const rec = raw as Record<string, unknown>;
-            if (typeof rec.path === 'string' && typeof rec.content === 'string') {
-                const encoding = rec.encoding === 'base64' ? 'base64' : 'utf8';
-                items.push({ path: rec.path, content: rec.content, encoding });
-            }
-        }
-    }
-    return items;
-}
-
-function parsePositiveNumber(value: unknown, fallback: number): number {
-    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-        return value;
-    }
-    return fallback;
 }
 
 function formatError(err: unknown): string {

@@ -32,7 +32,7 @@ requests from `http://localhost:8787` (CORS).
 
 > [!WARNING]
 > The agents can run any command on this computer, and so can the page through the workspace
-> routes (`run_js`). The server listens only on `127.0.0.1` and answers only requests that name
+> routes (the `run` tool). The server listens only on `127.0.0.1` and answers only requests that name
 > `localhost` or `127.0.0.1` as their host and come from its own page.
 
 ## How it is built

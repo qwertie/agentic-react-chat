@@ -75,6 +75,8 @@ export * from './plugins/housekeeping-plugin.js';
 export * from './plugins/housekeeping-parser.js';
 export * from './plugins/housekeeping-triggers.js';
 export * from './plugins/remote-workspace.js';
+export * from './plugins/run-tools.js';
+export * from './plugins/workspace-helpers.js';
 export * from './plugins/mcp-plugin.js';
 export * from './plugins/thread-list-plugin.js';
 export * from './plugins/idle-time-plugin.js';

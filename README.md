@@ -38,11 +38,16 @@ model that runs entirely in your browser.
   the API harness's `spawn_agent` with `makeApiHarness(provider, { subagents: true })`) appear under
   the tool call that started them, each with its own Stop button.
 - **Pluggable tool & workspace modes:**
+  - **Token-thrifty file tools:** workspaces give the agent three tools: `run`, which runs code
+    with predefined helpers (`ls`, `lsRec`, `read`, `text`, `find`, `write`, `edit`) whose output
+    is small by default and ends with a ✂ line saying how to see more, plus `write` and `edit` for
+    literal file content. A host can add more `run` languages (e.g. `py`) with `runLanguages`.
   - **Web mode (`agentic-react-chat/web-sandbox`):** `makeBrowserWorkspacePlugin` gives IndexedDB
-    file storage (upload/download outside LLM context + storage quota estimate), multi-file
-    `read_files`/`write_files`, and a lazy-loaded QuickJS WASM sandbox (`fs`, `fetchProxy`, timeout).
-  - **App/server mode:** `makeRemoteWorkspacePlugin` wires the same tools to a backend server and
-    adds a per-thread working-folder combo box + OS folder picker + file context actions.
+    file storage (upload/download outside LLM context + storage quota estimate) and runs `run`'s
+    JavaScript in a lazy-loaded QuickJS WASM sandbox (`fs`, `fetchProxy`, timeout).
+  - **App/server mode:** `makeRemoteWorkspacePlugin` wires the same tools to a backend server (which
+    runs `run`'s JavaScript or TypeScript in Node) and adds a per-thread working-folder combo box +
+    OS folder picker + file context actions.
   - **Interactive questions:** `makeQuestionPlugin` adds `ask_user` with timeouts and non-blocking
     `async: true` mode so the agent can keep working while awaiting an answer.
   - **HTML preview & MCP bridge:** `makeHtmlPreviewPlugin` (`display_html` + `display_inline_html`)

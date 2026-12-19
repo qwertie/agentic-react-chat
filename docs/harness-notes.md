@@ -327,3 +327,50 @@ attachment limits) from that shared code, with one shared component drawing them
 - **Not built:** saving the full output somewhere the agent can page through it (as Claude Code
   does), since not every chat has a workspace; and compacting old history, which is a separate
   problem from any one tool call.
+
+## Workspace tools: `run`, `write`, `edit`
+
+The workspace plugins used to offer `read_files` (whole files as JSON, the cheapest call and the
+one most likely to flood the context), `write_files`, `list_files` and `run_js`. Now they offer:
+
+- **`run`** runs code; the code goes in an argument named after its language (`js`, `ts`, or one a
+  host adds with `runLanguages`, e.g. `py`). JavaScript gets helpers predefined by one JS source
+  (`plugins/workspace-helpers.ts`) that runs in both Node and QuickJS over three file operations
+  each runtime supplies: `ls`, `lsRec` (skipping `node_modules` and dot-names by default), `read`
+  (lines numbered `N<tab>text`, stopping at 32768 chars), `text`, `find` (rg-style, 50 matches),
+  `write` and `edit`. Cut output ends with a line starting with ✂ that gives the call to continue;
+  file content can't fake it, since content lines start with a line number (or a path). A program
+  that is one expression shows its value; statements `return` one or use `console.log`. The client
+  puts the helpers in front of the code, so servers' `/run-script` routes didn't change; TypeScript
+  is stripped inside the script (`node:module`'s `stripTypeScriptTypes`).
+- **Imports (Node).** The code always runs as a real ES module, loaded from a `data:` URL: its
+  leading `import`s stay at the top and the rest becomes the body of its default export, an async
+  function. (A `Function` body can't see a module's names, and the server writes the script to a
+  temp folder, so neither hoisting imports nor running the script as a module would have found the
+  project's files.) A resolve hook (`module.registerHooks`, Node 22.15+) resolves the module's
+  imports as if it were a file in the working folder, so built-ins, project files (`.ts` too, which
+  Node strips) and the project's packages all work, and a missing local `.js` file falls back to
+  the `.ts` one, as in TypeScript's NodeNext style. Module code is strict. QuickJS keeps compiling
+  a `Function` and refuses `import`.
+- **`write {path, content}`** and **`edit {path, old, new, all?}`** take literal text in flat string
+  arguments: XML-style tool-call formats (Qwen and DeepSeek on Strataq) send those raw, while
+  nested arguments are always JSON-escaped.
+
+The common moves (list, search, read a range, tail) take 9–16 tokens to call, as in a shell, and
+users can read them as code. Without a JS runner, a workspace can only write files.
+
+- Asked whether the API should stop a 250K-token tool result: no, OpenAI-style and Anthropic APIs
+  reject an oversized prompt but never shorten results; the agent loop must. Asked for a pit of
+  success for reading files:
+  > We're going to run in environments that don't have shells. And I don't like shells anyway
+  > because end users are less likely to understand what the shell commands mean than code. I want
+  > ARC to be a small library, but I want agents to minimize token spend.
+- On the helper API:
+  > rename files => filesIn; if you are thinking that it should scan the folder tree greedily, add
+  > args for what to skip (node_modules and dot-folders is an ok default) and whether to recurse at
+  > all [...] read should have an arg for total length limit so if there are many long lines it
+  > stops reading early; default 32 KB with an unmistakeable cutoff marker
+
+  and later "filesIn => ls, filesInRec => lsRec".
+- On the tool name: `run {"js": ...}` (the key names the language) instead of `run_js {"code": ...}`,
+  and "if we call it run, ARC should offer a hook for adding non-JS run languages".
