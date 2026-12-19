@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useChatConfig, type FileEditorRenderProps } from '../config.js';
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { getScaledFontSize } from '../theme.js';
+import { t } from '../translation.js';
 import type { FileContextAction, WorkspaceTools } from '../types.js';
 
 /** Props for `FileEditorTab`. */

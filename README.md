@@ -70,7 +70,9 @@ model that runs entirely in your browser.
 - **Pluggable reactivity, theming, storage, tab bars, and translation:** Works with plain React,
   Legend-State (`agentic-react-chat/legend`), or MobX (`agentic-react-chat/mobx`); CSS-variable
   themes (`lightTheme`, `darkTheme`, `autoTheme`); windowed `ThreadStore` with search and rewind;
-  Strataq-compatible `t()` / `setTranslator()`.
+  `t()` asks the translators you install with `setTranslators()` (any translation system, such as
+  Strataq's `t` or `makeTranslator()` over a `TranslationMap`), and `setLanguage()` tells plugins
+  the user's language.
 
 ## Quick start
 

@@ -2,9 +2,9 @@ import React, { useId } from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
+import { t } from '../translation.js';
 
 /** Props for `FreshRightSidebarMenu`. */
 export interface FreshRightSidebarMenuProps {

@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import type { SubagentRecord, SubagentStatus } from '../types.js';
 
 const STATUS_LABELS: Record<SubagentStatus, string> = {

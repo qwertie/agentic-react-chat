@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useChatConfig, type FileEditorRenderProps } from '../config.js';
 import { ArcViewModel } from '../core/ArcViewModel.js';
 import { makeFilePane, makeSearchPane, makeWorkspaceFilesPane } from '../core/panes.js';
-import { t } from '../i18n.js';
 import { OverhangSplitPane } from '../layout/OverhangSplitPane.js';
 import { SplitPane } from '../layout/SplitPane.js';
 import { makeHousekeepingPlugin } from '../plugins/housekeeping-plugin.js';
@@ -14,6 +13,7 @@ import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
 import type { TerminalBackend } from '../terminals/terminal-types.js';
 import { themeProps, type ChatTheme } from '../theme.js';
+import { t } from '../translation.js';
 import type {
     AgentHarness,
     FileContextAction,

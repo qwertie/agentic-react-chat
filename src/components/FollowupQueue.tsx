@@ -1,7 +1,7 @@
 import React from 'react';
 
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import { reactive } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import type { PartStyle } from '../types.js';

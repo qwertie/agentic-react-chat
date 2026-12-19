@@ -5,7 +5,10 @@
 export * from './types.js';
 export * from './reactivity.js';
 export * from './selection.js';
-export * from './i18n.js';
+// Translation, copied verbatim from @holders/core until ARC depends on it: keep them in sync
+export * from './translation.js';
+export { chooseLanguage, choosePlural, fillPlaceholders, splitLanguageCode } from './translationHelpers.js';
+export * from './translationMaps.js';
 export * from './time-spec.js';
 export * from './styles.js';
 export * from './theme.js';

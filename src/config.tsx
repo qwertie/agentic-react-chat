@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useMemo, type ReactNode } from 'react';
 
-import type { TranslatorFn } from './i18n.js';
 import type { ChatTheme } from './theme.js';
 import type {
     FileContextAction, MarkdownRenderers, OutputPlugin, PaneTabBarProps, TranscriptDecorator,
@@ -52,7 +51,6 @@ export interface ChatConfigValue {
     /** Icons of harnesses by `AgentHarness.id`, shown on `ThreadList` rows (default:
      *  `AgentHarness.icon`, or else the first two letters of the harness's name). */
     harnessIcons?: Readonly<Record<string, ReactNode>>;
-    translator?: TranslatorFn;
     markdownRenderers?: MarkdownRenderers;
     outputPlugins?: readonly OutputPlugin[];
     /** Decorate the text of every `ThreadTranscript`. */
@@ -70,14 +68,13 @@ export interface ChatConfigValue {
 
 export const ChatConfigContext = createContext<ChatConfigValue>({});
 
-/** Provides defaults (theme, icons, translator, custom renderers, plugins) to a subtree.
+/** Provides defaults (theme, icons, custom renderers, plugins) to a subtree.
  *  Nesting is supported: inner providers override only the fields they specify. */
 export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
     const outer = useContext(ChatConfigContext);
     const merged = useMemo<ChatConfigValue>(() => ({
         ...outer,
         ...(p.theme !== undefined && { theme: p.theme }),
-        ...(p.translator !== undefined && { translator: p.translator }),
         ...(p.renderPaneTabs !== undefined && { renderPaneTabs: p.renderPaneTabs }),
         ...(p.renderFileEditor !== undefined && { renderFileEditor: p.renderFileEditor }),
         ...(p.outputPlugins !== undefined && { outputPlugins: p.outputPlugins }),
@@ -93,7 +90,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
             markdownRenderers: { ...outer.markdownRenderers, ...p.markdownRenderers },
         }),
     }), [
-        outer, p.theme, p.icons, p.harnessIcons, p.translator, p.markdownRenderers, p.outputPlugins,
+        outer, p.theme, p.icons, p.harnessIcons, p.markdownRenderers, p.outputPlugins,
         p.decorators, p.renderPaneTabs, p.renderFileEditor, p.fileContextActions,
         p.streamRenderIntervalMs, p.streamSpanIntervalMs,
     ]);

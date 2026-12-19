@@ -1,8 +1,8 @@
 import type { Holder } from 'holders';
 import React, { useId, useRef, useState } from 'react';
 
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
+import { t } from '../translation.js';
 
 /** Editable working-folder picker with keyboard navigation and a native browse action. */
 export const FolderCombo = reactive(function FolderCombo(p: {

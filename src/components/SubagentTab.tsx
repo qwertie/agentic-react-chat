@@ -1,10 +1,10 @@
 import React, { useEffect } from 'react';
 
 import type { ArcViewModel } from '../core/ArcViewModel.js';
-import { t } from '../i18n.js';
 import { SubagentHeader } from '../output/SubagentHeader.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
+import { t } from '../translation.js';
 import { ThreadTranscript } from './ThreadTranscript.js';
 
 /** Props for `SubagentTab`. */

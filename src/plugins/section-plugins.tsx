@@ -2,7 +2,7 @@ import React from 'react';
 
 import { SettingToggle } from '../components/SettingControls.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import type { ThreadMeta } from '../types.js';
 import type { ThreadCornerAction, ThreadListPlugin } from './thread-list-plugin.js';
 

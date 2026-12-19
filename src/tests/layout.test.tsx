@@ -2,7 +2,6 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { chooseLanguage, mergeCatalogs, setTranslations, setTranslator, t, translate } from '../i18n.js';
 import { computeOverhangGeometry, OverhangSplitPane } from '../layout/OverhangSplitPane.js';
 import { SplitPane } from '../layout/SplitPane.js';
 import { legendReactivityAdapter } from '../adapters/legend-adapter.js';
@@ -16,8 +15,6 @@ import { placePopover } from '../widgets/place-popover.js';
 
 afterEach(() => {
     cleanup();
-    setTranslator(undefined);
-    setTranslations({}, 'en');
     setReactivityAdapter(plainReactivityAdapter);
 });
 
@@ -112,17 +109,7 @@ describe('OverhangSplitPane & SplitPane', () => {
     });
 });
 
-describe('i18n, styles, theme, and reactivity', () => {
-    it('translates via catalog and custom translator plugin', () => {
-        const catalog = mergeCatalogs([{ Send: { de: 'Senden' }, 'Ask {m}': { de: 'Frag {m}' } }]);
-        expect(translate(catalog, 'de', 'Send')).toBe('Senden');
-        expect(translate(catalog, 'de', 'Ask {m}', { m: 'Qwen' })).toBe('Frag Qwen');
-        expect(chooseLanguage(['fr-CA', 'en-US'])).toBe('fr');
-
-        setTranslator(en => `[custom:${en}]`);
-        expect(t('Archive')).toBe('[custom:Archive]');
-    });
-
+describe('styles, theme, and reactivity', () => {
     it('appends className by default and replaces only when replaceClass is true', () => {
         expect(makePartProps({ className: 'extra' }, 'arc-root').className).toBe('arc-root extra');
         expect(makePartProps({ className: 'only', replaceClass: true }, 'arc-root').className).toBe('only');

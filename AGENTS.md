@@ -41,7 +41,7 @@ storage and translation.
 Code is split into four levels, from general to specific. Lower levels never import higher ones:
 
 1. **General-purpose** code that knows nothing about chat: `reactivity.ts`, `selection.ts`,
-   `words.ts`, `adapters/`, `layout/`, `widgets/`, `styles.ts`, `i18n.ts`, `socket.ts`,
+   `words.ts`, `adapters/`, `layout/`, `widgets/`, `styles.ts`, `translation*.ts`, `socket.ts`,
    `terminals/`, `harnesses/async-queue.ts`, `providers/sse.ts`.
 2. **Chat foundations** that any chat app could use: `types.ts`, `theme.ts`, `config.tsx`,
    `store/`, `providers/`, `harnesses/` (API and remote protocol).

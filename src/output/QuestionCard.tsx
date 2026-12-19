@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
+import { t } from '../translation.js';
 import type { PartStyle, QuestionRecord } from '../types.js';
 
 /** Props for `QuestionCard`. */

@@ -1,9 +1,9 @@
 import React, { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
+import { t } from '../translation.js';
 import type { AgentHarness, EffortLevel, HarnessBilling } from '../types.js';
 
 /** Props for `ModelPicker`. */

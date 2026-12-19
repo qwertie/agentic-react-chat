@@ -6,7 +6,7 @@ import {
     type TerminalPaneData, type WorkspaceFilesPaneData,
 } from '../core/panes.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import type { FileContextAction, Pane } from '../types.js';
 import { TerminalView } from '../widgets/TerminalView.js';
 import { FileEditorTab } from './FileEditorTab.js';

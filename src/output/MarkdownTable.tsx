@@ -1,8 +1,8 @@
 import { DataTable, SortDirection, useWatched, WatchableArray, type DataTableColumn } from 'datatable-tree';
 import React, { useMemo, useRef, useState } from 'react';
 
-import { t } from '../i18n.js';
 import { makePartProps } from '../styles.js';
+import { t } from '../translation.js';
 import type { ParsedMarkdownTable, PartStyle } from '../types.js';
 
 /** Props for `MarkdownTable`. */

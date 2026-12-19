@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import { getScaledFontSize } from '../theme.js';

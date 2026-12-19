@@ -1,5 +1,5 @@
 import { makeApiHarness } from '../harnesses/api-harness.js';
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import { makeReactiveState } from '../reactivity.js';
 import { makeIndexedDBStore } from '../store/indexeddb-store.js';
 import { makeMemoryStore } from '../store/memory-store.js';

@@ -1,9 +1,9 @@
 import { TreeListCore, type TreeItem } from 'datatable-tree';
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { t } from '../i18n.js';
 import { Observer } from '../reactivity.js';
 import { cx } from '../styles.js';
+import { t } from '../translation.js';
 
 /** One item of a `BlockList`, drawn by the renderer of its `kind`. A block with `children` is a
  *  group that the user can collapse, e.g. "Worked for 2m" around the steps of an agent's turn. */

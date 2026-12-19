@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
-import { t } from '../i18n.js';
 import { Draggable } from '../layout/Draggable.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
+import { t } from '../translation.js';
 import type { BlockAnnotation, PartStyle, TextSizeLevel } from '../types.js';
 
 /** Dimensions of one horizontal hidden-size bar row inside the left gutter. */

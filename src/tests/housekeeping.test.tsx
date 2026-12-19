@@ -307,6 +307,7 @@ describe('makeHousekeepingPrompt', () => {
         expect(german).toContain('Veraltet, Irrelevant, Ignorieren');
         expect(german).toContain('If the conversation is in English');
         expect(german).toContain('Outdated, Irrelevant, Ignore');
+        expect(makeHousekeepingPrompt('de-AT')).toBe(german);
     });
 
     it('has no trigger of two kinds', () => {

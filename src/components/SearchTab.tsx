@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 
 import type { FileEditorRenderProps } from '../config.js';
-import { t } from '../i18n.js';
 import { SplitPane } from '../layout/SplitPane.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
 import { getScaledFontSize } from '../theme.js';
+import { t } from '../translation.js';
 import type { FileContextAction, WorkspaceTools, WorkspaceSearchHit } from '../types.js';
 import { FileEditorTab } from './FileEditorTab.js';
 

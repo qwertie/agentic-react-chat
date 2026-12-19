@@ -1,5 +1,5 @@
 import { getContextTokens } from '../harnesses/tool-result-limit.js';
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import type { AgentEvent, ChatTurn, ContextUsage, TurnMetrics, TurnPart } from '../types.js';
 
 // Helpers that build up a `ChatTurn` as the agent's events arrive. The `record*` and `finish*`

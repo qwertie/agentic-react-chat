@@ -1,6 +1,6 @@
 import { getContextTokens } from '../harnesses/tool-result-limit.js';
-import { t } from '../i18n.js';
 import { derivePreviewFromTurns } from '../store/memory-store.js';
+import { t } from '../translation.js';
 import type {
     AgentEvent, AgentSession, AgentWake, ChatTurn, HtmlFileLink, InlineHtmlBlock, RunSettings, SubagentStatus,
     ThreadMeta, ToolCallRecord, ToolExecutionContext,

@@ -1,9 +1,9 @@
 import React from 'react';
 
 import { useChatConfig } from '../config.js';
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
+import { t } from '../translation.js';
 import type { MarginNote, PartStyle } from '../types.js';
 
 /** Props for `MarginNotes`. */

@@ -2,7 +2,7 @@ import React, { type ReactNode } from 'react';
 
 import { makeHtmlPane } from '../core/panes.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import type {
     BlockAnnotation, ChatTurn, HtmlFileLink, ImageAttachment, MarginNote, MarkdownRenderers, OutputPlugin,
     SubagentRecord, TextDecoration, ToolCallRecord,

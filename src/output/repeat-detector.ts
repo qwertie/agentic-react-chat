@@ -1,4 +1,4 @@
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import type { ChatTurn, TextDecoration, TranscriptDecorationContext, TranscriptDecorator } from '../types.js';
 import { extractWords, type IndexedWord } from '../words.js';
 

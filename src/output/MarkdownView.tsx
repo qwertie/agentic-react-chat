@@ -2,9 +2,9 @@ import { Marked, type MarkedToken, type Token, type Tokens } from 'marked';
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
+import { t } from '../translation.js';
 import type {
     BlockAnnotation, CalloutKind, MarginNote, MarkdownRenderers, ParsedMarkdownTable, PartStyle, TextDecoration,
 } from '../types.js';

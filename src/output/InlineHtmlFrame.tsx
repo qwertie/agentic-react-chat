@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
-import { t } from '../i18n.js';
 import { Draggable } from '../layout/Draggable.js';
+import { t } from '../translation.js';
 
 const minHeight = 120;
 

@@ -1,9 +1,9 @@
 import type { Holder } from 'holders';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps, type PartStyle } from '../styles.js';
+import { t } from '../translation.js';
 import { Draggable } from './Draggable.js';
 
 export type OverhangFocus = 'left' | 'right';

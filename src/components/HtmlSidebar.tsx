@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { getScaledFontSize } from '../theme.js';
+import { t } from '../translation.js';
 import type { WorkspaceTools } from '../types.js';
 
 /** Props for `HtmlSidebar`. */

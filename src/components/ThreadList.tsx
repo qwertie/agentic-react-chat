@@ -3,7 +3,6 @@ import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } fr
 
 import { useChatConfig } from '../config.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
-import { t } from '../i18n.js';
 import {
     makeDefaultThreadListPlugins,
     type ThreadCornerAction,
@@ -16,6 +15,7 @@ import {
 import { Observer, reactive } from '../reactivity.js';
 import { findSearchMatches } from '../store/thread-search.js';
 import { cx, makePartProps } from '../styles.js';
+import { t } from '../translation.js';
 import type { ThreadMeta, ThreadSearchHit, ThreadStatus } from '../types.js';
 import { placePopover } from '../widgets/place-popover.js';
 import { formatCompactTokens } from './ContextMeter.js';

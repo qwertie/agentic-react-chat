@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
 import { getScaledFontSize } from '../theme.js';
+import { t } from '../translation.js';
 import type { StorageInfo, WorkspaceTools, WorkspaceFileEntry } from '../types.js';
 
 /** Props for `WorkspaceFilesPanel`. */

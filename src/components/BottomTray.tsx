@@ -2,9 +2,9 @@ import React from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
+import { t } from '../translation.js';
 import type { PaneTabBarProps } from '../types.js';
 import type { PaneKinds } from './pane-kinds.js';
 import { PaneGroup } from './PaneGroup.js';

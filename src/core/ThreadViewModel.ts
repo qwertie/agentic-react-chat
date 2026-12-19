@@ -1,4 +1,4 @@
-import { t } from '../i18n.js';
+import { t } from '../translation.js';
 import { makeReactiveState } from '../reactivity.js';
 import { makeEmptyAnnotations } from '../store/memory-store.js';
 import type {

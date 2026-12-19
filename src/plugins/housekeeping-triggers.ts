@@ -11,7 +11,7 @@ export const HOUSEKEEPING_PROMPT_COUNTS: Readonly<Record<HousekeepingKind, numbe
     outdated: 3, wrong: 1, done: 2, confirmed: 1, open: 2, reword: 1,
 };
 
-/** The trigger words of housekeeping lines, by language code (as in `LANGUAGES`). Lines in any
+/** The trigger words of housekeeping lines, by language code (a base language such as 'de'). Lines in any
  *  of these languages are recognized, whatever the language of the UI. */
 export const HOUSEKEEPING_TRIGGERS: Readonly<Record<string, HousekeepingTriggers>> = {
     en: {

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { t } from '../i18n.js';
 import { DECORATION_AFTER_CLASS } from '../output/MarkdownView.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
 import { decomposeTurns, type TurnBlock } from '../output/turn-blocks.js';
@@ -11,6 +10,7 @@ import { reactive } from '../reactivity.js';
 import { highlightSelectionMatches } from '../selection.js';
 import type { SettingsStore } from '../store/settings-store.js';
 import { cx } from '../styles.js';
+import { t } from '../translation.js';
 import type {
     ChatTurn, MarkdownRenderers, OutputPlugin, PartStyle, TextDecoration, ToolCallRecord, ToolPlugin,
     TranscriptDecorationContext, TranscriptDecorator,

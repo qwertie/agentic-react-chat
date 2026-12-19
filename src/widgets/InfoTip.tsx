@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
-import { t } from '../i18n.js';
 import { cx } from '../styles.js';
+import { t } from '../translation.js';
 import { placePopover } from './place-popover.js';
 
 /** Props for `InfoTip`. */

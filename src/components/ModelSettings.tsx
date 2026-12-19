@@ -1,8 +1,8 @@
 import React, { useId } from 'react';
 
 import type { HarnessModel, ModelCatalog } from '../core/ModelCatalog.js';
-import { t } from '../i18n.js';
 import { reactive } from '../reactivity.js';
+import { t } from '../translation.js';
 import { InfoTip } from '../widgets/InfoTip.js';
 import { Toggle } from '../widgets/Toggle.js';
 import { getEffortLabel } from './ModelPicker.js';

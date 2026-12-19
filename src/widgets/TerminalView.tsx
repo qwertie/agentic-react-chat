@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-import { t } from '../i18n.js';
 import { cx } from '../styles.js';
 import type { TerminalBackend } from '../terminals/terminal-types.js';
+import { t } from '../translation.js';
 
 /** Props for `TerminalView`. */
 export interface TerminalViewProps {

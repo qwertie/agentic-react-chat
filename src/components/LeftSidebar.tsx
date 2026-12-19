@@ -2,10 +2,10 @@ import React, { type ReactNode } from 'react';
 
 import { useChatConfig } from '../config.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
-import { t } from '../i18n.js';
 import type { ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
+import { t } from '../translation.js';
 import { SettingsToolbar } from './SettingsToolbar.js';
 import { ThreadList } from './ThreadList.js';
 

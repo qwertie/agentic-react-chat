@@ -5,10 +5,11 @@ import { SettingToggle } from '../components/SettingControls.js';
 import {
     findClosestInTranscript, findInText, findInTranscript, type TranscriptMatch,
 } from '../core/transcript-search.js';
-import { getLanguage, t } from '../i18n.js';
 import { FootnoteRef } from '../output/FootnoteRef.js';
 import { makeReactiveState } from '../reactivity.js';
 import type { SettingsStore } from '../store/settings-store.js';
+import { getLanguage, t } from '../translation.js';
+import { chooseLanguage } from '../translationHelpers.js';
 import type {
     ChatTurn, TextDecoration, ToolPlugin, TranscriptDecorationContext, TranscriptDecorator,
 } from '../types.js';
@@ -306,7 +307,7 @@ export function makeHousekeepingPrompt(
     language: string,
     triggers: Readonly<Record<string, HousekeepingTriggers>> = HOUSEKEEPING_TRIGGERS,
 ): string {
-    const own = triggers[language] ?? triggers.en;
+    const own = triggers[chooseLanguage([language], Object.keys(triggers)) ?? 'en'] ?? triggers.en;
     const english = triggers.en;
     return [
         'Housekeeping: you can mark earlier text (yours or the user\'s) so that the user sees what still matters.'
