@@ -292,3 +292,38 @@ attachment limits) from that shared code, with one shared component drawing them
   > now occupies, not also right-sidebar space
 - Asked about lifetime (per conversation, starting in its working folder, kept by the server
   across reloads, vs. global): per conversation.
+
+## Tool results that would fill the context window
+
+- **One choke point.** Every harness runs the chat's tools through `executeToolCall`, which now
+  shortens each result with `limitToolResult` (`harnesses/tool-result-limit.ts`): it keeps the
+  start (2/3) and end (1/3) of the text, cut at line ends, and the first pictures that fit in half
+  the budget, and says in the text what it left out and how to see it (ask for less at a time).
+  The shortened text is what the transcript stores and shows, so the conversation still shows what
+  the model sees. The API harness preserves `truncated` for the tool card's "Truncated" badge;
+  native harnesses rebuild results from SDK events, which do not preserve that flag.
+- **Budgets.** A result may take at most 25K tokens, however big the window: a user who enlarges
+  the window shouldn't see it fill faster. Claude Code limits its file reads and MCP results to
+  25K tokens (Bash output to 30K characters); Codex limits shell and MCP output to 10K tokens.
+  That's all Claude Code and Codex get, since they don't tell ARC the window. `makeApiHarness` knows
+  it from `AgentRunRequest.maxContext` (the model's `ProviderCapabilities.maxContext`, which
+  `TurnRunner` passes, including over the remote protocol): a result may take no more than an
+  eighth of a window smaller than 200K tokens, nor more than its share of what is left after room
+  for the next response, split among the step's remaining calls. When space left is the limit, the
+  notice says how much is left and asks the agent to finish up. `spawn_agent` reports get the same
+  budget. The room kept for the response is `maxTokens` (4096 when unset), but at most half the
+  window, so that a `maxTokens` as big as the window can't squeeze every result to nothing.
+  Omission notices count toward the result budget; if even the notice cannot fit, it is shortened
+  or omitted too, while the API harness still marks the result `truncated`.
+- **Estimates.** Tokens are guessed at three characters each (code and JSON run denser than
+  prose's four) and 1600 per picture. The context in use is the provider's last reported prompt
+  plus output, plus estimates of the messages added since. (Anthropic's `input_tokens` excludes
+  cache reads, so this undercounts if prompt caching is ever turned on.)
+- **Limits of the guarantee.** Three characters per token and 1600 per picture are estimates,
+  not upper bounds. Message framing costs tokens too. Native harnesses control their own built-in
+  tools; ARC limits the tools registered by the chat. The fixed cap used without context usage
+  cannot ensure that a series of results fits in the remaining window. These limits reduce the
+  risk of context overflow but do not guarantee that every provider request fits.
+- **Not built:** saving the full output somewhere the agent can page through it (as Claude Code
+  does), since not every chat has a workspace; and compacting old history, which is a separate
+  problem from any one tool call.

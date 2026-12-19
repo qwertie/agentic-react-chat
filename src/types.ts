@@ -459,6 +459,8 @@ export interface AgentSession {
 export interface AgentRunRequest extends Pick<InferenceRequest, 'model' | 'effort' | 'temperature' | 'maxTokens'> {
     /** The whole conversation, ending with the new user turns. */
     history: readonly ChatTurn[];
+    /** The model's context window in tokens, if known, for budgeting tool results. */
+    maxContext?: number;
     /** Context for tool calls; its `signal` stops the run and its `turnId` names the assistant
      *  turn being filled. */
     context: ToolExecutionContext;

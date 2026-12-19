@@ -20,7 +20,8 @@ export type HarnessSocket = MessageSocket;
 export type AskUserInput = Omit<QuestionRecord, 'id' | 'createdAt' | 'status'>;
 
 /** An `AgentRunRequest` as sent over a socket. */
-export interface RemoteRunRequest extends Pick<AgentRunRequest, 'model' | 'effort' | 'temperature' | 'maxTokens'> {
+export interface RemoteRunRequest extends Pick<AgentRunRequest,
+    'model' | 'effort' | 'temperature' | 'maxTokens' | 'maxContext'> {
     history: readonly ChatTurn[];
     turnId: string;
     workingFolder?: string;

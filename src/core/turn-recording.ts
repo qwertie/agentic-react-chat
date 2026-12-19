@@ -1,3 +1,4 @@
+import { getContextTokens } from '../harnesses/tool-result-limit.js';
 import { t } from '../i18n.js';
 import type { AgentEvent, ChatTurn, ContextUsage, TurnMetrics, TurnPart } from '../types.js';
 
@@ -62,15 +63,6 @@ export function findContextTokens(turns: readonly ChatTurn[]): number | undefine
 /** Gets the context fill after `turns`. */
 export function getContextUsage(turns: readonly ChatTurn[], maxContext: number | undefined): ContextUsage {
     return { usedTokens: findContextTokens(turns) ?? 0, maxTokens: maxContext };
-}
-
-/** Gets the tokens in context after the response that `metrics` measured, if known. */
-export function getContextTokens(metrics: TurnMetrics): number | undefined {
-    if (metrics.contextTokens !== undefined) {
-        return metrics.contextTokens;
-    }
-    const hasTokens = metrics.promptTokens !== undefined || metrics.outputTokens !== undefined;
-    return hasTokens ? (metrics.promptTokens ?? 0) + (metrics.outputTokens ?? 0) : undefined;
 }
 
 let idCounter = 0;

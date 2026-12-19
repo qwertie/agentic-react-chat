@@ -33,6 +33,7 @@ export * from './providers/anthropic.js';
 export * from './harnesses/api-harness.js';
 export * from './harnesses/harness-icons.js';
 export * from './harnesses/remote-harness.js';
+export * from './harnesses/tool-result-limit.js';
 export type { HarnessSocket } from './harnesses/remote-protocol.js';
 
 export * from './store/memory-store.js';

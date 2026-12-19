@@ -6,7 +6,10 @@ import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js'
 import { makeFilePane, makeSearchPane } from '../core/panes.js';
 import { buildSystemPrompt, DEFAULT_CALLOUT_GUIDANCE } from '../core/system-prompt.js';
 import { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { makeApiHarness } from '../harnesses/api-harness.js';
+import { executeToolCall, makeApiHarness } from '../harnesses/api-harness.js';
+import {
+    estimateTokens, getToolResultBudget, limitToolResult, MAX_TOOL_RESULT_TOKENS,
+} from '../harnesses/tool-result-limit.js';
 import { makeAnthropicProvider } from '../providers/anthropic.js';
 import { makeOpenAIProvider } from '../providers/openai.js';
 import { readSseEvents } from '../providers/sse.js';
@@ -2072,6 +2075,117 @@ describe('switching harnesses', () => {
         expect(vm.active?.harness.id).toBe('first');
         expect(() => thread.setModel(undefined, 'missing')).toThrow();
     });
+});
+
+describe('tool results that would fill the context window', () => {
+    const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i}`).join('\n');
+
+    it('leaves results within the budget alone', () => {
+        const result = { ok: true, text: 'short' };
+        expect(limitToolResult(result, { maxTokens: 100 })).toBe(result);
+    });
+
+    it('keeps the start and end of a long text and says what it left out', () => {
+        const text = lines(10_000);
+        const limited = limitToolResult({ ok: true, text }, { maxTokens: 500 });
+        expect(limited.truncated).toBe(true);
+        expect(estimateTokens(limited.text)).toBeLessThanOrEqual(500);
+        expect(limited.text).toMatch(/^line 0\nline 1\n/);
+        expect(limited.text).toMatch(/\nline 9999$/);
+        expect(limited.text).toMatch(/\n\[\d+ of \d+ characters omitted here to keep your context window from filling/);
+    });
+
+    it('keeps the first pictures that fit in half the budget', () => {
+        const pictures = Array.from({ length: 5 }, (_, i) => ({ url: `data:image/png;base64,${i}` }));
+        const limited = limitToolResult({ ok: true, text: 'Screenshots', pictures }, { maxTokens: 4000 });
+        expect(limited.pictures).toEqual([pictures[0]]);
+        expect(limited.text).toMatch(/^Screenshots\n\[4 pictures omitted here/);
+    });
+
+    it('Bug_2026_12_toolNotice fits omission notices inside small and exhausted budgets', () => {
+        for (const maxTokens of [0, 1, 10, 50, 100]) {
+            const limited = limitToolResult({ ok: true, text: 'x'.repeat(1000) }, { maxTokens });
+            expect(limited.truncated).toBe(true);
+            expect(estimateTokens(limited.text)).toBeLessThanOrEqual(maxTokens);
+        }
+    });
+
+    it('Bug_2026_12_pictureNotice counts the notice when only pictures need omitting', () => {
+        const limited = limitToolResult({
+            ok: true, text: 'x'.repeat(4800), pictures: [{ url: 'https://example.test/image.png' }],
+        }, { maxTokens: 1600 });
+        expect(limited.truncated).toBe(true);
+        expect(limited.pictures).toBeUndefined();
+        expect(estimateTokens(limited.text)).toBeLessThanOrEqual(1600);
+        expect(limited.text).toContain('1 picture');
+    });
+
+    it('Bug_2026_12_responseReserve keeps room for the response, up to half the window', () => {
+        expect(getToolResultBudget(8000, 4500, 3000)).toEqual({ maxTokens: 500, contextTokensLeft: 500 });
+        expect(getToolResultBudget(8000, 1000, 8000)).toEqual({ maxTokens: 1000 });
+    });
+
+    it('budgets 25K tokens or an eighth of the context window per result, or a share of what is left', () => {
+        expect(getToolResultBudget(undefined, 0, undefined)).toEqual({ maxTokens: MAX_TOOL_RESULT_TOKENS });
+        expect(getToolResultBudget(1_000_000, 10_000, 4000)).toEqual({ maxTokens: MAX_TOOL_RESULT_TOKENS });
+        expect(getToolResultBudget(100_000, 10_000, 4000)).toEqual({ maxTokens: 12_500 });
+        expect(getToolResultBudget(100_000, 80_000, 4000, 2)).toEqual({ maxTokens: 8000, contextTokensLeft: 16_000 });
+        expect(getToolResultBudget(100_000, 99_000, 4000)).toEqual({ maxTokens: 0, contextTokensLeft: 0 });
+    });
+
+    it('limits every tool result even when the context window is unknown', async () => {
+        const plugin = makeToolPlugin('dump', async () => ({ ok: true, text: 'x'.repeat(1_000_000) }));
+        const ctx = {} as Parameters<ToolDefinition['execute']>[1];
+        const result = await executeToolCall(plugin.tools[0], { name: 'dump', arguments: {} }, ctx);
+        expect(result.truncated).toBe(true);
+        expect(estimateTokens(result.text)).toBeLessThanOrEqual(MAX_TOOL_RESULT_TOKENS);
+    });
+
+    it('Bug_2026_12_unknownTool limits missing-tool errors too', async () => {
+        const ctx = {} as Parameters<ToolDefinition['execute']>[1];
+        const result = await executeToolCall(undefined, { name: 'missing'.repeat(100), arguments: {} }, ctx,
+            { maxTokens: 10 });
+        expect(result.ok).toBe(false);
+        expect(result.truncated).toBe(true);
+        expect(estimateTokens(result.text)).toBeLessThanOrEqual(10);
+    });
+
+    it('shows the model a result that fits its context window, as the transcript shows it', async () => {
+        const { provider, calls } = makeToolCallingProvider(['t1'], {});
+        const thread = await startChat({
+            provider: { ...provider, getCapabilities: () => ({ maxContext: 8000 }) },
+            autoTitle: false,
+            plugins: [makeToolPlugin('dump', async () => ({ ok: true, text: lines(100_000) }))],
+        });
+        await thread.send('Go');
+        const sent = calls[1].messages.find(message => message.role === 'tool')!;
+        expect(estimateTokens(sent.content)).toBeLessThanOrEqual(1000);
+        expect(thread.turns[1].toolCalls?.[0].result).toMatchObject({ truncated: true, text: sent.content });
+    });
+
+    it('shares what is left of a nearly full context window among the results', async () => {
+        const { provider, calls } = makeToolCallingProvider(['t1', 't2'], { promptTokens: 3000, outputTokens: 0 });
+        const thread = await startChat({
+            provider: { ...provider, getCapabilities: () => ({ maxContext: 8000 }) },
+            autoTitle: false,
+            plugins: [makeToolPlugin('dump', async () => ({ ok: true, text: lines(100_000) }))],
+        });
+        await thread.send('Go');
+        const sent = calls[1].messages.filter(message => message.role === 'tool').map(message => message.content);
+        expect(sent[0]).toContain('nearly full (about 1000 tokens left)');
+        expect(estimateTokens(sent[0]) + estimateTokens(sent[1])).toBeLessThanOrEqual(1000);
+    });
+
+    /** A provider that first calls the tool `dump` once per id in `ids`, reporting `metrics`, then
+     *  replies 'Done'. */
+    function makeToolCallingProvider(ids: string[], metrics: TurnMetrics) {
+        return makeScriptedProvider((_request, call) => (call > 1 ? reply('Done') : (async function* () {
+            for (const id of ids) {
+                yield { kind: 'tool_call', id, name: 'dump', arguments: {} } satisfies InferenceEvent;
+            }
+            yield { kind: 'done', metrics, finish: 'tool_calls' } satisfies InferenceEvent;
+        })()));
+    }
 });
 
 describe('subagents', () => {

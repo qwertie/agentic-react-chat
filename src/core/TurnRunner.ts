@@ -1,3 +1,4 @@
+import { getContextTokens } from '../harnesses/tool-result-limit.js';
 import { t } from '../i18n.js';
 import { derivePreviewFromTurns } from '../store/memory-store.js';
 import type {
@@ -9,7 +10,7 @@ import {
 } from './ActiveConversation.js';
 import type { ArcViewModel } from './ArcViewModel.js';
 import { buildSystemPrompt } from './system-prompt.js';
-import { finishRunningTools, getContextTokens, makeId, recordAgentEvent, recordPart } from './turn-recording.js';
+import { finishRunningTools, makeId, recordAgentEvent, recordPart } from './turn-recording.js';
 
 /** What decides whether a Send soon message may cut the streaming response short. */
 export interface FollowupPointContext {
@@ -43,6 +44,7 @@ export class TurnRunner {
     ): Promise<AgentTurnOutcome> {
         const threadId = conversation.threadId;
         const catalog = this.vm.catalog;
+        const harnessId = settings.harness ?? this.vm.models.harnesses[0].id;
         const turn: ChatTurn = {
             id: makeId('turn'),
             role: 'assistant',
@@ -69,8 +71,9 @@ export class TurnRunner {
             const notice = wake?.notice ? [priorTurns[priorTurns.length - 1].id] : [];
             const events = wake
                 ? wake.run(context, [...notice, turn.id])
-                : this.getSession(threadId, settings.harness).run({
+                : this.getSession(threadId, harnessId).run({
                     history: priorTurns,
+                    maxContext: this.vm.models.getCapabilities(harnessId, settings.model).maxContext,
                     model: settings.model,
                     effort: settings.effort,
                     temperature: settings.temperature,
@@ -172,7 +175,7 @@ export class TurnRunner {
     }
 
     /** Gets the session of `threadId` in the harness `harnessId`, opening it on first use. */
-    protected getSession(threadId: string, harnessId = this.vm.models.harnesses[0].id): AgentSession {
+    protected getSession(threadId: string, harnessId: string): AgentSession {
         const key = makeSessionKey(threadId, harnessId);
         let session = this.sessions.get(key);
         if (!session) {

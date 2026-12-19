@@ -13,6 +13,15 @@ import type {
     ToolExecutionContext,
 } from '../types.js';
 import { CLAUDE_API_ICON, OPENAI_API_ICON } from './harness-icons.js';
+import {
+    DEFAULT_TOOL_RESULT_BUDGET,
+    estimateMessageTokens,
+    estimateTokens,
+    getContextTokens,
+    getToolResultBudget,
+    limitToolResult,
+    type ToolResultBudget,
+} from './tool-result-limit.js';
 
 const SPAWN_AGENT_TOOL = {
     name: 'spawn_agent',
@@ -108,6 +117,8 @@ function makeApiSession(
         const { signal } = context;
         const messages = buildMessages(request.history);
         const recorded: ProviderMessage[] = [];
+        /** The context size the provider last reported, and the length of `messages` it covers. */
+        let measured: { tokens: number; messageCount: number } | undefined;
 
         try {
             for (let round = 0; ; round += 1) {
@@ -122,6 +133,7 @@ function makeApiSession(
                 let reasoning = '';
                 const toolCalls: WireToolCall[] = [];
                 let finish = 'stop';
+                let reportedTokens: number | undefined;
                 try {
                     const stream = provider.streamChat({
                         messages: [...messages],
@@ -139,6 +151,7 @@ function makeApiSession(
                             yield { kind: 'tool_start', ...call };
                         } else if (event.kind === 'done') {
                             finish = event.finish;
+                            reportedTokens = getContextTokens(event.metrics);
                             yield { kind: 'metrics', metrics: event.metrics };
                         } else {
                             if (event.kind === 'content') {
@@ -170,10 +183,15 @@ function makeApiSession(
                 if (content || reasoning || toolCalls.length > 0) {
                     push(makeAssistantWireMessage(content, reasoning, toolCalls));
                 }
-                for (const call of toolCalls) {
+                if (reportedTokens !== undefined) {
+                    measured = { tokens: reportedTokens, messageCount: messages.length };
+                }
+                for (const [index, call] of toolCalls.entries()) {
+                    const budget = getToolResultBudget(request.maxContext, estimateContextTokens(), request.maxTokens,
+                        toolCalls.length - index);
                     const result = cancelled || signal.aborted
-                        ? makeNotRunResult(signal)
-                        : yield* runToolCall(call, request);
+                        ? limitToolResult(makeNotRunResult(signal), budget)
+                        : yield* runToolCall(call, request, budget);
                     yield { kind: 'tool_end', id: call.id, result };
                     push({ role: 'tool', toolCallId: call.id, content: result.text, pictures: result.pictures });
                 }
@@ -191,15 +209,24 @@ function makeApiSession(
             messages.push(message);
             recorded.push(message);
         }
+
+        /** Estimates the tokens in `messages`, from the size the provider last reported if any. */
+        function estimateContextTokens(): number {
+            return measured
+                ? measured.tokens + estimateMessageTokens(messages.slice(measured.messageCount))
+                : estimateMessageTokens(messages) + estimateTokens(JSON.stringify(toolSpecs));
+        }
     }
 
+    /** Runs `call`, shortening its result to fit `budget`. */
     async function* runToolCall(
         call: WireToolCall,
         request: AgentRunRequest,
+        budget: ToolResultBudget,
     ): AsyncGenerator<AgentEvent, ToolCallResult> {
         return subagents && call.name === SPAWN_AGENT_TOOL.name
-            ? yield* runSubagent(call, request)
-            : await executeToolCall(toolMap.get(call.name), call, request.context);
+            ? limitToolResult(yield* runSubagent(call, request), budget)
+            : await executeToolCall(toolMap.get(call.name), call, request.context, budget);
     }
 
     /** Runs a `spawn_agent` call in a fresh session, reporting its events as those of `call.id`. */
@@ -295,29 +322,32 @@ function convertTurn(turn: ChatTurn, harnessId: string): ProviderMessage[] {
     return messages;
 }
 
-/** Runs `call` with `tool`, timing it and turning a missing tool or an exception into a failed
- *  result. */
+/** Runs `call` with `tool`, timing it, turning a missing tool or an exception into a failed
+ *  result, and shortening the result to fit its estimated token budget. */
 export async function executeToolCall(
     tool: ToolDefinition | undefined,
     call: Pick<WireToolCall, 'name' | 'arguments'>,
     ctx: ToolExecutionContext,
+    budget = DEFAULT_TOOL_RESULT_BUDGET,
 ): Promise<ToolCallResult> {
     if (!tool) {
-        return { ok: false, text: `Unknown tool: ${call.name}` };
+        return limitToolResult({ ok: false, text: `Unknown tool: ${call.name}` }, budget);
     }
     const t0 = performance.now();
+    let result: ToolCallResult;
     try {
         const res = await tool.execute(call.arguments, ctx);
         const ms = res.ms ?? Math.max(0, Math.round(performance.now() - t0));
-        return { ...res, ms };
+        result = { ...res, ms };
     } catch (err) {
         const ms = Math.max(0, Math.round(performance.now() - t0));
-        return {
+        result = {
             ok: false,
             text: err instanceof Error ? err.message : String(err),
             ms,
         };
     }
+    return limitToolResult(result, budget);
 }
 
 /** Copies `context` for work with its own `signal`, which also cancels the questions it asks. */

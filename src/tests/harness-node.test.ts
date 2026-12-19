@@ -25,6 +25,7 @@ import {
 } from '../harness-node/index.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
 import { makeRemoteHarnesses } from '../harnesses/remote-harness.js';
+import { estimateTokens } from '../harnesses/tool-result-limit.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeMemorySettingsStorage } from '../store/settings-store.js';
 import type {
@@ -67,6 +68,30 @@ describe('planHarnessInput', () => {
 });
 
 describe('remote harnesses', () => {
+    it('Bug_2026_12_remoteContext sends the model context budget to the hosted API harness', async () => {
+        const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
+            if (call === 1) {
+                yield { kind: 'tool_call', id: 'c1', name: 'probe', arguments: {} };
+                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
+            } else {
+                yield { kind: 'content', text: 'Done' };
+                yield { kind: 'done', metrics: {}, finish: 'stop' };
+            }
+        });
+        provider.listModels = async () => [{ id: 'small', isDefault: true, capabilities: { maxContext: 8000 } }];
+        const thread = await startRemoteChat(provider, [{
+            id: 'probe',
+            tools: [{
+                name: 'probe', description: 'Probes', parameters: { type: 'object' },
+                execute: async () => ({ ok: true, text: 'x'.repeat(100_000) }),
+            }],
+        }]);
+        await thread.send('go');
+        const sent = calls[1].messages.find(message => message.role === 'tool')!;
+        expect(estimateTokens(sent.content)).toBeLessThanOrEqual(1000);
+        expect(thread.turns[1].toolCalls?.[0].result).toMatchObject({ truncated: true, text: sent.content });
+    });
+
     it('runs a harness on a host while the chat\'s tools run in the browser', async () => {
         const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
             if (call === 1) {

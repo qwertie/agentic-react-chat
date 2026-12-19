@@ -1,6 +1,6 @@
 import { makeReactiveState } from '../reactivity.js';
 import type { SettingsStore } from '../store/settings-store.js';
-import type { AgentHarness, EffortLevel, HarnessBilling, ModelInfo } from '../types.js';
+import type { AgentHarness, EffortLevel, HarnessBilling, ModelInfo, ProviderCapabilities } from '../types.js';
 
 /** A model offered by one of the harnesses. */
 export interface HarnessModel extends ModelInfo {
@@ -68,6 +68,12 @@ export class ModelCatalog {
     /** The `ModelInfo` of the model `model` of the harness `harnessId`. */
     findModelInfo(harnessId: string, model: string | undefined): HarnessModel | undefined {
         return this.state.models.find(info => info.harnessId === harnessId && info.id === model);
+    }
+
+    /** Gets the capabilities of `harnessId`, overridden by those of its model `model`. */
+    getCapabilities(harnessId: string, model: string | undefined): ProviderCapabilities {
+        const harness = this.findHarness(harnessId);
+        return { ...harness.getCapabilities?.(), ...this.findModelInfo(harnessId, model)?.capabilities };
     }
 
     /** The effort levels that a model accepts (the common ones if it doesn't say). */

@@ -306,7 +306,7 @@ export class ThreadViewModel {
 
     /** Capabilities of the harness, overridden by those of the chosen model. */
     get capabilities(): ProviderCapabilities {
-        return { ...this.harness.getCapabilities?.(), ...this.modelInfo?.capabilities };
+        return this.vm.models.getCapabilities(this.state.harnessId, this.model);
     }
 
     /** The chosen effort level, or else the model's `getDefaultEffort`. */
