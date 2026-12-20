@@ -1,7 +1,9 @@
-import { c, m } from '@holders/core/react';
+import { c, m, ScrollerContext } from '@holders/core/react';
 import type {} from '@holders/html';
 import { TreeListCore } from 'datatable-tree';
-import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import React, {
+    useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode,
+} from 'react';
 
 import { Observer } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
@@ -74,9 +76,11 @@ export interface BlockListProps<B extends Block, C> {
      *  then shows the change through the group's `isExpanded`. Without it, or when it returns
      *  `false`, the list remembers the choice itself. */
     onToggleExpanded?(block: B, expanded: boolean): boolean | void;
-    /** Content above the blocks, inside the scroll area. */
+    /** Content above the blocks, inside the scroll area (above it on heads that don't render
+     *  HTML). */
     header?: ReactNode;
-    /** Content below the blocks, inside the scroll area, e.g. a prompt area pinned with `sticky`. */
+    /** Content below the blocks, inside the scroll area, e.g. a prompt area pinned with `sticky`
+     *  (below it on heads that don't render HTML). */
     footer?: ReactNode;
     /** Shown instead of the blocks when there are none. */
     emptyState?: ReactNode;
@@ -104,9 +108,10 @@ const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : use
 /** A scrolling list of blocks of any kinds, drawn by plugins, as a tree whose groups the user can
  *  collapse. On heads that render HTML, it renders only the blocks near the viewport (where the
  *  browser can tell), follows new content while scrolled to the bottom, and loads earlier blocks
- *  when scrolled to the top; other heads render every visible block in a `c.Scroller`, with a
- *  button that loads earlier blocks. It knows nothing of what the blocks are: see e.g.
- *  `decomposeTurns` for a conversation's. */
+ *  when scrolled to the top; other heads render every visible block in a `c.Scroller` that
+ *  follows new content while scrolled to the bottom, between the header and footer (which HTML
+ *  pins with `sticky`), with a button that loads earlier blocks. It knows nothing of what the
+ *  blocks are: see e.g. `decomposeTurns` for a conversation's. */
 export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const stickToBottomRef = useRef(true);
@@ -114,6 +119,8 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
     /** The scroll position before earlier blocks load, until the first block changes. */
     const pendingAnchorRef = useRef<{ height: number; top: number; firstKey?: string } | undefined>(undefined);
     const [ownExpanded, setOwnExpanded] = useState<ReadonlyMap<string, boolean>>(new Map());
+    const [follower] = useState(makeBottomFollower);
+    follower.resetIfChanged(p.scrollResetKey);
     const { plugins, context } = p;
 
     // One set, updated in place, since TreeListCore remounts all rows when it gets another
@@ -174,14 +181,17 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
         </m.Button>
     );
     const fallback = (
-        <c.Scroller {...makePartProps({ className: p.className, style: p.style }, 'arc-block-list')}>
+        <c.FlexCol gap={0} {...makePartProps({ className: p.className, style: p.style }, 'arc-block-list')}>
             {p.header}
-            {loadEarlierButton}
-            {p.blocks.length === 0 ? p.emptyState
-                : <BlockRows blocks={p.blocks} depth={0} isExpanded={key => expandedKeys.has(key)}
-                    renderBlock={(block, depth) => renderBlock(block as B, depth)} />}
+            <c.Scroller direction="vertical" className="arc-block-list-scroller" scrollY={follower}>
+                <BottomFollowerRange follower={follower} />
+                {loadEarlierButton}
+                {p.blocks.length === 0 ? p.emptyState
+                    : <BlockRows blocks={p.blocks} depth={0} isExpanded={key => expandedKeys.has(key)}
+                        renderBlock={(block, depth) => renderBlock(block as B, depth)} />}
+            </c.Scroller>
             {p.footer}
-        </c.Scroller>
+        </c.FlexCol>
     );
 
     return (
@@ -311,6 +321,7 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
         }
         loadingEarlierRef.current = true;
         stickToBottomRef.current = false;
+        follower.stopFollowing();
         const firstKey = p.blocks[0]?.key;
         pendingAnchorRef.current = el ? { height: el.scrollHeight, top: el.scrollTop, firstKey } : undefined;
         try {
@@ -387,4 +398,38 @@ function flattenBlockKeys(blocks: readonly Block[]): string[] {
 
 function renderNoIndent() {
     return null;
+}
+
+/** Gets the native list's measured scroll range from its enclosing Scroller. */
+function BottomFollowerRange(p: { follower: ReturnType<typeof makeBottomFollower> }) {
+    const scroller = useContext(ScrollerContext);
+    p.follower.setRange(scroller ? Math.max(0, scroller.y.contentSize - scroller.y.viewSize) : 0);
+    return null;
+}
+
+/** Makes a scroll-position holder that requests the bottom (`Infinity`) until the user scrolls
+ *  up, and resumes following when they reach the current bottom. BlockList resets it when the
+ *  conversation changes; BottomFollowerRange supplies the Scroller's measured range. */
+function makeBottomFollower() {
+    let y = 0, range = 0, isFollowing = true, lastKey: unknown;
+    return {
+        get: () => (isFollowing ? Infinity : y),
+        set(value: number) {
+            y = value;
+            isFollowing = value >= range - 1;
+        },
+        setRange(value: number) {
+            range = value;
+        },
+        stopFollowing() {
+            isFollowing = false;
+        },
+        resetIfChanged(key: unknown) {
+            if (key !== lastKey) {
+                lastKey = key;
+                y = 0;
+                isFollowing = true;
+            }
+        },
+    };
 }

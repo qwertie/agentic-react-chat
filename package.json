@@ -127,6 +127,7 @@
     "@anthropic-ai/claude-agent-sdk": "^0.3.346",
     "@anthropic-ai/sdk": "^1.20.0",
     "@holders/html-3d": "file:vendor/holders/holders-html-3d-0.1.0.tgz",
+    "@holders/native": "file:vendor/holders/holders-native-0.1.0.tgz",
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
     "@legendapp/state": "3.0.0-beta.48",
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -146,6 +147,8 @@
     "quickjs-emscripten-core": "^0.32.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-native-svg": "^15.16.2",
+    "react-native-web": "^0.22.0",
     "testpack-cli": "^1.1.4",
     "typescript": "^5.8.0",
     "vitest": "^4.0.0"

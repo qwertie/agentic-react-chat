@@ -123,6 +123,29 @@ export function App() {
 }
 ```
 
+### React Native
+
+React Native can't read `chat.css`, so on `@holders/native`'s head, install
+`makeChatStyleSheet()`, the same layout and colors in holders' style language, as a theme:
+
+```tsx
+import { initUi } from '@holders/core/react';
+import { installTheme, nativeHead } from '@holders/native';
+import { AgentChat, darkTheme, makeChatStyleSheet } from 'agentic-react-chat';
+
+initUi({ heads: nativeHead });
+installTheme(makeChatStyleSheet(darkTheme)); // lightTheme by default
+
+export function App() {
+    return <AgentChat provider={provider} />;
+}
+```
+
+Pass `lightTheme`, `darkTheme` or your own `ChatTheme`, not `autoTheme`, whose `light-dark()` colors
+need CSS. HTML-only features (previews in iframes, terminals, text selection notes) show fallbacks,
+margin notes go under their paragraph, a tap stands in for hovering (e.g. to show a block's
+buttons), and a long press opens the thread list's context menu.
+
 ## Claude Code and Codex
 
 `agentic-react-chat/harness-node` wraps the Claude Code and Codex agents (which must be installed

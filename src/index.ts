@@ -1,6 +1,7 @@
 // Note: chat.css is deliberately NOT imported here so plain Node, SSR, and consumers'
 // vitest runs can import this package without a CSS bundler.
-// Import 'agentic-react-chat/chat.css' once in your app entry point.
+// Import 'agentic-react-chat/chat.css' once in your app entry point. Heads that can't read CSS,
+// such as React Native's, use makeChatStyleSheet instead (see chat-sheet.ts).
 
 export * from './types.js';
 export * from './reactivity.js';
@@ -9,11 +10,13 @@ export * from './translation.js';
 export * from './time-spec.js';
 export * from './styles.js';
 export * from './theme.js';
+export * from './chat-sheet.js';
 export * from './config.js';
 
 export * from './layout/Draggable.js';
 export * from './layout/SplitPane.js';
 export * from './layout/OverhangSplitPane.js';
+export * from './layout/ScrollArea.js';
 export * from './widgets/InfoTip.js';
 export * from './widgets/Tabs.js';
 export * from './widgets/Toggle.js';

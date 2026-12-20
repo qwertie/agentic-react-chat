@@ -5,6 +5,7 @@ import React, { useId, useState, type ReactNode } from 'react';
 import { Slot, useChatConfig } from '../config.js';
 import type { FollowupMode } from '../core/ActiveConversation.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
+import { ScrollArea } from '../layout/ScrollArea.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
@@ -96,7 +97,7 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
     const selected = tabs.some(tab => tab.id === selectedId) ? selectedId : (tabs[0]?.id ?? GENERAL_SETTINGS_TAB);
 
     return (
-        <c.Div {...makePartProps(p, 'arc-settings')} role="region" aria-label={t('Settings')}>
+        <ScrollArea {...makePartProps(p, 'arc-settings')} role="region" aria-label={t('Settings')}>
             <c.Div className="arc-settings-head">
                 <c.Div className="arc-settings-title" role="heading" aria-level={2}>{t('Settings')}</c.Div>
                 {vm.canGoBack && (
@@ -118,7 +119,7 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
                     {tab.content}
                 </c.Div>
             ))}
-        </c.Div>
+        </ScrollArea>
     );
 
     function getPanelId(tabId: string) {

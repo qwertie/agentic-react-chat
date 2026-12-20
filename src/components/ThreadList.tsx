@@ -4,6 +4,7 @@ import React, { useEffect, useId, useMemo, useRef, useState, type CSSProperties,
 
 import { Slot, useChatConfig } from '../config.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
+import { ScrollArea } from '../layout/ScrollArea.js';
 import {
     makeDefaultThreadListPlugins,
     type ThreadCornerAction,
@@ -228,7 +229,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
 
     return (
         <>
-            <c.Div {...makePartProps(p, 'arc-thread-items')} role="list" htmlDiv={{ onScroll: hideTip }}>
+            <ScrollArea {...makePartProps(p, 'arc-thread-items')} role="list" htmlDiv={{ onScroll: hideTip }}>
                 {visibleThreads.length === 0 ? (
                     <c.Div className="arc-thread-meta" style={{ padding: '12px 8px' }}>
                         {hasSearch ? t('No matching chats') : t('No chats yet')}
@@ -247,7 +248,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                         ))}
                     </c.Div>
                 )}
-            </c.Div>
+            </ScrollArea>
 
             {menuThread && (
                 <m.Menu className="arc-context-menu" aria-label={t('Thread actions')} items={getMenuItems(menuThread)}
