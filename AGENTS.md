@@ -95,6 +95,11 @@ at the lowest level that fits.
 
 ### Prime directives
 
+- Goals: succinct, elegant code that stays small when compiled or minified, uses system resources
+  efficiently at run time, communicates intent clearly, is flexible and extensible, and above all is
+  convenient for developers to use. When you see a more well-rounded solution, suggest it. Assume
+  until version 1.0.0 that this project has no users: anything may change to serve these goals, and
+  no back-compat code is needed.
 - Concise, elegant, reusable and reused code are crucial. Follow generalized DRY; factor repeated
   patterns cleanly. Do not add large ancillary code blocks for special cases without approval.
 - Care about Separation of Concerns and Information Hiding.

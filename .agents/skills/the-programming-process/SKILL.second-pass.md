@@ -26,8 +26,10 @@ Follow these steps when you've been asked to review code that was just written.
         const theFoo = getFoo(x);
         return bar(theFoo).baz;
 
-5. Follow the prime directives from AGENTS.md (generalized DRY, separation of concerns, information hiding, focused
-   diffs, no `as any`).
+5. Follow the goals and prime directives from AGENTS.md (generalized DRY, separation of concerns, information hiding,
+   focused diffs, no `as any`). Step back from the diff: if a more well-rounded design would better serve the goals in
+   AGENTS.md, suggest it, and flag back-compat code that can be deleted (rewrite it yourself only if the change is
+   small).
 6. Follow the style and other directives from AGENTS.md, including its code levels (lower levels never import higher
    ones) and, in `demo/`, the separation of the backend and the frontend.
 7. Rename things whose changed behavior invalidates their name.
