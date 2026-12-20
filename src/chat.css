@@ -1793,6 +1793,11 @@
     background-color: var(--arc-selection-match-bg);
 }
 
+/* A decoration that does something when clicked (`TextDecoration.onClick`) */
+.arc-decoration-clickable {
+    cursor: pointer;
+}
+
 /* A decoration that `ThreadTranscript` scrolled to */
 .arc-decoration-flash {
     animation: arc-decoration-flash 1.5s ease-out;
@@ -1835,15 +1840,6 @@
 .arc-hk-missing {
     text-decoration: underline wavy var(--arc-danger);
     text-underline-offset: 3px;
-}
-
-.arc-hk-reveal {
-    padding: 0 3px;
-    border: none;
-    background: none;
-    color: var(--arc-accent);
-    cursor: pointer;
-    font: inherit;
 }
 
 .arc-hk-note,

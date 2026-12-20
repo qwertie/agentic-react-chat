@@ -66,6 +66,10 @@ interface DecorationCursor {
     shownAfter: Set<TextDecoration>;
     /** The decorations whose `replacement` was drawn. */
     shownReplacement: Set<TextDecoration>;
+    /** The clickable decorations whose first piece, the one that keyboards can focus, was drawn. */
+    shownTabStop: Set<TextDecoration>;
+    /** Whether the current piece belongs to a link or another control. */
+    isInControl?: boolean;
 }
 
 type ArcToken = MarkedToken | FootnoteToken;
@@ -146,6 +150,8 @@ const EMPTY_PARAGRAPH: AstBlock = {
 };
 /** Inline tokens whose pieces are found in a block's source separately. */
 const INLINE_CONTAINER_TYPES = new Set<string>(['strong', 'em', 'del', 'link']);
+/** Controls that handle clicks instead of the decoration containing them or inside them. */
+const OTHER_CONTROLS = 'a, button, input, [role="button"]:not(.arc-decoration-clickable)';
 /** Characters that the lexer removes from the starts of lines, e.g. of list items. */
 const LINE_PREFIX_CHARS = ' \t>';
 
@@ -288,13 +294,8 @@ export function DecoratedText(p: { text: string; decorations?: readonly TextDeco
     if (!p.decorations || p.decorations.length === 0) {
         return <>{p.text}</>;
     }
-    const decor: DecorationCursor = {
-        raw: p.text,
-        pos: 0,
-        decorations: p.decorations.map(deco => ({ deco, start: deco.start, end: deco.end })),
-        shownAfter: new Set(),
-        shownReplacement: new Set(),
-    };
+    const decorations = p.decorations.map(deco => ({ deco, start: deco.start, end: deco.end }));
+    const decor = makeDecorationCursor(p.text, decorations);
     return (
         <>
             {renderDecoratedText(p.text, p.text, { decor }, 'text')}
@@ -320,13 +321,7 @@ function MarkdownBlock(p: MarkdownBlockProps) {
         blockKey: p.blockKey,
         sealed: p.sealed,
         renderers: p.renderers,
-        decor: p.decorations.length > 0 ? {
-            raw: p.raw,
-            pos: 0,
-            decorations: p.decorations,
-            shownAfter: new Set(),
-            shownReplacement: new Set(),
-        } : undefined,
+        decor: p.decorations.length > 0 ? makeDecorationCursor(p.raw, p.decorations) : undefined,
         footnotes: p.footnotes,
         onClickPath: p.onClickPath,
         onClickSymbol: p.onClickSymbol,
@@ -1175,7 +1170,10 @@ function renderInlineToken(token: ArcToken, ctx: RenderContext, keyPrefix: strin
     }
     // Pieces after a container are searched for after its end, not e.g. in a link's URL
     const end = locateSource(decor, token.raw, false)?.at(-1);
+    const wasInControl = decor.isInControl;
+    decor.isInControl = wasInControl || token.type === 'link';
     const node = renderInlineTokenCore(token, ctx, keyPrefix);
+    decor.isInControl = wasInControl;
     decor.pos = Math.max(decor.pos, end ?? 0);
     return node;
 }
@@ -1277,11 +1275,19 @@ function renderCodespan(text: string, ctx: RenderContext, raw: string, keyPrefix
         const padding = raw[ticks] === ' ' && raw[raw.length - ticks - 1] === ' ' && text.trim() ? 1 : 0;
         textOffsets = offsets.slice(ticks + padding, raw.length - ticks - padding + 1);
     }
+    const pathLike = isPathLike(text);
+    const symbolLike = !pathLike && isSymbolLike(text);
+    const wasInControl = decor?.isInControl;
+    if (decor) {
+        decor.isInControl = wasInControl || Boolean(
+            (pathLike && (ctx.onClickPath || ctx.onClickSymbol)) || (symbolLike && ctx.onClickSymbol),
+        );
+    }
     const children = renderDecoratedText(text, text, { decor }, keyPrefix, textOffsets);
+    if (decor) {
+        decor.isInControl = wasInControl;
+    }
     const fallback = () => {
-        const pathLike = isPathLike(text);
-        const symbolLike = !pathLike && isSymbolLike(text);
-
         if (pathLike && ctx.onClickPath) {
             return renderClickableCode(children, 'arc-codespan-path', () => ctx.onClickPath?.(text));
         }
@@ -1400,10 +1406,7 @@ function renderDecoratedPiece(
         decor.shownReplacement.add(replacement);
     }
     for (let i = covering.length - 1; i >= 0; i--) {
-        const { deco } = covering[i];
-        content = (
-            <span className={deco.className} title={deco.title} data-decoration-id={deco.id}>{content}</span>
-        );
+        content = renderDecorationSpan(covering[i].deco, content, decor);
     }
     return (
         <React.Fragment key={keyPrefix}>
@@ -1411,6 +1414,45 @@ function renderDecoratedPiece(
             {renderAftersUpTo(decor, end, `${keyPrefix}-after`)}
         </React.Fragment>
     );
+}
+
+/** Draws a piece of a decoration, leaving nested controls their own actions. The first clickable
+ *  piece in a block is a tab stop, activated with Enter or Space. */
+function renderDecorationSpan(deco: TextDecoration, content: ReactNode, decor: DecorationCursor): ReactNode {
+    const onClick = decor.isInControl ? undefined : deco.onClick;
+    const isTabStop = onClick !== undefined && !decor.shownTabStop.has(deco)
+        && React.Children.toArray(content).some(child => typeof child !== 'string' || /\S/.test(child));
+    if (isTabStop) {
+        decor.shownTabStop.add(deco);
+    }
+    return (
+        <span className={cx(deco.className, onClick && 'arc-decoration-clickable')} title={deco.title}
+            data-decoration-id={deco.id}
+            role={isTabStop ? 'button' : undefined}
+            tabIndex={isTabStop ? 0 : undefined}
+            onClick={onClick && (e => {
+                if (!(e.target instanceof Element && e.target.closest(OTHER_CONTROLS))) {
+                    e.stopPropagation();
+                    onClick();
+                }
+            })}
+            onKeyDown={isTabStop ? e => {
+                if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget
+                    && !e.currentTarget.closest(OTHER_CONTROLS)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onClick();
+                }
+            } : undefined}>
+            {content}
+        </span>
+    );
+}
+
+function makeDecorationCursor(raw: string, decorations: readonly BlockDecoration[]): DecorationCursor {
+    return {
+        raw, pos: 0, decorations, shownAfter: new Set(), shownReplacement: new Set(), shownTabStop: new Set(),
+    };
 }
 
 /** Draws, once, what follows the decorations that end by `offset`. */

@@ -185,6 +185,13 @@ describe('makeHousekeepingPlugin', () => {
         ]);
     });
 
+    it('matches the first part of a quote loosely where matching it exactly leads nowhere', () => {
+        const turns = [turn('a1', 'Start wrong. start right.'), turn('a2', '- Done: "Start...right"')];
+        expect(describeMarks(decorate(makeHousekeepingPlugin(), turns).get('a1') ?? [], turns[0])).toEqual([
+            ['arc-hk arc-hk-done', 'start right'],
+        ]);
+    });
+
     it('skips text within a scope for dots in the middle, and finds nothing beyond it', () => {
         const turns = [
             turn('a1', 'Start of region, some text, end of region. Next sentence.\n\nOther paragraph end.'),
@@ -229,10 +236,11 @@ describe('makeHousekeepingPlugin', () => {
         const decorations = makeHousekeepingPlugin().decorateTranscript(ctx);
         const footnote = decorations.get('a1')!.find(mark => mark.after)!;
         const quote = decorations.get('a2')![0];
-        render(<>{footnote.after}{quote.after}</>);
+        expect(quote.after).toBeUndefined();
+        render(<>{footnote.after}</>);
         fireEvent.click(document.querySelector('.arc-footnote-ref')!);
         expect(ctx.reveal).toHaveBeenLastCalledWith('a2', quote.id);
-        fireEvent.click(screen.getByRole('button', { name: 'Show the marked text' }));
+        quote.onClick?.();
         expect(ctx.reveal).toHaveBeenLastCalledWith('a1', footnote.id);
     });
 

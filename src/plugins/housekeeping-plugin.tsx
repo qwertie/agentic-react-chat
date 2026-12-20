@@ -245,14 +245,15 @@ export function makeHousekeepingPlugin(options: HousekeepingOptions = {}): ToolP
         }
         for (const result of results) {
             const isMissing = result.matches.length === 0;
+            const first = result.matches[0];
             const quoteDecoration: TextDecoration = {
                 id: getQuoteId(result),
                 start: result.quote.start,
                 end: result.quote.end,
                 className: isMissing ? 'arc-hk-quote arc-hk-missing' : 'arc-hk-quote',
-                after: result.closest || isMissing
-                    ? renderMissingTip(ctx, result)
-                    : renderRevealButton(ctx, result),
+                title: isMissing ? undefined : describeReveal(result),
+                after: result.closest || isMissing ? renderMissingTip(ctx, result) : undefined,
+                onClick: first && (() => ctx.reveal(first.turnId, `hk:${result.key}:0`)),
             };
             decorations.set(result.turn.id, [...decorations.get(result.turn.id) ?? [], quoteDecoration]);
         }
@@ -350,7 +351,8 @@ function isStillRead(read: readonly Pick<ChatTurn, 'id' | 'content'>[], turns: r
 }
 
 /** Finds the ranges that `quote` marks: its text, with each ellipsis standing for text within
- *  its scope, or else the whole quote if it is in the text literally. */
+ *  its scope, or else the whole quote if it is in the text literally. Its first fragment is
+ *  matched loosely only if no exact match of it leads to the rest. */
 function findRegions(
     turns: readonly ChatTurn[],
     quote: string,
@@ -358,13 +360,18 @@ function findRegions(
 ): TranscriptMatch[] {
     const split = splitEllipses(quote);
     if (split.fragments.length > 1 || split.tail) {
-        const literal = findInTranscript(turns, quote, options).filter(match => match.isExact);
+        const literal = findInTranscript(turns, quote, { ...options, matching: 'exact' });
         if (literal.length > 0) {
             return literal;
         }
     }
-    const regions: TranscriptMatch[] = [];
-    for (const match of findInTranscript(turns, split.fragments[0], options)) {
+    const exact = findInTranscript(turns, split.fragments[0], { ...options, matching: 'exact' }).flatMap(extend);
+    return exact.length > 0
+        ? exact
+        : findInTranscript(turns, split.fragments[0], { ...options, matching: 'loose' }).flatMap(extend);
+
+    /** Extends a match of the first fragment over the others and the tail, if they're there. */
+    function extend(match: TranscriptMatch): TranscriptMatch[] {
         const turn = turns[match.turnIndex];
         const limit = match.turnIndex === options.before.turnIndex ? options.before.offset : turn.content.length;
         let end: number | undefined = match.end;
@@ -372,14 +379,12 @@ function findRegions(
             const scopeEnd = Math.min(limit, findScopeEnd(turn, end, split.gaps[i - 1]));
             end = findInText(turn.content, split.fragments[i], end, scopeEnd)?.end;
         }
-        if (end !== undefined) {
-            end = split.tail ? Math.max(end, Math.min(limit, findScopeEnd(turn, end, split.tail))) : end;
-            if (!options.isExcluded?.(turn, match.start, end)) {
-                regions.push({ ...match, end });
-            }
+        if (end === undefined) {
+            return [];
         }
+        end = split.tail ? Math.max(end, Math.min(limit, findScopeEnd(turn, end, split.tail))) : end;
+        return options.isExcluded?.(turn, match.start, end) ? [] : [{ ...match, end }];
     }
-    return regions;
 }
 
 /** Finds where the scope of an ellipsis at `from` in a turn's text ends: its sentence, its
@@ -487,16 +492,9 @@ function renderFootnote(ctx: TranscriptDecorationContext, mark: Mark): ReactNode
     );
 }
 
-function renderRevealButton(ctx: TranscriptDecorationContext, result: QuoteResult): ReactNode {
-    const first = result.matches[0];
-    const label = t('Show the marked text');
-    return (
-        <button type="button" className="arc-hk-reveal" aria-label={label}
-            title={result.matches.length > 1 ? t('{label} ({n} places)', { label, n: result.matches.length }) : label}
-            onClick={() => ctx.reveal(first.turnId, `hk:${result.key}:0`)}>
-            ↥
-        </button>
-    );
+function describeReveal(result: QuoteResult): string {
+    const label = t('Click to show the marked text');
+    return result.matches.length > 1 ? t('{label} ({n} places)', { label, n: result.matches.length }) : label;
 }
 
 function getQuoteId(result: QuoteResult): string {

@@ -4,7 +4,7 @@ import { useChatConfig } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { DECORATION_AFTER_CLASS } from '../output/MarkdownView.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
-import { decomposeTurns, type TurnBlock } from '../output/turn-blocks.js';
+import { makeTurnsDecomposer, type decomposeTurn, type TurnBlock } from '../output/turn-blocks.js';
 import { makeTurnPlugins, type TurnRenderContext } from '../output/turn-renderers.js';
 import { reactive } from '../reactivity.js';
 import { highlightSelectionMatches } from '../selection.js';
@@ -23,8 +23,9 @@ export interface ThreadTranscriptProps extends PartStyle {
     thread: ThreadViewModel;
     /** Draws the blocks (default: `makeTurnPlugins()`), e.g. to replace or add renderers. */
     plugins?: BlockPlugins<TurnBlock, TurnRenderContext>;
-    /** Turns the conversation's turns into blocks (default: `decomposeTurns`). */
-    decompose?: typeof decomposeTurns;
+    /** Turns each of the conversation's turns into blocks (default: `decomposeTurn`); the blocks
+     *  of a turn are kept while it doesn't change (`makeTurnsDecomposer`). */
+    decomposeTurn?: typeof decomposeTurn;
     emptyState?: ReactNode;
     markdownRenderers?: MarkdownRenderers;
     outputPlugins?: readonly OutputPlugin[];
@@ -48,7 +49,7 @@ export interface ThreadTranscriptProps extends PartStyle {
 
 const DEFAULT_PLUGINS = makeTurnPlugins();
 
-/** A conversation's transcript: its turns decomposed into blocks (`decomposeTurns`) and drawn by
+/** A conversation's transcript: its turns decomposed into blocks (`decomposeTurn`) and drawn by
  *  plugins (`makeTurnPlugins`) in a `BlockList`, which loads earlier turns as the user scrolls up
  *  and follows the agent's output. */
 export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTranscriptProps) {
@@ -60,6 +61,7 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
     const shownRef = useRef<{ decorations: ReadonlyMap<string, readonly TextDecoration[]>; blocks: TurnBlock[] }>(
         undefined);
     const repeatDetector = useMemo(() => makeRepeatDetector(), []);
+    const decomposeTurns = useMemo(() => makeTurnsDecomposer(p.decomposeTurn), [p.decomposeTurn]);
     const selectionMatching = p.enableSelectionHighlights === false ? 'off' : getSelectionHighlightMode(vm.settings);
     // Highlights only in what the list has drawn (not offscreen blocks, nor reasoning and tool
     // output in collapsed groups), so a search takes little time however long the conversation is
@@ -101,7 +103,7 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
         send: text => void thread.send(text),
     });
 
-    const blocks = (p.decompose ?? decomposeTurns)({
+    const blocks = decomposeTurns({
         turns,
         isStreaming,
         canRetry: !isReadOnly && !isStreaming,

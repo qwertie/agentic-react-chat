@@ -448,6 +448,72 @@ describe('MarkdownView', () => {
             .toBe('Use the cleanup hook only when† needed. Next sentence.');
     });
 
+    it('calls a decoration\'s onClick when any piece of it is clicked, but not when a link in it is', () => {
+        const text = 'Click **this** text or [the link](https://example.com) here.';
+        const onClick = vi.fn();
+        const { container } = render(
+            <MarkdownView text={text} turnId="t1" turnIndex={0}
+                decorations={[{ start: 0, end: text.indexOf(' here'), className: 'clickable', onClick }]} />,
+        );
+        const pieces = Array.from(container.querySelectorAll<HTMLElement>('.clickable'));
+        fireEvent.click(pieces[1]);
+        expect(onClick).toHaveBeenCalledTimes(1);
+        // Only the first piece is a tab stop, which Enter activates
+        expect(pieces.filter(piece => piece.tabIndex === 0)).toEqual([pieces[0]]);
+        fireEvent.keyDown(pieces[0], { key: 'Enter' });
+        expect(onClick).toHaveBeenCalledTimes(2);
+        fireEvent.click(screen.getByText('the link'));
+        expect(onClick).toHaveBeenCalledTimes(2);
+    });
+
+    it('Regression_2026_12_decoration_keyboard: handles Space and keeps activation within the decoration', () => {
+        const onClick = vi.fn();
+        const onOuterKey = vi.fn();
+        render(<div onKeyDown={onOuterKey}>
+            <MarkdownView text="Click here" turnId="t1" turnIndex={0}
+                decorations={[{ start: 0, end: 10, onClick }]} />
+        </div>);
+        const button = document.querySelector('.arc-decoration-clickable')!;
+        expect(fireEvent.keyDown(button, { key: ' ' })).toBe(false);
+        fireEvent.keyDown(button, { key: 'Enter' });
+        expect(onClick).toHaveBeenCalledTimes(2);
+        expect(onOuterKey).not.toHaveBeenCalled();
+    });
+
+    it('Regression_2026_12_decoration_controls: leaves links and clickable codespans their tab stops', () => {
+        const text = '[link](https://example.com) `src/file.ts` plain';
+        const onClick = vi.fn();
+        const onClickPath = vi.fn();
+        const { container } = render(<MarkdownView text={text} turnId="t1" turnIndex={0}
+            onClickPath={onClickPath} decorations={[{ start: 0, end: text.length, onClick }]} />);
+        const code = screen.getByRole('button', { name: 'src/file.ts' });
+        fireEvent.click(code.firstChild!);
+        expect(onClickPath).toHaveBeenCalledTimes(1);
+        expect(onClick).not.toHaveBeenCalled();
+        fireEvent.keyDown(code, { key: 'Enter' });
+        expect(onClickPath).toHaveBeenCalledTimes(2);
+        expect(container.querySelector('a [tabindex]')).toBeNull();
+        expect(container.querySelector('code [tabindex]')).toBeNull();
+        const decoration = container.querySelector('.arc-decoration-clickable[tabindex="0"]')!;
+        expect(decoration).toHaveTextContent('plain');
+        fireEvent.keyDown(decoration, { key: 'Enter' });
+        expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('activates only the innermost clickable decoration', () => {
+        const outerClick = vi.fn();
+        const innerClick = vi.fn();
+        render(<MarkdownView text="outer inner" turnId="t1" turnIndex={0} decorations={[
+            { start: 0, end: 11, onClick: outerClick },
+            { start: 6, end: 11, onClick: innerClick },
+        ]} />);
+        const inner = screen.getByRole('button', { name: 'inner' });
+        fireEvent.click(inner);
+        fireEvent.keyDown(inner, { key: 'Enter' });
+        expect(innerClick).toHaveBeenCalledTimes(2);
+        expect(outerClick).not.toHaveBeenCalled();
+    });
+
     it('draws a decoration\'s replacement instead of its range, and later decorations inside earlier ones', () => {
         const text = 'The baked panel lands itself, as before.';
         const start = text.indexOf('baked');

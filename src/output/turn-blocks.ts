@@ -90,6 +90,49 @@ export function decomposeTurns(context: TurnDecompositionContext): TurnBlock[] {
     return context.turns.flatMap((turn, index) => decomposeTurn(turn, index, context));
 }
 
+/** Makes a function like `decomposeTurns` that reuses the blocks of each turn whose inputs
+ *  haven't changed since its last call, so that e.g. while the last turn streams, the transcript
+ *  doesn't rebuild the blocks of the others, and their renderers get the same blocks. A turn's
+ *  inputs are the turn object, its index, whether it's last (and so streaming or retryable), the
+ *  user turn before it and the model names (for handoffs), and its annotations. Turns and
+ *  annotations must be replaced when changed. A custom `decompose` (default: `decomposeTurn`)
+ *  must depend only on these inputs. */
+export function makeTurnsDecomposer(
+    decompose: typeof decomposeTurn = decomposeTurn,
+): (context: TurnDecompositionContext) => TurnBlock[] {
+    let cache = new Map<string, { inputs: readonly unknown[]; blocks: TurnBlock[] }>();
+    let annotations: ThreadAnnotations | undefined;
+    let annotationsByTurn = new Map<string, string>();
+    return context => {
+        if (context.annotations !== annotations) {
+            annotations = context.annotations;
+            annotationsByTurn = summarizeAnnotations(context.annotations);
+        }
+        const next = new Map<string, { inputs: readonly unknown[]; blocks: TurnBlock[] }>();
+        let previousUser: ChatTurn | undefined;
+        const blocks = context.turns.flatMap((turn, index) => {
+            const isLast = index === context.turns.length - 1;
+            const handoff = turn.role === 'user' ? describeHandoff(turn, previousUser, context) : undefined;
+            const inputs = [
+                turn, index, isLast && context.isStreaming, isLast && context.canRetry, isLast,
+                turn.role === 'user' ? previousUser : undefined, annotationsByTurn.get(turn.id),
+                handoff?.from, handoff?.to,
+            ];
+            const cached = cache.get(turn.id);
+            const turnBlocks = cached && cached.inputs.every((input, i) => input === inputs[i])
+                ? cached.blocks
+                : decompose(turn, index, context);
+            next.set(turn.id, { inputs, blocks: turnBlocks });
+            if (turn.role === 'user') {
+                previousUser = turn;
+            }
+            return turnBlocks;
+        });
+        cache = next;
+        return blocks;
+    };
+}
+
 /** Decomposes the turn `turns[index]` into blocks: a user's message (after a handoff divider if
  *  the model changed), a harness notice, or an assistant's parts in order (reasoning, Markdown,
  *  tool calls, questions, HTML), runs of work grouped under "Worked for...", then its notice,
@@ -108,16 +151,13 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
         }
         if (turn.role === 'user') {
             const previous = context.turns.slice(0, index).findLast(item => item.role === 'user');
-            const isHandoff = previous?.harness && turn.harness
-                && (previous.harness !== turn.harness || previous.model !== turn.model);
-            const withHarness = previous?.harness !== turn.harness;
+            const handoff = describeHandoff(turn, previous, context);
             const user: TurnBlock = { ...base, key: turn.id, kind: 'user' };
-            return previous && isHandoff ? [{
+            return handoff ? [{
                 ...base,
                 key: `${turn.id}:handoff`,
                 kind: 'handoff',
-                from: context.describeModel(previous, withHarness),
-                to: context.describeModel(turn, withHarness),
+                ...handoff,
             }, user] : [user];
         }
         return decomposeAssistantTurn();
@@ -222,6 +262,37 @@ export function getTurnBlockAnnotationKey(block: TurnBlock): string | undefined 
         return block.annotationKey;
     }
     return block.kind === 'tool' ? `tool:${block.call.id}` : undefined;
+}
+
+/** Summarizes the annotations of each turn as a string, so that changes are easy to spot. */
+function summarizeAnnotations(annotations: ThreadAnnotations): Map<string, string> {
+    const summaries = new Map<string, string>();
+    for (const [key, annotation] of Object.entries(annotations.blocks)) {
+        const summary = `${key}=${JSON.stringify(annotation)};`;
+        // A key can belong to any colon-delimited prefix, including turns not loaded yet.
+        for (let colon = key.indexOf(':'); colon >= 0; colon = key.indexOf(':', colon + 1)) {
+            const turnId = key.slice(0, colon);
+            summaries.set(turnId, `${summaries.get(turnId) ?? ''}${summary}`);
+        }
+    }
+    return summaries;
+}
+
+/** Names both sides of a model switch between user turns, if there is one. */
+function describeHandoff(
+    turn: ChatTurn,
+    previous: ChatTurn | undefined,
+    context: TurnDecompositionContext,
+): { from: string; to: string } | undefined {
+    if (previous?.harness && turn.harness
+        && (previous.harness !== turn.harness || previous.model !== turn.model)) {
+        const withHarness = previous.harness !== turn.harness;
+        return {
+            from: context.describeModel(previous, withHarness),
+            to: context.describeModel(turn, withHarness),
+        };
+    }
+    return undefined;
 }
 
 /** The parts of a turn saved before turns recorded their order. */

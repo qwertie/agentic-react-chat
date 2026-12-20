@@ -663,6 +663,8 @@ export interface TextDecoration {
     replacement?: ReactNode;
     /** Drawn right after the range, e.g. a footnote marker. */
     after?: ReactNode;
+    /** Makes the range clickable, e.g. to scroll to what it refers to. */
+    onClick?(): void;
 }
 
 /** What a `TranscriptDecorator` decorates, and what its decorations can do. */

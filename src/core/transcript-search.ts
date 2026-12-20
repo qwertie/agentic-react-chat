@@ -20,6 +20,9 @@ export interface TranscriptSearchOptions {
     roles?: readonly ChatTurn['role'][];
     /** Whether to skip a match, e.g. in a part of a turn that only quotes earlier text. */
     isExcluded?(turn: ChatTurn, start: number, end: number): boolean;
+    /** How `findInTranscript` matches: exactly, loosely (which finds the exact matches too), or
+     *  loosely only if nothing matches exactly (the default). */
+    matching?: 'exact' | 'loose' | 'exact-first';
 }
 
 /** Punctuation that ends a sentence or a line, which a closest match doesn't extend across. */
@@ -29,15 +32,17 @@ const looseTexts = new WeakMap<ChatTurn, { content: string; loose: LooseText }>(
 const turnWords = new WeakMap<ChatTurn, { content: string; words: IndexedWord[] }>();
 
 /** Finds every occurrence of `needle` in the text of `turns` (not their reasoning or tool calls),
- *  in order. If there are no exact matches, it matches loosely: ignoring case, spacing, curly vs
- *  straight quotes and Markdown markers (`` ` * _ ~ \ ``). */
+ *  in order. If there are no exact matches, it matches loosely (unless `options.matching` says
+ *  otherwise): ignoring case, spacing, curly vs straight quotes and Markdown markers
+ *  (`` ` * _ ~ \ ``). */
 export function findInTranscript(
     turns: readonly ChatTurn[],
     needle: string,
     options: TranscriptSearchOptions = {},
 ): TranscriptMatch[] {
-    const exact = findMatches(true);
-    return exact.length > 0 ? exact : findMatches(false);
+    const matching = options.matching ?? 'exact-first';
+    const exact = matching === 'loose' ? [] : findMatches(true);
+    return exact.length > 0 || matching === 'exact' ? exact : findMatches(false);
 
     function findMatches(isExact: boolean): TranscriptMatch[] {
         const matches: TranscriptMatch[] = [];

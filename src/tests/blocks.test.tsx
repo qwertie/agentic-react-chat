@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { decomposeTurns, type TurnBlock, type TurnDecompositionContext } from '../output/turn-blocks.js';
+import {
+    decomposeTurns, makeTurnsDecomposer, type TurnBlock, type TurnDecompositionContext,
+} from '../output/turn-blocks.js';
 import { makeEmptyAnnotations } from '../store/memory-store.js';
 import type { ChatTurn } from '../types.js';
 import { BlockList, type Block, type BlockListHandle, type BlockPlugins } from '../widgets/BlockList.js';
@@ -154,6 +156,73 @@ describe('decomposeTurns', () => {
         const blocks = decomposeTurns({ ...makeContext(turns), isStreaming: true });
         expect(blocks.filter(block => block.kind === 'error').map(block => block.canRetry)).toEqual([false, true]);
         expect(blocks.find(block => block.kind === 'markdown')).toMatchObject({ isStreaming: true });
+    });
+
+    it('reuses the blocks of each turn whose inputs did not change', () => {
+        const u1 = makeTurn('u1', 'user');
+        const a1 = makeTurn('a1', 'assistant', { content: 'Hi', parts: [{ kind: 'content', start: 0, end: 2 }] });
+        const a2 = makeTurn('a2', 'assistant', { content: 'Yo', parts: [{ kind: 'content', start: 0, end: 2 }] });
+        const decompose = makeTurnsDecomposer();
+        const first = decompose({ ...makeContext([u1, a1, a2]), isStreaming: true });
+        const findBlock = (blocks: readonly TurnBlock[], id: string) => blocks.find(block => block.turn.id === id);
+
+        // The last turn changes as it streams; the others keep their blocks
+        const a2More = { ...a2, content: 'Yo!', parts: [{ kind: 'content' as const, start: 0, end: 3 }] };
+        const second = decompose({ ...makeContext([u1, a1, a2More]), isStreaming: true });
+        expect(findBlock(second, 'a1')).toBe(findBlock(first, 'a1'));
+        expect(findBlock(second, 'a2')).not.toBe(findBlock(first, 'a2'));
+
+        // A turn's annotations, and the end of streaming, decompose it again
+        const annotations = { ...makeEmptyAnnotations(), blocks: { 'a1:b0': { collapsed: true } } };
+        const third = decompose({ ...makeContext([u1, a1, a2More]), annotations });
+        expect(findBlock(third, 'u1')).toBe(findBlock(first, 'u1'));
+        expect(findBlock(third, 'a1')).not.toBe(findBlock(first, 'a1'));
+        expect(third.find(block => block.kind === 'markdown' && block.turn.id === 'a2'))
+            .toMatchObject({ isStreaming: false });
+        expect(third).toEqual(decomposeTurns({ ...makeContext([u1, a1, a2More]), annotations }));
+    });
+
+    it('Regression_2026_12_annotation_prefixes: refreshes each turn whose annotation key matches', () => {
+        const turns = ['a', 'a:tool'].map(id => makeTurn(id, 'assistant', {
+            reasoning: 'Think',
+            toolCalls: [{ id: 'c1', name: 'look', arguments: {} }],
+        }));
+        const decompose = makeTurnsDecomposer();
+        const context = makeContext(turns);
+        decompose(context);
+        const changed = { ...context, annotations: {
+            ...context.annotations, blocks: { 'a:tool:tool:c1': { collapsed: false } },
+        } };
+        expect(decompose(changed)).toEqual(decomposeTurns(changed));
+    });
+
+    it('Regression_2026_12_annotation_paging: tracks annotations before their turns are loaded', () => {
+        const earlier = makeTurn('earlier', 'assistant', {
+            reasoning: 'Think', toolCalls: [{ id: 'c1', name: 'look', arguments: {} }],
+        });
+        const latest = makeTurn('latest', 'user');
+        const context = { ...makeContext([latest]), annotations: {
+            ...makeEmptyAnnotations(), blocks: { 'earlier:tool:c1': { collapsed: false } },
+        } };
+        const decompose = makeTurnsDecomposer();
+        decompose(context);
+        const loaded = { ...context, turns: [earlier, latest] };
+        decompose(loaded);
+        const changed = { ...loaded, annotations: makeEmptyAnnotations() };
+        expect(decompose(changed)).toEqual(decomposeTurns(changed));
+    });
+
+    it('Regression_2026_12_handoff_names: refreshes labels when model descriptions change', () => {
+        const turns = [
+            makeTurn('u1', 'user', { harness: 'h', model: 'a' }),
+            makeTurn('u2', 'user', { harness: 'h', model: 'b' }),
+        ];
+        let prefix = '';
+        const context = { ...makeContext(turns), describeModel: (turn: ChatTurn) => prefix + turn.model };
+        const decompose = makeTurnsDecomposer();
+        decompose(context);
+        prefix = 'Loaded model ';
+        expect(decompose(context)).toEqual(decomposeTurns(context));
     });
 
     function makeContext(turns: readonly ChatTurn[]): TurnDecompositionContext {
