@@ -3,15 +3,16 @@
 // published to npm. Usage: node scripts/vendor-holders.mjs [path to holders] (default: the
 // HOLDERS_DIR environment variable, or ../holders). It then installs the tarballs by path, since a
 // plain `npm install` would keep the old ones, whose integrity package-lock.json records.
-// `@holders/html-3d` and `@holders/native` are devDependencies: only the homepage's demo (site/) uses
-// html-3d, and only the React Native smoke test (src/tests/native/) uses native.
+// `@holders/html-3d`, `@holders/html-mui` and `@holders/native` are devDependencies: only the homepage's
+// demo (site/) uses html-3d and html-mui, and only the React Native smoke test (src/tests/native/) uses
+// native.
 import { execSync } from 'node:child_process';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PACKAGES = ['core', 'html'];
-const DEV_PACKAGES = ['html-3d', 'native'];
+const DEV_PACKAGES = ['html-3d', 'html-mui', 'native'];
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const holders = resolve(process.argv[2] ?? process.env.HOLDERS_DIR ?? join(root, '..', 'holders'));

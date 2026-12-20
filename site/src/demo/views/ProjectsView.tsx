@@ -81,22 +81,29 @@ function DockThreadList(p: { vm: ArcViewModel; metas: readonly ThreadMeta[]; pro
         </div>
     );
 
-    /** Scales each item by its distance from the pointer, through the CSS variable `--mag`. The
-     *  distance is to where the item would be unmagnified, so that items don't chase the pointer
-     *  as they grow. */
+    /** Scales each item by its distance from the pointer, through the CSS variable `--mag`, and
+     *  moves it down by the growth of the items above it (`--shift`), with transforms, so that
+     *  nothing is laid out again. The distance is to where the item would be unmagnified, so that
+     *  items don't chase the pointer as they grow. */
     function magnify(event: PointerEvent) {
         const list = listRef.current!;
         const y = event.clientY - list.getBoundingClientRect().top + list.scrollTop - DOCK_PADDING;
+        let growthAbove = 0;
         getItems().forEach((item, i) => {
             const distance = Math.abs(y - (i * DOCK_PITCH + DOCK_ITEM_HEIGHT / 2));
             const nearness = Math.max(0, 1 - distance / MAGNIFY_RANGE);
-            item.style.setProperty('--mag', (1 + MAGNIFY_GAIN * nearness * nearness).toFixed(3));
+            const scale = 1 + MAGNIFY_GAIN * nearness * nearness;
+            const growth = (scale - 1) * DOCK_ITEM_HEIGHT;
+            item.style.setProperty('--mag', scale.toFixed(3));
+            item.style.setProperty('--shift', `${(growthAbove + growth / 2).toFixed(1)}px`);
+            growthAbove += growth;
         });
     }
 
     function unmagnify() {
         for (const item of getItems()) {
             item.style.removeProperty('--mag');
+            item.style.removeProperty('--shift');
         }
     }
 
@@ -110,7 +117,7 @@ const DOCK_PADDING = 10;
 const DOCK_ITEM_HEIGHT = 44;
 const DOCK_PITCH = DOCK_ITEM_HEIGHT + 6;
 const MAGNIFY_RANGE = 120;
-const MAGNIFY_GAIN = 0.7;
+const MAGNIFY_GAIN = 0.45;
 
 function getInitials(title: string): string {
     const words = title.match(/[\p{L}\p{N}]+/gu) ?? ['?'];

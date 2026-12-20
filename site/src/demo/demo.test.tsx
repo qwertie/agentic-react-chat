@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ArcViewModel, makeMemorySettingsStorage, makeMemoryStore } from 'agentic-react-chat';
 
-import { useDemoSettings } from './demo-settings.js';
+import { DemoControls } from './DemoControls.js';
+import { getDefaultSettings, useDemoSettings } from './demo-settings.js';
 import { LiveDemo } from './LiveDemo.js';
 import { CustomerServiceView } from './views/CustomerServiceView.js';
 import { DefaultView } from './views/DefaultView.js';
@@ -22,6 +23,7 @@ vi.mock('@holders/html-3d', () => {
 afterEach(() => {
     cleanup();
     localStorage.clear();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     initUi({ heads: htmlHead });
@@ -78,6 +80,7 @@ describe('Homepage demo', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Project Barbarosa' }));
         await waitFor(() => expect(vm.activeId).toBe(barbarosaId));
         rerender(<CustomerServiceView vm={vm} gate="Model gate" placeholder="Message" />);
+        openChatIfCollapsed();
         expect(screen.getByText('Barbarosa question')).toBeInTheDocument();
         await vm.dispose();
     });
@@ -87,6 +90,7 @@ describe('Homepage demo', () => {
             vi.stubGlobal('matchMedia', () => ({ matches: false }));
             const vm = await startVm();
             render(<View vm={vm} gate={<button>Load model</button>} placeholder="Message" />);
+            openChatIfCollapsed();
             expect(screen.getByRole('button', { name: 'Load model' })).toBeInTheDocument();
             await vm.dispose();
         },
@@ -105,6 +109,16 @@ describe('Homepage demo', () => {
         expect(screen.getByRole('button')).not.toHaveClass('w95-btn');
     });
 
+    it('loads and installs the MUI widget set on demand', async () => {
+        function Widgets() {
+            const { set } = useWidgetSet('mui');
+            return <div key={set}><m.Button>Example</m.Button></div>;
+        }
+        render(<Widgets />);
+        expect(screen.getByRole('button')).not.toHaveClass('MuiButton-root');
+        await waitFor(() => expect(screen.getByRole('button')).toHaveClass('MuiButton-root'), { timeout: 15000 });
+    });
+
     it('Regression_2026_12_8 falls back to HTML and reports a failed 3D widget download', async () => {
         const { result } = renderHook(() => useWidgetSet('3d'));
         await waitFor(() => expect(result.current.error).toBeTruthy());
@@ -113,12 +127,51 @@ describe('Homepage demo', () => {
 
     it('Regression_2026_12_5 validates persisted settings instead of accepting non-boolean values', () => {
         localStorage.setItem('arc-site-demo-settings', JSON.stringify({
-            view: 'missing', widgets: 'retro', theme: 'paper', allowNotes: 'false', showMenu: 0, easterEggs: [],
+            view: 'missing', widgets: 'retro', theme: 'paper', mode: 'dim', allowNotes: 'false', showMenu: 0,
+            easterEggs: [],
         }));
         const { result } = renderHook(useDemoSettings);
         expect(result.current[0]).toEqual({
-            view: 'default', widgets: 'retro', theme: 'paper', allowNotes: true, showMenu: true, easterEggs: false,
+            view: 'default', widgets: 'retro', theme: 'paper', mode: 'light', allowNotes: true, showMenu: true,
+            easterEggs: false,
         });
+    });
+
+    it('defaults to the Christmas theme in December only, and saves only the settings chosen', () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 11, 20));
+        const december = renderHook(useDemoSettings).result;
+        expect(december.current[0].theme).toBe('christmas');
+        act(() => december.current[1]({ view: 'wizard' }));
+        act(() => december.current[1]({ mode: 'dark' }));
+        expect(JSON.parse(localStorage.getItem('arc-site-demo-settings')!)).toEqual({ view: 'wizard', mode: 'dark' });
+        vi.setSystemTime(new Date(2027, 0, 2));
+        const january = renderHook(useDemoSettings).result;
+        expect(january.current[0]).toMatchObject({ view: 'wizard', mode: 'dark', theme: 'default' });
+    });
+
+    it('turns features on and off with push buttons', () => {
+        const onChange = vi.fn();
+        render(<DemoControls settings={getDefaultSettings()} onChange={onChange} />);
+        const button = screen.getByRole('button', { name: 'Easter eggs' });
+        expect(button).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(button);
+        expect(onChange).toHaveBeenCalledWith({ easterEggs: true });
+    });
+
+    it('opens the support chat from its launcher, without the buttons beside blocks, and minimizes it', async () => {
+        const vm = await startVm();
+        await vm.active!.send('Hello');
+        render(<CustomerServiceView vm={vm} gate="Model gate" placeholder="Message" />);
+        expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Chat with us' }));
+        const block = screen.getByText('A reply.').closest<HTMLElement>('.arc-block')!;
+        fireEvent.mouseEnter(block);
+        expect(screen.queryByRole('button', { name: 'Collapse block' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Minimize chat' }));
+        expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Chat with us' })).toBeInTheDocument();
+        await vm.dispose();
     });
 
     it('keeps settings usable when browser storage is blocked', () => {
@@ -132,6 +185,7 @@ describe('Homepage demo', () => {
     it('Regression_2026_12_6 keeps the customer-service draft while confirming an IME composition', async () => {
         const vm = await startVm();
         render(<CustomerServiceView vm={vm} gate="Model gate" placeholder="Message" />);
+        openChatIfCollapsed();
         const input = screen.getByRole('textbox', { name: 'Message' });
         fireEvent.change(input, { target: { value: 'こんにちは' } });
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
@@ -158,6 +212,14 @@ describe('Homepage demo', () => {
         expect(screen.getByRole('button', { name: /Load Falcon/ })).toBeInTheDocument();
     });
 });
+
+/** Opens the customer-service chat if its launcher is showing. */
+function openChatIfCollapsed() {
+    const launcher = screen.queryByRole('button', { name: 'Chat with us' });
+    if (launcher) {
+        fireEvent.click(launcher);
+    }
+}
 
 /** Makes the homepage's view model with an in-memory store and an immediate mock reply. */
 async function startVm(store = makeMemoryStore(), windowSize = 20) {

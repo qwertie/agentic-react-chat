@@ -4,6 +4,19 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
+    container: demo / inline-size;
+}
+
+/* holders' own widgets in the window's title bar and its menus, in the demo theme's colors, as
+   ARC's chat.css sets them in an arc-shell */
+.demo-window {
+    --h-text: var(--arc-text);
+    --h-muted: var(--arc-text-muted);
+    --h-line: var(--arc-border-strong);
+    --h-field: var(--arc-surface);
+    --h-accent: var(--arc-accent);
+    --h-accent-text: var(--arc-accent-text);
+    --h-background: var(--arc-bg);
 }
 
 .demo-titlebar-start {
@@ -13,7 +26,7 @@
     min-width: 0;
 }
 
-/* ---- Menu bar (holders MenuButtons, flattened) ---- */
+/* ---- Menu bar (holders MenuButtons, flattened in each widget set's own way) ---- */
 
 .demo-menubar {
     display: flex;
@@ -24,21 +37,39 @@
     scrollbar-width: none;
 }
 
-#arc-demo .demo-menubar .demo-menu-btn {
+#arc-demo:is(.demo-widgets-html, .demo-widgets-3d) .demo-menu-btn {
     padding: 2px 8px;
     border: none;
     border-radius: 6px;
     background: none;
     box-shadow: none;
-    color: var(--site-fg);
+    color: var(--arc-text);
     font: inherit;
     font-size: 0.84rem;
     cursor: pointer;
 }
 
-#arc-demo .demo-menubar .demo-menu-btn:hover,
-#arc-demo .demo-menubar .demo-menu-btn[aria-expanded="true"] {
-    background: var(--site-border);
+#arc-demo:is(.demo-widgets-html, .demo-widgets-3d) .demo-menu-btn:is(:hover, [aria-expanded="true"]) {
+    background: var(--arc-accent-soft);
+    color: var(--arc-accent);
+}
+
+/* MUI: its outlined buttons become text buttons */
+#arc-demo.demo-widgets-mui .demo-menu-btn {
+    min-width: 0;
+    padding: 1px 8px;
+    border-color: transparent;
+}
+
+/* MUI's buttons are at least 64px wide, and its disabled ones have a border, unlike ARC's icon
+   buttons (its other styles come first, so that chat.css overrides them; see mui-widgets.tsx).
+   TODO: consider moving this to chat.css */
+#arc-demo.demo-widgets-mui .arc-icon-btn {
+    min-width: 0;
+}
+
+#arc-demo.demo-widgets-mui .arc-icon-btn:disabled {
+    border-color: transparent;
 }
 
 .demo-menubar .h-arrow {
@@ -158,23 +189,45 @@
 
 .demo-wizard-nav {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
 }
 
-/* ---- Customer service ---- */
+/* ---- Customer service: a chat card floating over the shop, or a launcher under a marquee ---- */
 
 .demo-service {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+    position: relative;
+}
+
+.demo-service > .fake-co {
+    flex: 1 1 auto;
 }
 
 .demo-service-chat {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+    z-index: 5;
     display: flex;
     flex-direction: column;
-    min-height: 0;
-    border-left: 1px solid var(--arc-border);
+    width: min(380px, calc(100% - 36px));
+    height: min(560px, calc(100% - 36px));
+    overflow: hidden;
+    border: 1px solid var(--arc-border);
+    border-radius: 22px;
     background: var(--arc-bg);
+    box-shadow:
+        0 32px 64px -24px rgba(60, 16, 80, 0.55),
+        0 12px 28px -14px rgba(0, 0, 0, 0.35);
+    transform-origin: bottom right;
+    animation: demo-chat-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+@keyframes demo-chat-pop {
+    from {
+        opacity: 0;
+        transform: translateY(16px) scale(0.8);
+    }
 }
 
 .demo-service-chat .arc-thread-transcript {
@@ -185,9 +238,10 @@
 .demo-talk-banner {
     position: relative;
     display: flex;
+    flex: none;
     align-items: center;
     gap: 12px;
-    padding: 18px 20px;
+    padding: 16px 16px 16px 20px;
     overflow: hidden;
     background: linear-gradient(120deg, #6d28d9, #db2777 55%, #f59e0b);
     color: #fff;
@@ -201,6 +255,11 @@
     height: 160px;
     border-radius: 50%;
     background: rgba(255, 255, 255, 0.14);
+}
+
+.demo-talk-text {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .demo-talk-banner strong {
@@ -223,6 +282,175 @@
     border-radius: 50%;
     background: rgba(255, 255, 255, 0.18);
     font-size: 1.4em;
+}
+
+.demo-talk-close {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+    cursor: pointer;
+}
+
+.demo-talk-close:hover {
+    background: rgba(255, 255, 255, 0.32);
+}
+
+.demo-launcher-area {
+    position: absolute;
+    right: 22px;
+    bottom: 22px;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    pointer-events: none;
+}
+
+.demo-launcher {
+    display: grid;
+    place-items: center;
+    width: 62px;
+    height: 62px;
+    border: 3px solid rgba(255, 255, 255, 0.85);
+    border-radius: 50%;
+    background: linear-gradient(135deg, #6d28d9, #db2777 60%, #f59e0b);
+    color: #fff;
+    cursor: pointer;
+    pointer-events: auto;
+    animation: demo-launcher-pulse 1.8s ease-out infinite;
+    transition: transform 0.15s ease-out;
+}
+
+.demo-launcher:hover {
+    transform: scale(1.08);
+}
+
+@keyframes demo-launcher-pulse {
+    0% {
+        box-shadow: 0 12px 26px -10px rgba(109, 40, 217, 0.8), 0 0 0 0 rgba(219, 39, 119, 0.55);
+    }
+
+    70%,
+    100% {
+        box-shadow: 0 12px 26px -10px rgba(109, 40, 217, 0.8), 0 0 0 18px rgba(219, 39, 119, 0);
+    }
+}
+
+/* The marquee: red velvet, gold trim and chasing bulbs, slightly askew */
+.demo-marquee {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    margin-right: 58px;
+    padding: 6px 10px;
+    border: 3px solid #d4a017;
+    border-radius: 12px;
+    background: linear-gradient(#8a1238, #420820);
+    box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.6), inset 0 0 14px rgba(0, 0, 0, 0.6);
+    transform: rotate(-5deg);
+}
+
+.demo-marquee-text {
+    color: #fff6d5;
+    font: 900 1.2rem/1.1 Impact, 'Arial Black', sans-serif;
+    letter-spacing: 0.06em;
+    text-shadow: 0 0 4px #ffd84a, 0 0 12px #ff8a00, 0 0 22px #ff3d00;
+    text-transform: uppercase;
+    white-space: nowrap;
+    animation: demo-flicker 2.6s steps(1, end) infinite;
+}
+
+@keyframes demo-flicker {
+    0% { opacity: 1; }
+    92% { opacity: 0.55; }
+    94% { opacity: 1; }
+    96% { opacity: 0.7; }
+}
+
+.demo-marquee-bulbs {
+    display: flex;
+    gap: 7px;
+}
+
+.demo-marquee-arrow {
+    margin-right: 13px;
+    overflow: visible;
+}
+
+/* Bulbs light in turn: those of the marquee in threes, those of the arrow toward its head */
+.demo-bulb {
+    --bulb: #ffd84a;
+    animation: demo-chase 0.6s steps(1, end) infinite;
+    animation-delay: calc(var(--i) * -0.2s);
+}
+
+i.demo-bulb {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--bulb);
+    box-shadow: 0 0 6px 1px var(--bulb);
+}
+
+circle.demo-bulb {
+    fill: var(--bulb);
+    filter: drop-shadow(0 0 3px var(--bulb));
+}
+
+circle.demo-arrow-bulb {
+    animation-name: demo-flow;
+    animation-duration: 0.84s;
+    animation-delay: calc(var(--i) * 0.12s - 0.84s);
+}
+
+@keyframes demo-chase {
+    0% { opacity: 1; }
+    33.3% { opacity: 0.2; }
+}
+
+@keyframes demo-flow {
+    0% { opacity: 1; }
+    28.6% { opacity: 0.2; }
+}
+
+/* At Christmas, the bulbs are red, green, gold and blue, and the marquee is pine */
+.demo-theme-christmas .demo-bulb:nth-child(4n + 1) {
+    --bulb: #ff3b3b;
+}
+
+.demo-theme-christmas .demo-bulb:nth-child(4n + 2) {
+    --bulb: #2ee05a;
+}
+
+.demo-theme-christmas .demo-bulb:nth-child(4n + 3) {
+    --bulb: #ffd23f;
+}
+
+.demo-theme-christmas .demo-bulb:nth-child(4n + 4) {
+    --bulb: #3b9bff;
+}
+
+.demo-theme-christmas .demo-marquee {
+    border-color: #c0262d;
+    background: linear-gradient(#17603a, #0a2e1a);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .demo-bulb,
+    .demo-launcher,
+    .demo-marquee-text,
+    .demo-service-chat {
+        animation: none;
+    }
 }
 
 .demo-simple-prompt {
@@ -478,7 +706,8 @@
     min-width: 0;
 }
 
-/* The dock: a column of rounded tiles that swell near the pointer (`--mag`, set by the view) */
+/* The dock: a column of rounded tiles that swell near the pointer (`--mag` and `--shift`, set by
+   the view), by transforms, so that nothing is laid out again as they do */
 .demo-dock {
     display: flex;
     flex: none;
@@ -497,23 +726,26 @@
 
 .demo-dock-item {
     --mag: 1;
+    --shift: 0px;
     display: flex;
     flex: none;
     align-items: center;
-    gap: calc(10px * var(--mag));
-    width: calc(100% * (0.78 + 0.22 * min(var(--mag), 1.45) / 1.45));
-    height: calc(44px * var(--mag));
-    padding: 0 calc(8px * var(--mag));
+    gap: 10px;
+    width: 72%;
+    height: 44px;
+    padding: 0 8px;
     border: 1px solid var(--arc-border);
-    border-radius: calc(12px * var(--mag));
+    border-radius: 12px;
     background: var(--arc-surface-elevated);
-    box-shadow: 0 calc(4px * var(--mag)) calc(14px * var(--mag)) -8px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 4px 14px -8px rgba(0, 0, 0, 0.35);
     color: var(--arc-text);
     font: inherit;
-    font-size: calc(12.5px * (0.5 + var(--mag) / 2));
+    font-size: 12.5px;
     text-align: left;
     cursor: pointer;
-    transition: height 0.12s ease-out, width 0.12s ease-out, font-size 0.12s ease-out, gap 0.12s ease-out;
+    transform: translateY(var(--shift)) scale(var(--mag));
+    transform-origin: right center;
+    transition: transform 0.12s ease-out;
 }
 
 .demo-dock-item.is-current {
@@ -525,8 +757,8 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: calc(28px * var(--mag));
-    height: calc(28px * var(--mag));
+    width: 28px;
+    height: 28px;
     border-radius: 30%;
     background: linear-gradient(140deg, var(--project-color), color-mix(in srgb, var(--project-color) 55%, #000));
     color: #fff;
@@ -570,29 +802,54 @@
     text-align: center;
 }
 
-/* ---- Controls under the window ---- */
+/* ---- Controls under the window: a heading at their left if there's room ---- */
 
 .demo-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px 40px;
+}
+
+.demo-controls-title {
+    display: none;
+}
+
+.demo-controls-widgets {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 10px;
-    padding: 18px 16px 20px;
-    border: 1px solid var(--site-border);
-    border-radius: 16px;
-    background: linear-gradient(160deg, var(--site-surface), var(--site-surface-2));
+    min-width: 0;
 }
 
-.demo-controls-title {
-    margin: 0 0 4px;
+.demo-controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 10px;
+}
+
+.demo-controls-dot {
     color: var(--site-muted);
-    font-size: 0.8rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 1.3rem;
 }
 
-#arc-demo .demo-segments .h-options {
+@container demo (min-width: 700px) {
+    .demo-controls-title {
+        display: block;
+        flex: none;
+        max-width: 6.5em;
+        margin: 0;
+        font-size: clamp(1.8rem, 4vw, 2.6rem);
+        line-height: 1.12;
+        text-align: right;
+    }
+}
+
+/* MUI draws its own segmented controls and toggle buttons */
+#arc-demo:not(.demo-widgets-mui) .demo-segments .h-options {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -603,7 +860,7 @@
     background: var(--site-bg);
 }
 
-#arc-demo .demo-segments .h-option {
+#arc-demo:not(.demo-widgets-mui) .demo-segments .h-option {
     padding: 6px 14px;
     border: none;
     border-radius: 8px;
@@ -616,11 +873,11 @@
     cursor: pointer;
 }
 
-#arc-demo .demo-segments .h-option:hover {
+#arc-demo:not(.demo-widgets-mui) .demo-segments .h-option:hover {
     color: var(--site-fg);
 }
 
-#arc-demo .demo-segments .h-option[data-state~="checked"] {
+#arc-demo:not(.demo-widgets-mui) .demo-segments .h-option:is([data-state~="checked"], [aria-pressed="true"]) {
     background: linear-gradient(
         135deg,
         var(--site-accent),
@@ -628,23 +885,6 @@
     );
     color: var(--site-accent-fg);
     box-shadow: 0 6px 16px -8px var(--site-accent);
-}
-
-.demo-controls-checks {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px 22px;
-    margin-top: 4px;
-}
-
-#arc-demo .demo-check {
-    color: var(--site-fg);
-    font-size: 0.92rem;
-}
-
-#arc-demo .demo-check input {
-    accent-color: var(--site-accent);
 }
 
 /* ---- Easter eggs ---- */
@@ -778,6 +1018,81 @@
     font: bold 10px Tahoma, sans-serif;
 }
 
+/* Its title bar: a gray menu bar with the caption in a navy strip */
+#arc-demo.demo-widgets-retro .demo-titlebar {
+    border-bottom: 2px solid;
+    border-color: #808080;
+    background: #c0c0c0;
+    box-shadow: inset 1px 1px #fff;
+    color: #000;
+    font-family: Tahoma, 'MS Sans Serif', Geneva, sans-serif;
+}
+
+#arc-demo.demo-widgets-retro .demo-dots {
+    display: none;
+}
+
+#arc-demo.demo-widgets-retro .demo-title {
+    padding: 1px 10px;
+    background: linear-gradient(90deg, #000080, #1084d0);
+    color: #fff;
+    font-weight: bold;
+}
+
+#arc-demo.demo-widgets-retro .demo-status {
+    border: 1px solid;
+    border-color: #808080 #fff #fff #808080;
+    border-radius: 0;
+    color: #000;
+}
+
+#arc-demo.demo-widgets-retro .demo-menu-btn {
+    padding: 1px 7px;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+}
+
+#arc-demo.demo-widgets-retro .demo-menu-btn:is(:hover, [aria-expanded="true"]) {
+    background: #000080;
+    color: #fff;
+}
+
+/* ---- Theme "Christmas": a string of lights along the bottom of the title bar ---- */
+
+.demo-theme-christmas .demo-titlebar {
+    position: relative;
+}
+
+.demo-theme-christmas .demo-titlebar::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: -7px;
+    left: 0;
+    z-index: 2;
+    height: 12px;
+    background:
+        radial-gradient(circle at 8px 7px, #ff3b3b 3.5px, transparent 4.5px),
+        radial-gradient(circle at 24px 7px, #2ee05a 3.5px, transparent 4.5px),
+        radial-gradient(circle at 40px 7px, #ffd23f 3.5px, transparent 4.5px),
+        radial-gradient(circle at 56px 7px, #3b9bff 3.5px, transparent 4.5px);
+    background-size: 64px 12px;
+    filter: drop-shadow(0 0 3px rgba(255, 214, 120, 0.9));
+    pointer-events: none;
+    animation: demo-twinkle 1.4s steps(1, end) infinite;
+}
+
+@keyframes demo-twinkle {
+    50% { filter: brightness(0.6) drop-shadow(0 0 1px rgba(255, 214, 120, 0.5)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .demo-theme-christmas .demo-titlebar::after {
+        animation: none;
+    }
+}
+
 /* ---- Narrow screens ---- */
 
 @media (max-width: 860px) {
@@ -793,16 +1108,6 @@
 @media (max-width: 720px) {
     .fake-co-nav nav {
         display: none;
-    }
-
-    .demo-service {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
-    }
-
-    .demo-service-chat {
-        border-top: 1px solid var(--arc-border);
-        border-left: none;
     }
 
     /* The dock becomes a row above the chat, without magnifying */
@@ -824,6 +1129,7 @@
 
     .demo-dock-item {
         --mag: 1 !important;
+        --shift: 0px !important;
         width: 150px;
     }
 

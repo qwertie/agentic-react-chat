@@ -1,7 +1,7 @@
 import { e } from '@holders/core/react';
 import { reactive } from 'agentic-react-chat';
 
-import { THEMES, VIEWS, WIDGET_SETS, type DemoSettings } from './demo-settings.js';
+import { FEATURES, MODES, THEMES, VIEWS, WIDGET_SETS, type DemoSettings, type FeatureId } from './demo-settings.js';
 
 /** The controls under the demo's window, which choose how ARC is assembled and styled. */
 export const DemoControls = reactive(function DemoControls(p: {
@@ -10,19 +10,28 @@ export const DemoControls = reactive(function DemoControls(p: {
 }) {
     return (
         <div className="demo-controls">
-            <p className="demo-controls-title">Customize how it looks and how it works</p>
-            {choice('View', VIEWS, 'view')}
-            {choice('Widget set', WIDGET_SETS, 'widgets')}
-            {choice('Theme', THEMES, 'theme')}
-            <div className="demo-controls-checks">
-                {check('Allow notes', 'allowNotes')}
-                {check('Show menu', 'showMenu')}
-                {check('Easter eggs', 'easterEggs')}
+            <h2 className="demo-controls-title">Customize Look &amp; Feel</h2>
+            <div className="demo-controls-widgets">
+                {choice('View', VIEWS, 'view')}
+                {choice('Widget set', WIDGET_SETS, 'widgets')}
+                <div className="demo-controls-row">
+                    {choice('Color mode', MODES, 'mode')}
+                    <span className="demo-controls-dot" aria-hidden="true">•</span>
+                    {choice('Theme', THEMES, 'theme')}
+                </div>
+                <e.ToggleButtons
+                    className="demo-segments demo-features"
+                    label="Features"
+                    labelPlacement="none"
+                    options={FEATURES.map(feature => feature.id)}
+                    optionLabel={id => FEATURES.find(feature => feature.id === id)?.label}
+                    value={{ get: getFeatures, set: setFeatures }}
+                />
             </div>
         </div>
     );
 
-    function choice<K extends 'view' | 'widgets' | 'theme'>(
+    function choice<K extends 'view' | 'widgets' | 'mode' | 'theme'>(
         label: string, options: readonly { id: DemoSettings[K]; label: string }[], key: K,
     ) {
         return (
@@ -37,14 +46,12 @@ export const DemoControls = reactive(function DemoControls(p: {
         );
     }
 
-    function check(label: string, key: 'allowNotes' | 'showMenu' | 'easterEggs') {
-        return (
-            <e.CheckBox
-                className="demo-check"
-                label={label}
-                labelAfter
-                value={{ get: () => p.settings[key], set: value => p.onChange({ [key]: value }) }}
-            />
-        );
+    function getFeatures(): FeatureId[] {
+        return FEATURES.filter(feature => p.settings[feature.id]).map(feature => feature.id);
+    }
+
+    function setFeatures(ids: readonly FeatureId[]) {
+        const changed = FEATURES.filter(feature => p.settings[feature.id] !== ids.includes(feature.id));
+        p.onChange(Object.fromEntries(changed.map(feature => [feature.id, ids.includes(feature.id)])));
     }
 });

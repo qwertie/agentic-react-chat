@@ -1,10 +1,10 @@
 import { c, m, useHeldState, type MenuItem } from '@holders/core/react';
 import { reactive, type ArcViewModel } from 'agentic-react-chat';
 
-import { THEMES, VIEWS, WIDGET_SETS, type DemoSettings } from './demo-settings.js';
+import { MODES, THEMES, VIEWS, WIDGET_SETS, type DemoSettings } from './demo-settings.js';
 
 /** A menu bar for the demo's window, made of @holders' `m.MenuButton`s, so that it changes with
- *  the widget set too. */
+ *  the widget set too (demo.css flattens their buttons in each set's own way). */
 export const DemoMenuBar = reactive(function DemoMenuBar(p: {
     vm: ArcViewModel;
     settings: DemoSettings;
@@ -34,6 +34,8 @@ export const DemoMenuBar = reactive(function DemoMenuBar(p: {
         {
             label: 'Theme',
             items: [
+                ...MODES.map(mode => chooser(mode.label, p.settings.mode === mode.id, { mode: mode.id })),
+                '-',
                 ...THEMES.map(theme => chooser(theme.label, p.settings.theme === theme.id, { theme: theme.id })),
                 '-',
                 chooser('Margin notes', p.settings.allowNotes, { allowNotes: !p.settings.allowNotes }),

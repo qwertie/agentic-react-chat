@@ -67,6 +67,10 @@ export interface ChatConfigValue {
     streamSpanIntervalMs?: number;
     /** Whether to show margin notes and let the user add them (default: true). */
     allowNotes?: boolean;
+    /** Whether transcript blocks show their buttons (collapse, block style and add note) while the
+     *  pointer is over them or focus is in them (default: true). When false, margin notes and bars
+     *  indicating the size of collapsed content remain visible. */
+    blockControls?: boolean;
     /** The app's own elements, by the name of the slot (`Slot`) where components show them. A
      *  nested `ChatConfig` adds its slots' contents after those of outer ones. */
     slots?: Slots;
@@ -122,6 +126,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
         ...(p.streamRenderIntervalMs !== undefined && { streamRenderIntervalMs: p.streamRenderIntervalMs }),
         ...(p.streamSpanIntervalMs !== undefined && { streamSpanIntervalMs: p.streamSpanIntervalMs }),
         ...(p.allowNotes !== undefined && { allowNotes: p.allowNotes }),
+        ...(p.blockControls !== undefined && { blockControls: p.blockControls }),
         ...((p.icons || outer.icons) && { icons: { ...outer.icons, ...p.icons } }),
         ...((p.harnessIcons || outer.harnessIcons) && {
             harnessIcons: { ...outer.harnessIcons, ...p.harnessIcons },
@@ -133,7 +138,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
     }), [
         outer, p.theme, p.icons, p.harnessIcons, p.markdownRenderers, p.outputPlugins,
         p.decorators, p.renderPaneTabs, p.renderFileEditor, p.fileContextActions,
-        p.streamRenderIntervalMs, p.streamSpanIntervalMs, p.allowNotes, p.slots,
+        p.streamRenderIntervalMs, p.streamSpanIntervalMs, p.allowNotes, p.blockControls, p.slots,
     ]);
     return <ChatConfigContext.Provider value={merged}>{p.children}</ChatConfigContext.Provider>;
 }

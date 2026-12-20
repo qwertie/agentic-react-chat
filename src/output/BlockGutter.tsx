@@ -199,7 +199,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
 
     const previewTitle = typeof p.collapsedPreview === 'string' ? p.collapsedPreview : undefined;
     const headLine = isCollapsed ? p.collapsedPreview ?? p.children : p.header;
-    const showControls = hovered || focused || menuOpen;
+    const showControls = config.blockControls !== false && (hovered || focused || menuOpen);
     const hover = makeHoverHandlers(setHovered);
 
     return (
@@ -296,7 +296,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                     <Slot name="gutter.buttons" />
                 </c.FlexCol>}
 
-                {menuOpen && (
+                {showControls && menuOpen && (
                     <c.FlexCol
                         className="arc-style-popover"
                         role="menu"
@@ -410,7 +410,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                 {marginNotes && <c.Html fallback={<NotesBelow>{marginNotes}</NotesBelow>} />}
             </c.Div>
 
-            {onAddNote && (
+            {onAddNote && config.blockControls !== false && (
                 <c.Div className="arc-note-gutter">
                     {showControls && (
                         <m.Button className="arc-icon-btn arc-add-margin-note"

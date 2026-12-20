@@ -1,21 +1,22 @@
 import {
-    ArcViewModel, ChatConfig, makeApiHarness, makeIndexedDBStore, reactive, type ChatConfigValue,
+    ArcViewModel, ChatConfig, cx, darkTheme, lightTheme, makeApiHarness, makeIndexedDBStore, reactive, themeProps,
+    type ChatConfigValue,
 } from 'agentic-react-chat';
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 
 import { DemoControls } from './DemoControls.js';
 import { DemoMenuBar } from './DemoMenuBar.js';
-import { useDemoSettings, type ViewId } from './demo-settings.js';
+import { useDemoSettings, WIDGET_SETS, type ViewId, type WidgetSetId } from './demo-settings.js';
 import { makeEasterEggConfig } from './easter-eggs.js';
 import { makeFakeTerminals } from './fake-terminals.js';
-import { DEMO_THEMES, isDarkTheme } from './themes.js';
+import { DEMO_THEMES } from './themes.js';
 import { makeTransformersProvider, type ModelStatus, type TransformersProvider } from './transformers-provider.js';
 import { CustomerServiceView } from './views/CustomerServiceView.js';
 import { DefaultView } from './views/DefaultView.js';
 import { PROJECTS, ProjectsView } from './views/ProjectsView.js';
 import type { DemoViewProps } from './views/view-parts.js';
 import { WizardView } from './views/WizardView.js';
-import { useWidgetSet, WidgetStage } from './widget-sets.js';
+import { useWidgetSet, WidgetStage, WidgetTheme } from './widget-sets.js';
 
 const MODEL_NAME = 'Falcon-H1-Tiny-90M-Instruct';
 const SYSTEM_PROMPT = { native: '', user: 'You are a friendly, concise assistant.' };
@@ -65,38 +66,45 @@ export const LiveDemo = reactive(function LiveDemo() {
     const eggs = useMemo(makeEasterEggConfig, []);
     const config: ChatConfigValue = settings.easterEggs ? eggs : NO_EGGS;
     const View = VIEW_COMPONENTS[settings.view];
+    const theme = DEMO_THEMES[settings.theme][settings.mode];
+    // The controls are on the page, so they follow its color scheme rather than the demo's
+    const pageTheme = matchMedia('(prefers-color-scheme: dark)').matches ? darkTheme : lightTheme;
     return (
-        <div className="demo" id="arc-demo" ref={demoRef}>
-            <div key={widgets} className={`demo-window demo-widgets-${widgets}`}>
-                <div className="demo-titlebar">
-                    <span className="demo-titlebar-start">
-                        <span className="demo-dots" aria-hidden="true"><i /><i /><i /></span>
-                        {settings.showMenu && (
-                            <DemoMenuBar vm={vm} settings={settings} onChange={changeSettings}
-                                onLoadModel={loadModel} />
-                        )}
-                    </span>
-                    <span className="demo-title">{MODEL_NAME}</span>
-                    <StatusPill status={status} />
+        <div className={`demo demo-widgets-${widgets}`} id="arc-demo" ref={demoRef}>
+            <WidgetTheme key={`window-${widgets}`} set={widgets} theme={theme}>
+                <div {...themeProps(theme, cx('demo-window', `demo-theme-${settings.theme}`))}>
+                    <div className="demo-titlebar">
+                        <span className="demo-titlebar-start">
+                            <span className="demo-dots" aria-hidden="true"><i /><i /><i /></span>
+                            {settings.showMenu && (
+                                <DemoMenuBar vm={vm} settings={settings} onChange={changeSettings}
+                                    onLoadModel={loadModel} />
+                            )}
+                        </span>
+                        <span className="demo-title">{MODEL_NAME}</span>
+                        <StatusPill status={status} />
+                    </div>
+                    <div className="demo-body">
+                        <WidgetStage set={widgets} dark={settings.mode === 'dark'}>
+                            <ChatConfig theme={theme} allowNotes={settings.allowNotes} {...config}>
+                                <View
+                                    vm={vm}
+                                    placeholder="Ask Falcon-H1 Tiny something…"
+                                    gate={<ModelGate status={status} onLoad={loadModel} />}
+                                />
+                            </ChatConfig>
+                        </WidgetStage>
+                    </div>
                 </div>
-                <div className="demo-body">
-                    <WidgetStage set={widgets} dark={isDarkTheme(settings.theme)}>
-                        <ChatConfig theme={DEMO_THEMES[settings.theme]} allowNotes={settings.allowNotes} {...config}>
-                            <View
-                                vm={vm}
-                                placeholder="Ask Falcon-H1 Tiny something…"
-                                gate={<ModelGate status={status} onLoad={loadModel} />}
-                            />
-                        </ChatConfig>
-                    </WidgetStage>
-                </div>
-            </div>
+            </WidgetTheme>
             {widgetError && (
                 <p className="demo-error" role="alert">
-                    Could not load the 3D stage; using HTML widgets. {widgetError}
+                    Could not load the {getLabel(settings.widgets)} widgets; using HTML widgets. {widgetError}
                 </p>
             )}
-            <DemoControls settings={settings} onChange={changeSettings} />
+            <WidgetTheme key={`controls-${widgets}`} set={widgets} theme={pageTheme}>
+                <DemoControls settings={settings} onChange={changeSettings} />
+            </WidgetTheme>
         </div>
     );
 
@@ -184,6 +192,10 @@ function prefetchWhenVisible(element: Element, provider: TransformersProvider) {
     }, { rootMargin: '100px' });
     observer.observe(element);
     return () => observer.disconnect();
+}
+
+function getLabel(id: WidgetSetId): string {
+    return WIDGET_SETS.find(set => set.id === id)?.label ?? id;
 }
 
 function getBackendName(status: { device: string; dtype: string }): string {

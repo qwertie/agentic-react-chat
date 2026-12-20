@@ -303,6 +303,27 @@ describe('AgentChat end-to-end UI', () => {
         expect(within(hidden).queryByRole('button', { name: 'Add note' })).toBeNull();
     });
 
+    it('hides the buttons beside blocks, but not their notes, where ChatConfig.blockControls is false', async () => {
+        const vm = await startVm({ provider: makeMockProvider('A paragraph.'), store: makeMemoryStore() });
+        await vm.active!.send('test');
+        const { rerender } = render(<ChatConfig blockControls><AgentChat vm={vm} /></ChatConfig>);
+        const getBlock = () => screen.getByText('A paragraph.', { selector: '.arc-md-p' })
+            .closest<HTMLElement>('.arc-block')!;
+        fireEvent.mouseEnter(getBlock());
+        fireEvent.click(within(getBlock()).getByRole('button', { name: 'Add note' }));
+        await screen.findByRole('textbox', { name: 'Margin note' });
+        fireEvent.click(within(getBlock()).getByRole('button', { name: 'Block style' }));
+        expect(within(getBlock()).getByRole('menu', { name: 'Block style options' })).toBeInTheDocument();
+
+        rerender(<ChatConfig blockControls={false}><AgentChat vm={vm} /></ChatConfig>);
+        fireEvent.mouseEnter(getBlock());
+        for (const name of ['Add note', 'Collapse block', 'Block style']) {
+            expect(within(getBlock()).queryByRole('button', { name })).toBeNull();
+        }
+        expect(within(getBlock()).queryByRole('menu', { name: 'Block style options' })).toBeNull();
+        expect(within(getBlock()).getByRole('textbox', { name: 'Margin note' })).toBeInTheDocument();
+    });
+
     it('Regression_2026_12_4 places the folder picker after archived folder choices', async () => {
         const pickFolder = vi.fn(async () => '/picked');
         const vm = await startVm({
