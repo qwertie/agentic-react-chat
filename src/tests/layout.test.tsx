@@ -7,7 +7,7 @@ import { SplitPane } from '../layout/SplitPane.js';
 import { legendReactivityAdapter } from '../adapters/legend-adapter.js';
 import { mobxReactivityAdapter } from '../adapters/mobx-adapter.js';
 import {
-    makeReactiveState, plainReactivityAdapter, reactive, runInAction, setReactivityAdapter, type ReactivityAdapter,
+    makeReactiveState, plainReactivityAdapter, reactive, runInAction, installReactivityAdapter, type ReactivityAdapter,
 } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import { darkTheme, lightTheme, themeToCssVars } from '../theme.js';
@@ -15,7 +15,7 @@ import { placePopover } from '../widgets/place-popover.js';
 
 afterEach(() => {
     cleanup();
-    setReactivityAdapter(plainReactivityAdapter);
+    installReactivityAdapter(plainReactivityAdapter);
 });
 
 describe('computeOverhangGeometry', () => {
@@ -129,7 +129,7 @@ describe('reactive state', () => {
     ];
 
     it.each(adapters)('re-renders a reactive component when a field it read changes (%s)', (_name, adapter) => {
-        setReactivityAdapter(adapter);
+        installReactivityAdapter(adapter);
         const state = makeReactiveState({ count: 0, label: 'a' });
         const renders = vi.fn();
         const Counter = reactive(function Counter() {

@@ -8,8 +8,7 @@ import {
 import { FootnoteRef } from '../output/FootnoteRef.js';
 import { makeReactiveState } from '../reactivity.js';
 import type { SettingsStore } from '../store/settings-store.js';
-import { getLanguage, t } from '../translation.js';
-import { chooseLanguage } from '../translationHelpers.js';
+import { chooseLanguage, getLanguage, t } from '../translation.js';
 import type {
     ChatTurn, TextDecoration, ToolPlugin, TranscriptDecorationContext, TranscriptDecorator,
 } from '../types.js';

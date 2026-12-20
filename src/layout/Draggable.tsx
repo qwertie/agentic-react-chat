@@ -1,4 +1,4 @@
-import type { Holder } from 'holders';
+import type { Holder } from '@holders/core';
 import React, { useEffect, useRef, useState } from 'react';
 
 import { reactive } from '../reactivity.js';
