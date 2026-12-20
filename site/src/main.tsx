@@ -1,6 +1,7 @@
 import '@xterm/xterm/css/xterm.css';
 import 'agentic-react-chat/chat.css';
 import './site.css';
+import './demo/demo.css';
 
 import { initUi } from '@holders/core/react';
 import { htmlHead } from '@holders/html';

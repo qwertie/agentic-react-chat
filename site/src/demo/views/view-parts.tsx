@@ -1,0 +1,47 @@
+import {
+    cx, FollowupQueue, PromptArea, themeProps, ThreadTranscript, useChatConfig, type ArcViewModel,
+    type PromptAreaProps, type ThreadTranscriptProps, type ThreadViewModel,
+} from 'agentic-react-chat';
+import type { ReactNode } from 'react';
+
+/** What every view of the demo gets. All views share one `ArcViewModel`, and so the same
+ *  conversations. */
+export interface DemoViewProps {
+    vm: ArcViewModel;
+    /** Shown in an empty conversation: the model's Load button and download progress. */
+    gate: ReactNode;
+    placeholder: string;
+}
+
+/** The root of a view assembled from ARC's parts: an `arc-shell` in the ambient `ChatConfig`'s
+ *  theme, as `AgentChat` makes. */
+export function ViewShell(p: { className: string; children?: ReactNode }) {
+    const config = useChatConfig();
+    return <div {...themeProps(config.theme, cx('arc-shell demo-view', p.className))}>{p.children}</div>;
+}
+
+/** A conversation's transcript with a prompt area pinned under it, as in `AgentChat`, and
+ *  `abovePrompt` between them. */
+export function ChatPane(p: {
+    thread: ThreadViewModel;
+    gate: ReactNode;
+    placeholder: string;
+    abovePrompt?: ReactNode;
+    turnFilter?: ThreadTranscriptProps['turnFilter'];
+    promptProps?: Partial<PromptAreaProps>;
+}) {
+    return (
+        <ThreadTranscript
+            thread={p.thread}
+            emptyState={p.gate}
+            turnFilter={p.turnFilter}
+            footer={(
+                <div className="arc-prompt-area-dock">
+                    <FollowupQueue thread={p.thread} />
+                    {p.abovePrompt}
+                    <PromptArea thread={p.thread} placeholder={p.placeholder} {...p.promptProps} />
+                </div>
+            )}
+        />
+    );
+}

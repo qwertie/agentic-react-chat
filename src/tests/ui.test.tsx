@@ -285,6 +285,24 @@ describe('AgentChat end-to-end UI', () => {
         expect(divider).toHaveAttribute('aria-valuetext', '216 pixels');
     });
 
+    it('hides margin notes and the Add note button where ChatConfig.allowNotes is false', async () => {
+        const vm = await startVm({ provider: makeMockProvider('A paragraph.'), store: makeMemoryStore() });
+        await vm.active!.send('test');
+        const turnId = vm.active!.turns.at(-1)!.id;
+        const { rerender } = render(<AgentChat vm={vm} />);
+        const block = screen.getByText('A paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
+        fireEvent.mouseEnter(block);
+        fireEvent.click(within(block).getByRole('button', { name: 'Add note' }));
+        expect(await screen.findByRole('textbox', { name: 'Margin note' })).toBeInTheDocument();
+        expect(vm.active!.annotations.notes.map(note => note.turnId)).toEqual([turnId]);
+
+        rerender(<ChatConfig allowNotes={false}><AgentChat vm={vm} /></ChatConfig>);
+        const hidden = screen.getByText('A paragraph.', { selector: '.arc-md-p' }).closest<HTMLElement>('.arc-block')!;
+        fireEvent.mouseEnter(hidden);
+        expect(screen.queryByRole('textbox', { name: 'Margin note' })).toBeNull();
+        expect(within(hidden).queryByRole('button', { name: 'Add note' })).toBeNull();
+    });
+
     it('Regression_2026_12_4 places the folder picker after archived folder choices', async () => {
         const pickFolder = vi.fn(async () => '/picked');
         const vm = await startVm({

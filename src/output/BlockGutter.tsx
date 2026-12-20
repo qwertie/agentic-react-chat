@@ -157,6 +157,8 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const hiddenSize = p.hiddenSize ?? { chars: 0, barChars: 0 };
     const bars = computeHiddenBars(hiddenSize.barChars, 41);
     const showStyleMenu = p.showStyleMenu !== false;
+    const marginNotes = config.allowNotes === false ? undefined : p.marginNotes;
+    const onAddNote = config.allowNotes === false ? undefined : p.onAddNote;
 
     // Closes the menu on a press outside the gutter or on Escape (on heads with a DOM)
     useEffect(() => {
@@ -378,7 +380,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
             </c.Div>
 
             <c.Div className="arc-block-body" style={bodyStyle}>
-                {p.marginNotes && <c.Html><NoteFloatHtml>{p.marginNotes}</NoteFloatHtml></c.Html>}
+                {marginNotes && <c.Html><NoteFloatHtml>{marginNotes}</NoteFloatHtml></c.Html>}
                 {headLine !== undefined && (
                     <c.Div
                         className={isCollapsed ? 'arc-collapsed-line' : 'arc-block-header'}
@@ -405,14 +407,14 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                     </c.Div>
                 )}
                 {!isCollapsed && p.children}
-                {p.marginNotes && <c.Html fallback={<NotesBelow>{p.marginNotes}</NotesBelow>} />}
+                {marginNotes && <c.Html fallback={<NotesBelow>{marginNotes}</NotesBelow>} />}
             </c.Div>
 
-            {p.onAddNote && (
+            {onAddNote && (
                 <c.Div className="arc-note-gutter">
                     {showControls && (
                         <m.Button className="arc-icon-btn arc-add-margin-note"
-                            title={t('Add note')} aria-label={t('Add note')} onClick={p.onAddNote}>
+                            title={t('Add note')} aria-label={t('Add note')} onClick={onAddNote}>
                             {config.icons.note}
                         </m.Button>
                     )}

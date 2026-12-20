@@ -65,6 +65,8 @@ export interface ChatConfigValue {
     /** How often text that arrived since the last Markdown render appears, as fading-in plain
      *  text (default: 100 ms). */
     streamSpanIntervalMs?: number;
+    /** Whether to show margin notes and let the user add them (default: true). */
+    allowNotes?: boolean;
     /** The app's own elements, by the name of the slot (`Slot`) where components show them. A
      *  nested `ChatConfig` adds its slots' contents after those of outer ones. */
     slots?: Slots;
@@ -119,6 +121,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
         ...(p.fileContextActions !== undefined && { fileContextActions: p.fileContextActions }),
         ...(p.streamRenderIntervalMs !== undefined && { streamRenderIntervalMs: p.streamRenderIntervalMs }),
         ...(p.streamSpanIntervalMs !== undefined && { streamSpanIntervalMs: p.streamSpanIntervalMs }),
+        ...(p.allowNotes !== undefined && { allowNotes: p.allowNotes }),
         ...((p.icons || outer.icons) && { icons: { ...outer.icons, ...p.icons } }),
         ...((p.harnessIcons || outer.harnessIcons) && {
             harnessIcons: { ...outer.harnessIcons, ...p.harnessIcons },
@@ -130,7 +133,7 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
     }), [
         outer, p.theme, p.icons, p.harnessIcons, p.markdownRenderers, p.outputPlugins,
         p.decorators, p.renderPaneTabs, p.renderFileEditor, p.fileContextActions,
-        p.streamRenderIntervalMs, p.streamSpanIntervalMs, p.slots,
+        p.streamRenderIntervalMs, p.streamSpanIntervalMs, p.allowNotes, p.slots,
     ]);
     return <ChatConfigContext.Provider value={merged}>{p.children}</ChatConfigContext.Provider>;
 }

@@ -63,12 +63,15 @@ const FEATURES: Feature[] = [
     {
         title: 'Built from parts',
         body: 'AgentChat is assembled from LeftSidebar, ConversationArea, PromptArea, RightSidebar, SplitPane and '
-            + 'more. Use the whole shell, or only the pieces you need.',
+            + 'more. Use the whole shell, or only the pieces you need: the demo above builds a wizard, a support '
+            + 'chat and a project dashboard from them.',
     },
     {
-        title: 'Your state library, your theme',
-        body: 'Plain React, MobX or Legend-State. CSS-variable themes, className and typed parts '
-            + 'overrides, and pluggable storage and translation.',
+        title: 'Your widgets, state library and theme',
+        body: 'Components render through @holders widget registries, so the same chat runs on the HTML head, '
+            + 'in React Native with @holders/native, or on a 3D stage, and replacing one widget restyles every '
+            + 'component that uses it. Plain React, MobX or Legend-State; CSS-variable themes, className and '
+            + 'typed parts overrides, and pluggable storage and translation.',
         wide: true,
     },
 ];
@@ -125,6 +128,11 @@ export function App() {
                             device with Transformers.js (WebGPU, or WASM as a fallback), so nothing you type leaves
                             your browser, and your conversations stay in its storage. It has only 90 million
                             parameters, so expect charm rather than wisdom.
+                        </p>
+                        <p>
+                            The controls under the window assemble the same library, and the same conversations,
+                            four ways, and swap its widget set and theme. Turn on Easter eggs to see the places
+                            where an app can insert its own elements.
                         </p>
                     </div>
                     <LiveDemo />

@@ -1,0 +1,110 @@
+import {
+    initUi, m, type FullButtonProps, type FullInfoTipProps, type FullModalProps, type FullPopupProps, type Head,
+    type SwitchProps, type TextAreaProps, type TextBoxProps,
+} from '@holders/core/react';
+import { Button, CheckBox, htmlHead, InfoTip, Modal, Popup, TextArea, TextBox } from '@holders/html';
+import { useEffect, useState, type ReactNode } from 'react';
+
+import type { WidgetSetId } from './demo-settings.js';
+
+/** Installs the widgets of set `wanted` in @holders' registries, which every ARC component
+ *  renders through, as soon as they're loaded (the 3D set loads three.js on demand), and returns
+ *  the set installed and any loading error. It installs them while rendering, so components
+ *  rendered next use them. The view must remount when the set changes (e.g. by its `key`), since React
+ *  keeps the components it already made. */
+export function useWidgetSet(wanted: WidgetSetId): { set: WidgetSetId; error?: string } {
+    const [, setLoadCount] = useState(0);
+    const [error, setError] = useState<string>();
+    const installed = wanted === '3d' && !html3d ? 'html' : wanted;
+    if (installed !== installedSet) {
+        initUi({ heads: getHeads(installed) });
+        installedSet = installed;
+    }
+    useEffect(() => {
+        let isCurrent = true;
+        if (wanted === '3d' && !html3d) {
+            setError(undefined);
+            void import('@holders/html-3d').then(module => {
+                html3d = module;
+                if (isCurrent) {
+                    setLoadCount(count => count + 1);
+                }
+            }).catch(reason => {
+                if (isCurrent) {
+                    setError(reason instanceof Error ? reason.message : String(reason));
+                }
+            });
+        }
+        return () => {
+            isCurrent = false;
+        };
+    }, [wanted]);
+    return { set: installed, error: wanted === '3d' ? error : undefined };
+}
+
+/** What set `id` needs around the chat: a 3D stage for `@holders/html-3d`, else nothing. */
+export function WidgetStage(p: { set: WidgetSetId; dark: boolean; children: ReactNode }) {
+    const Stage3d = html3d?.Stage3d;
+    return p.set === '3d' && Stage3d ? (
+        <Stage3d mode={p.dark ? 'dark' : 'light'} fallback="auto" parallaxStrength={0} bezel={false}
+            showLightFixtures={false} containerDefaults={STAGE_CONTAINERS} className="demo-stage">
+            {p.children}
+        </Stage3d>
+    ) : p.children;
+}
+
+// "Retro 95": a partial head that replaces a few registry entries with bevelled, gray versions
+// of the HTML head's widgets. Every widget that renders one of these entries changes too: e.g.
+// `m.MenuButton` renders `m.Button`, and `m.Menu` and ARC's drop-downs render `c.Popup`. ARC's
+// chat.css resets the HTML head's own look of ARC's buttons, so these add class names (styled in
+// demo.css) rather than a holders theme.
+
+function RetroButton(p: FullButtonProps) {
+    return <Button {...p} className={joinClasses(p.className, 'w95-btn')} />;
+}
+
+function RetroTextBox<T = string>(p: TextBoxProps<T>): ReactNode {
+    return <TextBox {...p} className={joinClasses(p.className, 'w95-field')} />;
+}
+
+function RetroTextArea<T = string>(p: TextAreaProps<T>): ReactNode {
+    return <TextArea {...p} className={joinClasses(p.className, 'w95-field')} />;
+}
+
+/** Switches become check boxes, as nobody had switches in 1995. */
+function RetroSwitch(p: SwitchProps) {
+    return <CheckBox {...p} className={joinClasses(p.className, 'w95-check')} />;
+}
+
+function RetroInfoTip(p: FullInfoTipProps) {
+    return <InfoTip {...p} className={joinClasses(p.className, 'w95-infotip')}
+        icon={p.icon ?? <m.Span className="w95-infotip-icon">?</m.Span>} />;
+}
+
+function RetroPopup(p: FullPopupProps) {
+    return <Popup {...p} className={joinClasses(p.className, 'w95-popup')} />;
+}
+
+function RetroModal(p: FullModalProps) {
+    return <Modal {...p} className={joinClasses(p.className, 'w95-modal')} />;
+}
+
+const retroHead: Head = {
+    e: { TextBox: RetroTextBox, TextArea: RetroTextArea, Switch: RetroSwitch },
+    c: { Popup: RetroPopup, Modal: RetroModal },
+    m: { Button: RetroButton, InfoTip: RetroInfoTip },
+};
+
+let html3d: typeof import('@holders/html-3d') | undefined;
+let installedSet: WidgetSetId | undefined;
+
+function getHeads(id: WidgetSetId): Head | readonly Head[] {
+    return id === 'retro' ? [htmlHead, retroHead] : id === '3d' && html3d ? html3d.html3dHead : htmlHead;
+}
+
+/** Lit backdrops for the stage's scrolling areas only, so that the chat's panes stay flat. */
+const STAGE_CONTAINERS = { splitPane: false, groupBox: false, listBox: false } as const;
+
+function joinClasses(...names: (string | undefined)[]): string {
+    return names.filter(Boolean).join(' ');
+}

@@ -3,12 +3,14 @@
 // published to npm. Usage: node scripts/vendor-holders.mjs [path to holders] (default: the
 // HOLDERS_DIR environment variable, or ../holders). It then installs the tarballs by path, since a
 // plain `npm install` would keep the old ones, whose integrity package-lock.json records.
+// `@holders/html-3d` is a devDependency: only the homepage's demo (site/) uses it.
 import { execSync } from 'node:child_process';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PACKAGES = ['core', 'html'];
+const DEV_PACKAGES = ['html-3d'];
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const holders = resolve(process.argv[2] ?? process.env.HOLDERS_DIR ?? join(root, '..', 'holders'));
@@ -20,7 +22,7 @@ for (const file of readdirSync(vendor)) {
         rmSync(join(vendor, file));
     }
 }
-for (const name of PACKAGES) {
+for (const name of [...PACKAGES, ...DEV_PACKAGES]) {
     const folder = join(holders, '@holders', name);
     console.log(`Building and packing @holders/${name} from ${folder}`);
     execSync('npm run build', { cwd: folder, stdio: 'inherit' });
@@ -28,5 +30,12 @@ for (const name of PACKAGES) {
 }
 const tarballs = readdirSync(vendor).filter(file => file.endsWith('.tgz'));
 console.log(`Packed into ${vendor}: ${tarballs.join(', ')}; installing them`);
-execSync(`npm install ${tarballs.map(file => `./vendor/holders/${file}`).join(' ')}`,
-    { cwd: root, stdio: 'inherit' });
+install(PACKAGES, '');
+install(DEV_PACKAGES, '--save-dev ');
+
+/** Installs the tarballs of `names` with npm's `flags`. */
+function install(names, flags) {
+    const paths = tarballs.filter(file => names.some(name => new RegExp(`^holders-${name}-\\d+\\.`).test(file)))
+        .map(file => `./vendor/holders/${file}`);
+    execSync(`npm install ${flags}${paths.join(' ')}`, { cwd: root, stdio: 'inherit' });
+}

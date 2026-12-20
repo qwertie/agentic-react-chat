@@ -7,7 +7,8 @@ in React Native, and others. Apps call `initUi({ heads: htmlHead })` (from `@hol
 
 `@holders` is not on npm yet: `node scripts/vendor-holders.mjs D:/holders` builds `@holders/core`
 and `@holders/html` from the checkout in `D:\holders` and packs them into `vendor/holders`, which
-`package.json` depends on, and installs them. Run it after changing holders (only one agent at a
+`package.json` depends on, and installs them. It packs `@holders/html-3d` too, a devDependency
+that only the homepage's demo (`site/`) uses for its 3D widget set. Run it after changing holders (only one agent at a
 time: it rewrites `vendor/holders` and `node_modules/@holders`). Holders' docs: `D:\holders\readme.md` (especially "Pitfalls") and
 `D:\holders\docs\widgets.md`.
 
