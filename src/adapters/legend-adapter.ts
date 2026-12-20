@@ -1,7 +1,6 @@
 import { batch, observable } from '@legendapp/state';
 import { observer } from '@legendapp/state/react';
 import type { AnyComponent, ReactivityAdapter } from '@holders/core/react';
-import type { ReactNode } from 'react';
 
 /** A `ReactivityAdapter` backed by `@legendapp/state`. Install once at app startup:
  *
@@ -10,11 +9,7 @@ import type { ReactNode } from 'react';
  *      installReactivityAdapter(legendReactivityAdapter);
  */
 export const legendReactivityAdapter: ReactivityAdapter = {
-    observer: <F extends AnyComponent>(component: F) => {
-        const render: (props: never) => ReactNode = component;
-        // Legend's `observer` returns a component that takes F's props, but TypeScript cannot see that
-        return observer((props: object) => render(props as never)) as unknown as F;
-    },
+    observer: observeComponent,
     runInAction: fn => batch(fn),
     computed: fn => ({ get: fn }),
     box: <T>(value: T) => {
@@ -35,3 +30,8 @@ export const legendReactivityAdapter: ReactivityAdapter = {
         };
     },
 };
+
+function observeComponent<F extends AnyComponent>(component: F): F;
+function observeComponent(component: AnyComponent): AnyComponent {
+    return observer((props: object) => component(props as never));
+}

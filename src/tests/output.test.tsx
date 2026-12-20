@@ -1,4 +1,6 @@
 import '@testing-library/jest-dom/vitest';
+import { initUi, m, wrapBareText, type FullHtmlProps } from '@holders/core/react';
+import { htmlHead } from '@holders/html';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Lexer } from 'marked';
 import React from 'react';
@@ -12,6 +14,7 @@ import { getMarkdownTableColumnWidths, MarkdownTable } from '../output/MarkdownT
 import { MarkdownView } from '../output/MarkdownView.js';
 import { QuestionCard } from '../output/QuestionCard.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
+import { UserMessageContent } from '../output/turn-renderers.js';
 import { measureToolSize, ToolCallCard } from '../output/ToolCallCard.js';
 import { findWorkGroups, formatWorkDuration } from '../output/work-groups.js';
 import { makeMemorySettingsStorage, SettingsStore } from '../store/settings-store.js';
@@ -198,7 +201,7 @@ describe('MarkdownView', () => {
 
         advance(300);
         expect(fresh()).toEqual([]);
-        expect(paragraphs()[0].querySelector('strong')).toHaveTextContent('world');
+        expect(paragraphs()[0].querySelector('.strong')).toHaveTextContent('world');
 
         rerender(view('Hello **world**\n\nNext'));
         expect(paragraphs()).toHaveLength(2);
@@ -210,7 +213,7 @@ describe('MarkdownView', () => {
 
         rerender(view('Hello **world**\n\nNext part.\n\nThird *one*', false));
         expect(fresh()).toEqual([]);
-        expect(paragraphs()[2].querySelector('em')).toHaveTextContent('one');
+        expect(paragraphs()[2].querySelector('.em')).toHaveTextContent('one');
     });
 
     it('re-lexes only the last block and renders only the new rows of a streaming table', () => {
@@ -308,7 +311,7 @@ describe('MarkdownView', () => {
         expect(captured!.rows).toHaveLength(2);
         expect(captured!.rows[0].map(c => c.raw)).toEqual(['**Ada**', '99']);
         expect(captured!.rows[1].map(c => c.raw)).toEqual(['Alan', '95']);
-        expect(screen.getByText('Ada').tagName).toBe('STRONG');
+        expect(screen.getByText('Ada')).toHaveClass('strong');
     });
 
     it('renders GitHub alerts, fenced directives, and <details> collapsed by default', () => {
@@ -416,7 +419,7 @@ describe('MarkdownView', () => {
         const start = text.indexOf('second');
         const { container } = render(<MarkdownView text={text} turnId="t1" turnIndex={0}
             decorations={[{ start, end: start + 6, className: 'code-mark' }]} />);
-        expect(container.querySelector('code')).toHaveTextContent('first second third');
+        expect(container.querySelector('.arc-codespan')).toHaveTextContent('first second third');
         expect(container.querySelector('.code-mark')).toHaveTextContent(/^second$/);
     });
 
@@ -427,7 +430,7 @@ describe('MarkdownView', () => {
                 { start: 0, end: 14, replacement: 'last wording' },
                 { id: 'target', start: 0, end: 14, after: <sup>†</sup> },
             ]} />);
-        expect(container.querySelector('p')).toHaveTextContent('last wording†');
+        expect(container.querySelector('.arc-md-p')).toHaveTextContent('last wording†');
         expect(container.querySelector('[data-decoration-id="target"]')).toHaveTextContent('last wording');
     });
 
@@ -444,7 +447,7 @@ describe('MarkdownView', () => {
         expect(marked.map(el => el.textContent).join('')).toBe('cleanup hook only when');
         expect(marked[0]).toHaveAttribute('title', 'Done');
         expect(marked[0]).toHaveAttribute('data-decoration-id', 'd1');
-        expect(container.querySelector('p')?.textContent)
+        expect(container.querySelector('.arc-md-p')?.textContent)
             .toBe('Use the cleanup hook only when† needed. Next sentence.');
     });
 
@@ -493,7 +496,7 @@ describe('MarkdownView', () => {
         fireEvent.keyDown(code, { key: 'Enter' });
         expect(onClickPath).toHaveBeenCalledTimes(2);
         expect(container.querySelector('a [tabindex]')).toBeNull();
-        expect(container.querySelector('code [tabindex]')).toBeNull();
+        expect(container.querySelector('.arc-codespan [tabindex]')).toBeNull();
         const decoration = container.querySelector('.arc-decoration-clickable[tabindex="0"]')!;
         expect(decoration).toHaveTextContent('plain');
         fireEvent.keyDown(decoration, { key: 'Enter' });
@@ -524,7 +527,7 @@ describe('MarkdownView', () => {
                 { start, end, className: 'inner', replacement: <em>panel manager shows it</em> },
             ]} />,
         );
-        expect(container.querySelector('p')?.textContent).toBe('The panel manager shows it, as before.');
+        expect(container.querySelector('.arc-md-p')?.textContent).toBe('The panel manager shows it, as before.');
         expect(container.querySelector('.outer .inner em')).toHaveTextContent('panel manager shows it');
     });
 
@@ -552,11 +555,11 @@ describe('MarkdownView', () => {
                 { start: offset + text.indexOf('it'), end: offset + text.indexOf('.'), className: 'm', after: marker },
             ]} />,
         );
-        expect(container.querySelector('strong .m')).toHaveTextContent('it twice');
-        expect(container.querySelector('p')?.textContent).toBe('Say it twice†. Done');
+        expect(container.querySelector('.strong .m')).toHaveTextContent('it twice');
+        expect(container.querySelector('.arc-md-p')?.textContent).toBe('Say it twice†. Done');
         const after = screen.getByTestId('marker').parentElement;
         expect(after).toHaveClass('arc-decoration-after');
-        expect(after?.previousElementSibling?.tagName).toBe('STRONG');
+        expect(after?.previousElementSibling).toHaveClass('strong');
     });
 
     it('shows footnote definitions collapsed in place and their notes on hovering a reference', () => {
@@ -581,7 +584,7 @@ describe('MarkdownView', () => {
 
         fireEvent.mouseEnter(refs[0]);
         expect(screen.getByRole('tooltip')).toHaveTextContent('At 1 atm of pressure.');
-        expect(screen.getByRole('tooltip').querySelector('strong')).toHaveTextContent('pressure');
+        expect(screen.getByRole('tooltip').querySelector('.strong')).toHaveTextContent('pressure');
     });
 
     it('keeps a footnote reference as plain text until its definition streams in', () => {
@@ -605,7 +608,7 @@ describe('MarkdownView', () => {
 
         rerender(<MarkdownView text="Text^[a note [with brackets] *here*] after." turnId="t1" turnIndex={0} />);
         const ref = container.querySelector('.arc-footnote-ref')!;
-        expect(ref.closest('p')).toHaveTextContent('Textfootnote after.');
+        expect(ref.closest('.arc-md-p')).toHaveTextContent('Textfootnote after.');
         fireEvent.focus(ref);
         expect(screen.getByRole('tooltip')).toHaveTextContent('a note [with brackets] here');
     });
@@ -625,7 +628,7 @@ describe('MarkdownView', () => {
         vi.useFakeTimers();
         const { container } = render(<MarkdownView text={'Use^[the `]` key] after.'} turnId="t1" turnIndex={0} />);
         const ref = container.querySelector('.arc-footnote-ref')!;
-        expect(ref.closest('p')).toHaveTextContent('Usefootnote after.');
+        expect(ref.closest('.arc-md-p')).toHaveTextContent('Usefootnote after.');
 
         fireEvent.focus(ref);
         fireEvent.mouseEnter(ref);
@@ -902,7 +905,66 @@ describe('MarginNotes', () => {
     });
 });
 
+describe('output across heads', () => {
+    it.each([false, true])('Regression_2026_12_native_user_text keeps user messages in text widgets (%s)', decorated => {
+        initUi({ heads: {
+            c: { Div: p => <div className={p.className}>
+                {wrapBareText(p.children, text => <span>{text}</span>)}
+            </div> },
+            rendersHtml: false,
+        } });
+        try {
+            const { container } = render(<UserMessageContent text="Hello there"
+                decorations={decorated ? [{ start: 0, end: 5, className: 'marked' }] : undefined} />);
+            const bubble = container.querySelector('.arc-user-bubble')!;
+            expect(bubble).toHaveTextContent('Hello there');
+            expect([...bubble.childNodes].some(node => node.nodeType === Node.TEXT_NODE)).toBe(false);
+        } finally {
+            cleanup();
+            initUi({ heads: htmlHead });
+        }
+    });
+
+    it('puts a block\'s notes under it, right-aligned, where c.Html renders its fallback', () => {
+        const note: MarginNote = { id: 'n1', turnId: 't1', blockKey: 'b0', text: 'Check this', createdAt: 0 };
+        initUi({ heads: [htmlHead, { c: { Html: (p: FullHtmlProps) => p.fallback } }] });
+        try {
+            const { container } = render(
+                <MarkdownView text={'First paragraph\n\nSecond'} turnId="t1" turnIndex={0} notes={[note]} />);
+            const body = container.querySelector('.arc-block-body')!;
+            expect(container.querySelector('.arc-note-float')).toBeNull();
+            const below = body.lastElementChild!;
+            expect(below).toHaveClass('arc-notes-below');
+            expect(below).toHaveStyle({ justifyContent: 'flex-end' });
+            expect(below).toContainElement(screen.getByRole('textbox', { name: 'Margin note' }));
+            expect(below.previousElementSibling).toHaveTextContent('First paragraph');
+        } finally {
+            initUi({ heads: htmlHead });
+        }
+    });
+
+    it('floats them at the block\'s right on heads that render HTML', () => {
+        const note: MarginNote = { id: 'n1', turnId: 't1', blockKey: 'b0', text: 'Check this', createdAt: 0 };
+        const { container } = render(<MarkdownView text="First paragraph" turnId="t1" turnIndex={0} notes={[note]} />);
+        const float = container.querySelector('.arc-block-body > .arc-note-float');
+        expect(float).toContainElement(screen.getByRole('textbox', { name: 'Margin note' }));
+        expect(container.querySelector('.arc-notes-below')).toBeNull();
+    });
+});
+
 describe('ToolCallCard', () => {
+    it('shows the toolCall.header slot after the tool\'s name, given the name', () => {
+        const record: ToolCallRecord = { id: 'tc1', name: 'read_file', arguments: {} };
+        const { container } = render(
+            <ChatConfig slots={{ 'toolCall.header': ({ toolName }) => <m.Span className="mine">{`[${toolName}]`}</m.Span> }}>
+                <ToolCallCard record={record} />
+            </ChatConfig>,
+        );
+        const mine = container.querySelector('.arc-collapsed-line .mine');
+        expect(mine).toHaveTextContent('[read_file]');
+        expect(mine?.previousElementSibling).toHaveClass('arc-tool-name');
+    });
+
     it('is collapsed by default with a hidden character bar and expands to show args, result, and pictures', () => {
         const record: ToolCallRecord = {
             id: 'tc1',
@@ -956,7 +1018,7 @@ describe('ToolCallCard', () => {
 
         rerender(<ToolCallCard record={record} defaultCollapsed={false} annotation={{ wordWrap: true }}
             onChangeAnnotation={onChangeAnnotation} />);
-        expect(container.querySelector('.arc-block-wrap pre.arc-tool-result')).toBeInTheDocument();
+        expect(container.querySelector('.arc-block-wrap .arc-tool-result')).toBeInTheDocument();
     });
 
     it('renders custom renderCard output when expanded', () => {
@@ -1191,11 +1253,12 @@ describe('InlineHtmlFrame', () => {
         expect(box).toHaveStyle({ height: '120px' });
     });
 
-    /** jsdom lacks `PointerEvent`, so send MouseEvents (which carry coordinates) by those names. */
+    /** jsdom lacks `PointerEvent`, so send MouseEvents (which carry coordinates) by those names, to
+     *  the handle, which captures the pointer. */
     function dragVertically(handle: HTMLElement, deltaY: number) {
         fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientY: 100 }));
-        fireEvent(document, new MouseEvent('pointermove', { clientY: 100 + deltaY }));
-        fireEvent(document, new MouseEvent('pointerup'));
+        fireEvent(handle, new MouseEvent('pointermove', { bubbles: true, clientY: 100 + deltaY }));
+        fireEvent(handle, new MouseEvent('pointerup', { bubbles: true }));
     }
 });
 

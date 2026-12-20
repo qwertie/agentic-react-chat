@@ -1,6 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import type { StyleProperties } from '@holders/core/css';
+import type {} from '@holders/html';
+import { c, e, isHtmlHead, m } from '@holders/core/react';
+import React, { useEffect, useRef, useState, type CSSProperties } from 'react';
 
-import { useChatConfig } from '../config.js';
+import { Slot, useChatConfig } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../translation.js';
 import { reactive } from '../reactivity.js';
@@ -16,11 +19,17 @@ export interface PromptAreaProps {
     thread: ThreadViewModel;
     placeholder?: string;
     onOpenWorkspaceFiles?(): void;
+    /** Whether to show the `ModelPicker` (default: true), e.g. false where the app picks the
+     *  model. */
+    showModelPicker?: boolean;
+    /** Whether the user can attach pictures, by pasting, dropping or choosing them (default: true;
+     *  choosing works on HTML heads only). */
+    allowPictures?: boolean;
     className?: string;
     style?: React.CSSProperties;
 }
 
-const REMOVE_BTN_STYLE: React.CSSProperties = {
+const REMOVE_BTN_STYLE: StyleProperties = {
     position: 'absolute',
     top: 4,
     right: 4,
@@ -40,7 +49,8 @@ const REMOVE_BTN_STYLE: React.CSSProperties = {
 };
 
 /** Prompt area for messages, supporting image paste/drag-drop/picker, working-folder selector,
- *  model and effort picker, live `ContextMeter`, and send/stop controls. */
+ *  model and effort picker, live `ContextMeter`, and send/stop controls. Enter sends the message
+ *  (Shift+Enter starts a new line), and pictures can be pasted and dropped, on HTML heads. */
 export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
     const thread = p.thread;
     const vm = thread.vm;
@@ -49,7 +59,8 @@ export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
     const [dragOver, setDragOver] = useState(false);
 
     const caps = thread.capabilities;
-    const visionDisabled = caps.supportsVision === false;
+    const allowPictures = p.allowPictures !== false;
+    const visionDisabled = caps.supportsVision === false || !allowPictures;
     const visionTooltip = visionDisabled
         ? (caps.visionDisabledReason ?? t('Pictures are not available for this model'))
         : t('Attach picture');
@@ -62,58 +73,33 @@ export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
     const workspace = vm.workspace;
 
     return (
-        <div
-            {...makePartProps(p, cx('arc-prompt-area', dragOver && 'arc-prompt-area-drag-over'))}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-        >
+        <c.Div {...makePartProps(p, cx('arc-prompt-area', dragOver && 'arc-prompt-area-drag-over'))}
+            htmlDiv={{ onDragOver: handleDragOver, onDragLeave: handleDragLeave, onDrop: handleDrop }}>
+            <Slot name="prompt.above" context={{ thread }} />
             {thread.draftPictures.length > 0 && (
-                <div className="arc-pictures-row">
-                    {thread.draftPictures.map((pic, idx) => (
-                        <div
-                            key={pic.name ? `${pic.name}-${idx}` : idx}
-                            className="arc-picture-thumb"
-                        >
-                            <img
-                                src={pic.url}
-                                alt={pic.name ?? t('Attached picture {n}', { n: idx + 1 })}
-                            />
-                            <button
-                                type="button"
-                                style={REMOVE_BTN_STYLE}
-                                title={t('Remove picture')}
-                                aria-label={t('Remove picture')}
-                                onClick={() => removePictureAt(idx)}
-                            >
-                                ×
-                            </button>
-                        </div>
-                    ))}
-                </div>
+                <c.Div className="arc-pictures-row">
+                    {thread.draftPictures.map((pic, idx) => {
+                        const name = pic.name ?? t('Attached picture {n}', { n: idx + 1 });
+                        return (
+                            <c.Div key={pic.name ? `${pic.name}-${idx}` : idx} className="arc-picture-thumb">
+                                <c.Html fallback={<m.Span>{name}</m.Span>}><img src={pic.url} alt={name} /></c.Html>
+                                <m.Button style={REMOVE_BTN_STYLE} title={t('Remove picture')}
+                                    aria-label={t('Remove picture')} onClick={() => removePictureAt(idx)}>
+                                    ×
+                                </m.Button>
+                            </c.Div>
+                        );
+                    })}
+                </c.Div>
             )}
 
-            <textarea
-                className="arc-prompt-area-input"
-                value={thread.draftText}
+            <e.TextArea className="arc-prompt-area-input" label={t('Message input')} labelPlacement="none"
                 placeholder={p.placeholder ?? t('Message... (Enter to send, Shift+Enter for newline)')}
-                aria-label={t('Message input')}
-                onChange={e => thread.setDraftText(e.target.value)}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-            />
+                value={{ get: () => thread.draftText, set: text => thread.setDraftText(text) }}
+                htmlTextArea={{ onKeyDown: handleKeyDown, onPaste: handlePaste }} />
 
-            <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                disabled={visionDisabled}
-                style={{ display: 'none' }}
-                onChange={handleFileInputChange}
-            />
-
-            <div className="arc-prompt-area-toolbar">
+            <c.Div className="arc-prompt-area-toolbar">
+                <Slot name="prompt.toolbar.start" context={{ thread }} />
                 {workspace?.supportsFolders && (
                     <FolderCombo key={thread.id}
                         value={{
@@ -126,64 +112,55 @@ export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
                 )}
 
                 {workspace?.mode === 'browser' && p.onOpenWorkspaceFiles && (
-                    <button
-                        type="button"
-                        className="arc-btn"
-                        onClick={p.onOpenWorkspaceFiles}
-                    >
+                    <m.Button className="arc-btn" onClick={p.onOpenWorkspaceFiles}>
                         {icons.folder}
-                        <span>{t('Files')}</span>
-                    </button>
+                        <m.Span>{t('Files')}</m.Span>
+                    </m.Button>
                 )}
 
-                <div className="arc-toolbar-spacer" />
+                <c.Div className="arc-toolbar-spacer" />
 
                 <ContextMeter usage={thread.contextUsage} />
 
-                <button
-                    type="button"
-                    className="arc-icon-btn"
-                    disabled={visionDisabled}
-                    title={visionTooltip}
-                    aria-label={visionTooltip}
-                    onClick={() => fileInputRef.current?.click()}
-                >
-                    {icons.picture}
-                </button>
+                {allowPictures && isHtmlHead() && (
+                    <>
+                        <c.Html>
+                            <input ref={fileInputRef} type="file" accept="image/*" multiple disabled={visionDisabled}
+                                style={{ display: 'none' }} onChange={handleFileInputChange} />
+                        </c.Html>
+                        <m.Button className="arc-icon-btn" disabled={visionDisabled} title={visionTooltip}
+                            aria-label={visionTooltip} onClick={() => fileInputRef.current?.click()}>
+                            {icons.picture}
+                        </m.Button>
+                    </>
+                )}
 
-                <ModelPicker thread={thread} />
+                {p.showModelPicker !== false && <ModelPicker thread={thread} />}
 
                 {thread.isBusy && (confirmingStop && runningSubagents > 0 ? (
-                    <span className="arc-stop-confirm">
-                        <span>{t('Also stop {n} running subagent(s)?', { n: runningSubagents })}</span>
-                        <button type="button" className="arc-btn arc-btn-danger" onClick={stopAll}>
+                    <c.Div className="arc-stop-confirm">
+                        <m.Span>{t('Also stop {n} running subagent(s)?', { n: runningSubagents })}</m.Span>
+                        <m.Button className="arc-btn arc-btn-danger" onClick={stopAll}>
                             {t('Stop all')}
-                        </button>
-                        <button type="button" className="arc-btn" onClick={() => setConfirmingStop(false)}>
+                        </m.Button>
+                        <m.Button className="arc-btn" onClick={() => setConfirmingStop(false)}>
                             {t('Cancel')}
-                        </button>
-                    </span>
+                        </m.Button>
+                    </c.Div>
                 ) : (
-                    <button
-                        type="button"
-                        className="arc-btn arc-btn-danger"
-                        onClick={() => (runningSubagents > 0 ? setConfirmingStop(true) : thread.stop())}
-                    >
+                    <m.Button className="arc-btn arc-btn-danger"
+                        onClick={() => (runningSubagents > 0 ? setConfirmingStop(true) : thread.stop())}>
                         {icons.stop}
-                        <span>{t('Stop')}</span>
-                    </button>
+                        <m.Span>{t('Stop')}</m.Span>
+                    </m.Button>
                 ))}
-                <button
-                    type="button"
-                    className="arc-btn arc-btn-primary"
-                    disabled={!canSend}
-                    onClick={submitMessage}
-                >
+                <m.Button className="arc-btn arc-btn-primary" disabled={!canSend} onClick={submitMessage}>
                     {icons.send}
-                    <span>{thread.hasDraft || !thread.isResumable ? t('Send') : t('Resume')}</span>
-                </button>
-            </div>
-        </div>
+                    <m.Span>{thread.hasDraft || !thread.isResumable ? t('Send') : t('Resume')}</m.Span>
+                </m.Button>
+                <Slot name="prompt.toolbar.end" context={{ thread }} />
+            </c.Div>
+        </c.Div>
     );
 
     function submitMessage() {

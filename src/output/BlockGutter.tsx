@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { StyleProperties } from '@holders/core/css';
+import { c, isHtmlHead, m, type WidgetEvents, type WidgetFocusEvent } from '@holders/core/react';
+import type {} from '@holders/html';
+import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { useChatConfig } from '../config.js';
-import { Draggable } from '../layout/Draggable.js';
+import { Slot, useChatConfig } from '../config.js';
 import { reactive } from '../reactivity.js';
 import { cx, makePartProps } from '../styles.js';
 import { t } from '../translation.js';
@@ -129,9 +131,9 @@ export function resolveHighlightColor(highlight?: string): string | undefined {
 
 /** Wraps a transcript block with the 47px left gutter (wrapping hidden-token bars + translucent
  *  18px buttons for collapse and the style menu), an add-note button in the right margin, and
- *  optional notes floated beside the block's text. The buttons exist only while the mouse is over
- *  the block, focus is in it, or its menu is open, so they stay out of saved pages and copied
- *  text. */
+ *  optional notes beside the block's text: floated at its right on heads that render HTML, else
+ *  under it, right-aligned. The buttons exist only while the pointer is over the block, focus is
+ *  in it, or its menu is open, so they stay out of saved pages and copied text. */
 export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const config = useChatConfig();
     const [localAnnotation, setLocalAnnotation] = useState<BlockAnnotation>({});
@@ -156,8 +158,9 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const bars = computeHiddenBars(hiddenSize.barChars, 41);
     const showStyleMenu = p.showStyleMenu !== false;
 
+    // Closes the menu on a press outside the gutter or on Escape (on heads with a DOM)
     useEffect(() => {
-        if (!menuOpen) {
+        if (!menuOpen || typeof document === 'undefined') {
             return;
         }
         document.addEventListener('mousedown', handlePointerDown);
@@ -185,7 +188,7 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
         }
     }, [menuOpen]);
 
-    const bodyStyle: CSSProperties = {
+    const bodyStyle: StyleProperties = {
         flex: 1,
         minWidth: 0,
         ...(SIZE_FONT_MAP[activeSize] ? { fontSize: SIZE_FONT_MAP[activeSize] } : {}),
@@ -195,9 +198,10 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
     const previewTitle = typeof p.collapsedPreview === 'string' ? p.collapsedPreview : undefined;
     const headLine = isCollapsed ? p.collapsedPreview ?? p.children : p.header;
     const showControls = hovered || focused || menuOpen;
+    const hover = makeHoverHandlers(setHovered);
 
     return (
-        <div
+        <c.FlexRow
             {...makePartProps(
                 p,
                 cx(
@@ -207,18 +211,22 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                     activeHighlight && 'arc-block-highlighted',
                     annotation.wordWrap && 'arc-block-wrap',
                 ),
-                { display: 'flex', alignItems: 'flex-start', position: 'relative' },
+                { alignItems: 'flex-start', position: 'relative' },
             )}
-            data-size={activeSize}
-            data-highlight={activeHighlight ?? undefined}
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
+            gap={0}
+            onPointerEnter={hover.onPointerEnter}
+            onPointerLeave={hover.onPointerLeave}
             onFocus={() => setFocused(true)}
-            onBlur={e => setFocused(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))}
+            onBlur={e => setFocused(isFocusStayingInside(e))}
+            htmlDiv={{
+                ...hover.htmlDiv,
+                ['data-size' as string]: activeSize,
+                ['data-highlight' as string]: activeHighlight ?? undefined,
+            }}
         >
-            <div
-                ref={gutterRef}
+            <c.Div
                 className="arc-gutter"
+                htmlDiv={{ ref: gutterRef }}
                 style={{
                     width: 'var(--arc-gutter-width, 47px)',
                     flexShrink: 0,
@@ -230,14 +238,15 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                 }}
             >
                 {bars.length > 0 && (
-                    <div
+                    <c.FlexCol
                         className="arc-token-bars"
-                        data-hidden-chars={hiddenSize.chars}
                         title={describeHiddenSize(hiddenSize)}
-                        style={{ position: 'absolute', top: 2, left: 2, display: 'flex', flexDirection: 'column' }}
+                        gap={0}
+                        style={{ position: 'absolute', top: 2, left: 2 }}
+                        htmlDiv={{ ['data-hidden-chars' as string]: hiddenSize.chars }}
                     >
                         {bars.map((bar, idx) => (
-                            <div
+                            <c.Div
                                 key={idx}
                                 className="arc-token-bar"
                                 style={{
@@ -249,24 +258,15 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                                 }}
                             />
                         ))}
-                    </div>
+                    </c.FlexCol>
                 )}
 
-                {showControls && <div
+                {showControls && <c.FlexCol
                     className={cx('arc-gutter-controls', menuOpen && 'arc-gutter-controls-open')}
-                    style={{
-                        position: 'absolute',
-                        top: 2,
-                        left: 22,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: 2,
-                        zIndex: 1,
-                    }}
+                    gap={2}
+                    style={{ position: 'absolute', top: 2, left: 22, alignItems: 'center', zIndex: 1 }}
                 >
-                    <button
-                        type="button"
+                    <m.Button
                         className="arc-gutter-btn arc-gutter-collapse"
                         aria-label={isCollapsed ? t('Expand block') : t('Collapse block')}
                         aria-expanded={!isCollapsed}
@@ -275,12 +275,11 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                         style={{ height: 18, lineHeight: '16px' }}
                     >
                         {isCollapsed ? '▸' : '▾'}
-                    </button>
+                    </m.Button>
 
                     {showStyleMenu && (
-                        <button
-                            ref={styleBtnRef}
-                            type="button"
+                        <m.Button
+                            htmlButton={{ ref: styleBtnRef }}
                             className="arc-gutter-btn arc-gutter-style"
                             aria-label={t('Block style')}
                             aria-haspopup="menu"
@@ -290,22 +289,22 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                             style={{ height: 18, lineHeight: '16px' }}
                         >
                             {config.icons.styleMenu}
-                        </button>
+                        </m.Button>
                     )}
-                </div>}
+                    <Slot name="gutter.buttons" />
+                </c.FlexCol>}
 
                 {menuOpen && (
-                    <div
+                    <c.FlexCol
                         className="arc-style-popover"
                         role="menu"
                         aria-label={t('Block style options')}
                         style={{ position: 'absolute', top: 42, left: 22, zIndex: 20 }}
                     >
-                        <div className="arc-style-section arc-style-sizes">
+                        <c.FlexRow className="arc-style-section arc-style-sizes">
                             {SIZE_LEVELS.map(level => (
-                                <button
+                                <m.Button
                                     key={level.value}
-                                    type="button"
                                     role="menuitemradio"
                                     aria-checked={activeSize === level.value}
                                     className={cx(
@@ -315,13 +314,12 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                                     onClick={() => handleSelectSize(level.value)}
                                 >
                                     {t(level.label)}
-                                </button>
+                                </m.Button>
                             ))}
-                        </div>
+                        </c.FlexRow>
 
-                        <div className="arc-style-section arc-style-highlights">
-                            <button
-                                type="button"
+                        <c.FlexRow className="arc-style-section arc-style-highlights">
+                            <m.Button
                                 role="menuitemradio"
                                 aria-checked={!activeHighlight}
                                 aria-label={t('Clear highlight')}
@@ -333,11 +331,10 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                                 onClick={() => handleSelectHighlight(undefined)}
                             >
                                 ×
-                            </button>
+                            </m.Button>
                             {HIGHLIGHT_SWATCHES.map(swatch => (
-                                <button
+                                <m.Button
                                     key={swatch.key}
-                                    type="button"
                                     role="menuitemradio"
                                     aria-checked={activeHighlight === swatch.key}
                                     aria-label={t(swatch.label)}
@@ -350,45 +347,43 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                                     onClick={() => handleSelectHighlight(swatch.key)}
                                 />
                             ))}
-                        </div>
+                        </c.FlexRow>
 
                         {p.canWordWrap && (
-                            <div className="arc-style-section">
-                                <button
-                                    type="button"
+                            <c.FlexRow className="arc-style-section">
+                                <m.Button
                                     role="menuitemcheckbox"
                                     aria-checked={Boolean(annotation.wordWrap)}
                                     className="arc-style-menu-item"
                                     onClick={handleToggleWordWrap}
                                 >
                                     {annotation.wordWrap ? '✓ ' : ''}{t('Word wrap')}
-                                </button>
-                            </div>
+                                </m.Button>
+                            </c.FlexRow>
                         )}
 
                         {p.originalText !== undefined && (
-                            <div className="arc-style-section">
-                                <button
-                                    type="button"
+                            <c.FlexRow className="arc-style-section">
+                                <m.Button
                                     role="menuitem"
                                     className="arc-style-menu-item"
                                     onClick={handleCopyOriginalText}
                                 >
                                     {t('Copy original text')}
-                                </button>
-                            </div>
+                                </m.Button>
+                            </c.FlexRow>
                         )}
-                    </div>
+                    </c.FlexCol>
                 )}
-            </div>
+            </c.Div>
 
-            <div className="arc-block-body" style={bodyStyle}>
-                {p.marginNotes && <NoteFloat>{p.marginNotes}</NoteFloat>}
+            <c.Div className="arc-block-body" style={bodyStyle}>
+                {p.marginNotes && <c.Html><NoteFloatHtml>{p.marginNotes}</NoteFloatHtml></c.Html>}
                 {headLine !== undefined && (
-                    <div
+                    <c.Div
                         className={isCollapsed ? 'arc-collapsed-line' : 'arc-block-header'}
                         role="button"
-                        tabIndex={0}
+                        htmlDiv={{ tabIndex: 0 }}
                         aria-expanded={!isCollapsed}
                         title={isCollapsed ? previewTitle : undefined}
                         onClick={handleToggleCollapse}
@@ -407,22 +402,23 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                         }}
                     >
                         {headLine}
-                    </div>
+                    </c.Div>
                 )}
                 {!isCollapsed && p.children}
-            </div>
+                {p.marginNotes && <c.Html fallback={<NotesBelow>{p.marginNotes}</NotesBelow>} />}
+            </c.Div>
 
             {p.onAddNote && (
-                <div className="arc-note-gutter">
+                <c.Div className="arc-note-gutter">
                     {showControls && (
-                        <button type="button" className="arc-icon-btn arc-add-margin-note"
+                        <m.Button className="arc-icon-btn arc-add-margin-note"
                             title={t('Add note')} aria-label={t('Add note')} onClick={p.onAddNote}>
                             {config.icons.note}
-                        </button>
+                        </m.Button>
                     )}
-                </div>
+                </c.Div>
             )}
-        </div>
+        </c.FlexRow>
     );
 
     function updateAnnotation(patch: Partial<BlockAnnotation>) {
@@ -459,7 +455,9 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
 
     function handleCopyOriginalText() {
         setMenuOpen(false);
-        void navigator.clipboard?.writeText(p.originalText ?? '');
+        if (typeof navigator !== 'undefined') {
+            void navigator.clipboard?.writeText(p.originalText ?? '');
+        }
     }
 });
 
@@ -470,9 +468,32 @@ function describeHiddenSize(size: HiddenSize): string {
         : t('{n} hidden tokens', { n: size.tokens });
 }
 
+/** Handlers that call `setHovered` while the pointer is over a widget. On heads that render HTML,
+ *  they are mouse events, since after a tap on a touch screen, they stay until the next tap
+ *  elsewhere, while pointer events end with the touch; other heads emulate hovering from taps
+ *  with pointer events. */
+function makeHoverHandlers(setHovered: (hovered: boolean) => void): Pick<WidgetEvents,
+    'onPointerEnter' | 'onPointerLeave'> & { htmlDiv?: { onMouseEnter(): void; onMouseLeave(): void } } {
+    return isHtmlHead()
+        ? { htmlDiv: { onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false) } }
+        : { onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) };
+}
+
+/** Whether focus is leaving for an element inside the widget that it is leaving (in a DOM). */
+function isFocusStayingInside(event: WidgetFocusEvent): boolean {
+    const { currentTarget, relatedTarget } = event as Partial<React.FocusEvent>;
+    return typeof Node !== 'undefined' && relatedTarget instanceof Node && currentTarget instanceof Node
+        && currentTarget.contains(relatedTarget);
+}
+
+/** Puts margin notes under a block's text, right-aligned, on heads without floats. */
+function NotesBelow(p: { children: ReactNode }) {
+    return <c.FlexRow className="arc-notes-below" style={{ justifyContent: 'flex-end' }}>{p.children}</c.FlexRow>;
+}
+
 /** Floats margin notes at the right of a block body, so its text wraps around them only where
  *  they are, with a draggable left border that sets their width. */
-function NoteFloat(p: { children: ReactNode }) {
+function NoteFloatHtml(p: { children: ReactNode }) {
     const box = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState<number>();
     const [measured, setMeasured] = useState<{ width: number; max: number }>();
@@ -496,17 +517,11 @@ function NoteFloat(p: { children: ReactNode }) {
 
     return (
         <div ref={box} className="arc-note-float" style={width ? { width } : undefined}>
-            <Draggable className="arc-note-divider" role="separator" tabIndex={0}
+            <m.Draggable className="arc-note-divider" role="separator" keyStep={16}
                 aria-orientation="vertical" aria-label={t('Resize margin note')}
                 aria-valuemin={min} aria-valuemax={measured?.max} aria-valuenow={current}
                 aria-valuetext={t('{n} pixels', { n: current })}
-                xValue={{ get: getWidth, set: resize }} xPerPixel={-1}
-                onKeyDown={event => {
-                    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                        event.preventDefault();
-                        resize(getWidth() + (event.key === 'ArrowLeft' ? 16 : -16));
-                    }
-                }} />
+                xValue={{ get: getWidth, set: resize }} xPerPixel={-1} />
             {p.children}
         </div>
     );

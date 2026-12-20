@@ -1,6 +1,7 @@
 import React from 'react';
 
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
+import { Slot } from '../config.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
 import type { PaneTabBarProps } from '../types.js';
@@ -24,6 +25,7 @@ export const RightSidebar = reactive(function RightSidebar(p: RightSidebarProps)
     return (
         <PaneGroup thread={p.thread} placement="right" paneKinds={p.paneKinds} renderTabs={p.renderPaneTabs}
             className={cx('arc-right-sidebar', p.className)} style={p.style}
+            above={<Slot name="rightSidebar.top" context={{ thread: p.thread }} />}
             emptyContent={<FreshRightSidebarMenu thread={p.thread} />} />
     );
 });

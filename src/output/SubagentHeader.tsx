@@ -1,3 +1,4 @@
+import { c, m } from '@holders/core/react';
 import React from 'react';
 
 import { t } from '../translation.js';
@@ -21,16 +22,16 @@ export interface SubagentHeaderProps {
 export function SubagentHeader(p: SubagentHeaderProps) {
     const { agent } = p;
     return (
-        <span className="arc-subagent-header">
-            <span className="arc-subagent-name">
+        <c.FlexRow className="arc-subagent-header" gap={8}>
+            <m.Span className="arc-subagent-name">
                 {[agent.name ?? t('Subagent'), agent.model].filter(Boolean).join(' · ')}
-            </span>
-            <span className="arc-subagent-status">{t(STATUS_LABELS[agent.status])}</span>
+            </m.Span>
+            <m.Span className="arc-subagent-status">{t(STATUS_LABELS[agent.status])}</m.Span>
             {agent.status === 'running' && p.onStop && (
-                <button type="button" className="arc-btn arc-btn-danger" onClick={p.onStop}>
+                <m.Button className="arc-btn arc-btn-danger" onClick={p.onStop}>
                     {t('Stop')}
-                </button>
+                </m.Button>
             )}
-        </span>
+        </c.FlexRow>
     );
 }

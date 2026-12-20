@@ -3,12 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
-import { ChatConfig, Slot } from '../config.js';
+import { ChatConfig, Slot, type Slots } from '../config.js';
 import { PromptArea } from '../components/PromptArea.js';
 import { SettingsView } from '../components/SettingsView.js';
 import { LeftSidebar } from '../components/LeftSidebar.js';
 import { ThreadList } from '../components/ThreadList.js';
-import { SELECTION_HIGHLIGHT_SETTING } from '../components/ThreadTranscript.js';
+import { SELECTION_HIGHLIGHT_SETTING, ThreadTranscript } from '../components/ThreadTranscript.js';
 import type { PaneKinds } from '../components/pane-kinds.js';
 import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js';
 import { makeFilePane, makeHtmlPane } from '../core/panes.js';
@@ -63,8 +63,11 @@ describe('AgentChat end-to-end UI', () => {
         const { container } = render(<AgentChat vm={vm} />);
         const textarea = screen.getByRole('textbox', { name: /message/i });
         expect(textarea.closest('.arc-thread-transcript')).toBeTruthy();
+        fireEvent.focus(textarea);
         fireEvent.change(textarea, { target: { value: 'Hi agent' } });
         fireEvent.keyDown(textarea, { key: 'Enter' });
+        // Sending clears the prompt, though it still has the focus
+        expect(textarea).toHaveValue('');
 
         await waitFor(() => {
             expect(screen.getByText('Hello from mock!', { selector: '.arc-md-p' })).toBeInTheDocument();
@@ -114,10 +117,10 @@ describe('AgentChat end-to-end UI', () => {
 
         await waitFor(() => expect(container.querySelectorAll('.x-mark')).toHaveLength(2));
         expect(container.querySelector('.arc-user-bubble .x-mark')).toHaveTextContent('mark');
-        expect(container.querySelector('strong .x-mark')).toHaveTextContent('mark');
+        expect(container.querySelector('.arc-markdown .strong .x-mark')).toHaveTextContent('mark');
         act(() => reveal?.(vm.active!.turns[1].id, 'm-assistant'));
-        expect(scrollIntoView.mock.contexts.at(-1)).toBe(container.querySelector('strong .x-mark'));
-        expect(container.querySelector('strong .x-mark')).toHaveClass('arc-decoration-flash');
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(container.querySelector('.arc-markdown .strong .x-mark'));
+        expect(container.querySelector('.arc-markdown .strong .x-mark')).toHaveClass('arc-decoration-flash');
     });
 
     it('highlights the text selected in the prompt or the transcript, ignoring footnotes', async () => {
@@ -156,7 +159,7 @@ describe('AgentChat end-to-end UI', () => {
 
         // In the transcript, across the footnote, which the highlights leave in place
         prompt.blur();
-        const strong = container.querySelector('strong')!;
+        const strong = container.querySelector('.arc-markdown .strong')!;
         const range = document.createRange();
         range.setStart(strong.querySelector('span')!.firstChild!, 0);
         range.setEnd(strong.nextSibling!, 4);
@@ -212,7 +215,7 @@ describe('AgentChat end-to-end UI', () => {
         const items = container.querySelectorAll('.arc-thread-item');
         fireEvent.contextMenu(items[0]);
 
-        expect(getMenuLabels()).toEqual(['Mark as unread', 'Settle', 'Snooze▸', 'Archive', 'Rename', 'Delete']);
+        expect(getMenuLabels()).toEqual(['Mark as unread', 'Settle', 'Snooze›', 'Archive', 'Rename', 'Delete']);
 
         fireEvent.click(screen.getByRole('menuitem', { name: 'Settle' }));
         await waitFor(() => {
@@ -293,7 +296,9 @@ describe('AgentChat end-to-end UI', () => {
         await vm.archiveThread(archived.id, true);
         vm.active!.setWorkingFolder('/current');
         render(<AgentChat vm={vm} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Show working folders' }));
+        const combo = screen.getByRole('combobox', { name: 'Working folder' });
+        fireEvent.focus(combo);
+        fireEvent.keyDown(combo, { key: 'ArrowDown' });
         await screen.findByRole('option', { name: '/archived' });
         const choices = screen.getAllByRole('option').filter(el => el.closest('[role=listbox]'));
         expect(choices.at(-1)).toHaveTextContent('Browse folder...');
@@ -603,8 +608,8 @@ describe('AgentChat end-to-end UI', () => {
             'Send soon (let thinking finish)',
             'Send immediately (interrupt tool calls)',
         ]);
-        expect(followupBehavior).toHaveValue('queue');
-        fireEvent.change(followupBehavior, { target: { value: 'soon' } });
+        expect(followupBehavior).toHaveDisplayValue('Queue message (send when agent stops)');
+        selectOption(followupBehavior, 'Send soon (let thinking finish)');
         expect(vm.followupMode).toBe('soon');
 
         fireEvent.click(container.querySelector('.arc-thread-item')!);
@@ -784,7 +789,8 @@ describe('AgentChat end-to-end UI', () => {
         expect(screen.getByText(`Chart 3 in ${thread.id}`)).toBeInTheDocument();
         expect(screen.getByRole('tab', { name: /Chart/ })).toHaveAttribute('aria-selected', 'true');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Close Chart' }));
+        // The × of a tab is no button (the Delete key closes the tab too)
+        fireEvent.click(within(screen.getByRole('tab', { name: /Chart/ })).getByTitle('Close'));
         expect(screen.queryByText(`Chart 3 in ${thread.id}`)).toBeNull();
         expect(thread.panes.isOpen('right')).toBe(false);
     });
@@ -1159,8 +1165,7 @@ describe('ThreadList rows', () => {
         expect(getSectionsAndTitles(container)).toEqual(['prompt', 'Settled', 'agent']);
         const snippets = [...container.querySelectorAll('.arc-thread-snippet')];
         expect(snippets.map(snippet => snippet.innerHTML)).toEqual([
-            '<strong>pix</strong> 1', '<strong>pix</strong> 2', '<strong>pix</strong> 4',
-            '<strong>Pix</strong>els: <strong>pix</strong>',
+            `${bold('pix')} 1`, `${bold('pix')} 2`, `${bold('pix')} 4`, `${bold('Pix')}els: ${bold('pix')}`,
         ]);
     });
 
@@ -1186,6 +1191,7 @@ describe('ThreadList rows', () => {
         const vm = await makeVmWithThreads([{ title: 'later' }, { title: 'open' }]);
         const { container } = render(<ThreadList vm={vm} />);
         fireEvent.contextMenu(getThreadRow(container, 'later'));
+        fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Snooze' }));
         const hourItem = screen.getByRole('menuitem', { name: /^1 hour \(/ });
         const before = Date.now();
         fireEvent.click(hourItem);
@@ -1238,15 +1244,18 @@ describe('ThreadList rows', () => {
 
         const { container } = render(<ThreadList vm={vm} />);
         fireEvent.contextMenu(getThreadRow(container, 'a'));
-        const submenu = screen.getByRole('menu', { name: 'Snooze' });
+        fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Snooze' }));
+        const submenu = screen.getAllByRole('menu')[1];
         expect(within(submenu).getAllByRole('menuitem').map(item => item.textContent)).toEqual([
             expect.stringMatching(/^2 hours \(/),
         ]);
 
         fireEvent.change(field, { target: { value: 'someday' } });
         fireEvent.blur(field);
-        expect(screen.getByRole('menuitem', { name: 'Snooze' })).toBeDisabled();
-        expect(screen.queryByRole('menu', { name: 'Snooze' })).toBeNull();
+        const snooze = screen.getByRole('menuitem', { name: 'Snooze' });
+        expect(snooze).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.mouseEnter(snooze);
+        expect(screen.getAllByRole('menu')).toHaveLength(1);
     });
 
     /** Makes a view model of conversations with `metas` (ids `t0`, `t1`...), loaded but with none
@@ -1340,8 +1349,13 @@ function makeWorkerProvider(): InferenceProvider {
 
 /** Gets the labels of the top level of the open context menu. */
 function getMenuLabels(): string[] {
-    const items = [...document.querySelector('.arc-context-menu')!.children];
-    return items.map(item => (item.matches('button') ? item : item.firstElementChild)!.textContent ?? '');
+    const items = [...document.querySelector('.arc-context-menu')!.children].filter(item => item.role === 'menuitem');
+    return items.map(item => item.textContent ?? '');
+}
+
+/** Gets the HTML of `text` in bold, as `m.Span` renders it. */
+function bold(text: string): string {
+    return `<span class="h-Span b">${text}</span>`;
 }
 
 /** Lists the labels of a native select or a popup listbox. */
@@ -1384,5 +1398,98 @@ describe('Slot', () => {
     it('shows nothing for a slot without contents', () => {
         render(<div data-testid="slot"><Slot name="question.footer" /></div>);
         expect(screen.getByTestId('slot').textContent).toBe('');
+    });
+
+    it('shows the slots of the prompt area, transcript, thread list, model picker and settings', async () => {
+        const vm = await startVm({ provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false });
+        const thread = vm.active!;
+        const slots: Slots = {
+            'prompt.above': 'above;', 'prompt.toolbar.start': 'start;', 'prompt.toolbar.end': ';end',
+            'transcript.top': 'top;', 'transcript.bottom': 'bottom;', 'transcript.empty': c => `empty ${c.thread.id};`,
+            'threadList.item': c => `item ${c.meta.title};`, 'settings.top': c => `settings of ${c.vm === vm};`,
+            'modelPicker.footer': 'footer;',
+        };
+        const { container } = render(
+            <ChatConfig slots={slots}>
+                <SettingsView vm={vm} />
+                <ThreadList vm={vm} />
+                <ThreadTranscript thread={thread} />
+                <PromptArea thread={thread} />
+            </ChatConfig>,
+        );
+        const transcript = container.querySelector('.arc-thread-transcript')!;
+        expect(transcript).toHaveTextContent(`empty ${thread.id};`);
+        await act(() => thread.send('Hello'));
+        await waitFor(() => expect(transcript).toHaveTextContent(/^top;.*Reply.*bottom;$/));
+        expect(container.querySelector('.arc-prompt-area')).toHaveTextContent(/^above;/);
+        expect(container.querySelector('.arc-prompt-area-toolbar')).toHaveTextContent(/^start;.*;end$/);
+        expect(container.querySelector('.arc-thread-item')).toHaveTextContent(/item Hello;$/);
+        expect(screen.getByRole('region', { name: 'Settings' })).toHaveTextContent(/^Settingssettings of true;/);
+        fireEvent.click(screen.getByTitle('Model and effort'));
+        expect(screen.getByRole('dialog', { name: 'Model and effort' })).toHaveTextContent(/footer;$/);
+    });
+});
+
+describe('view options', () => {
+    it('hides the model picker of a PromptArea, and its pictures, when asked', async () => {
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore() });
+        const thread = vm.active!;
+        const { unmount } = render(<PromptArea thread={thread} />);
+        expect(screen.getByTitle('Model and effort')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Attach picture' })).toBeInTheDocument();
+        unmount();
+
+        render(<PromptArea thread={thread} showModelPicker={false} allowPictures={false} />);
+        expect(screen.queryByTitle('Model and effort')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Attach picture' })).toBeNull();
+        const picture = new File(['x'], 'a.png', { type: 'image/png' });
+        fireEvent.paste(screen.getByRole('textbox', { name: /message/i }), {
+            clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => picture }], files: [] },
+        });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(thread.draftPictures).toEqual([]);
+    });
+
+    it('shows only the turns that a ThreadTranscript\'s turnFilter accepts, e.g. one at a time', async () => {
+        const vm = await startVm({ provider: makeMockProvider('Reply'), store: makeMemoryStore(), autoTitle: false });
+        const thread = vm.active!;
+        await thread.send('First question');
+        await thread.send('Second question');
+        const indexes: number[] = [];
+        const secondIndex = thread.turns.findIndex(turn => turn.content === 'Second question');
+        const { container, rerender } = render(<ThreadTranscript thread={thread} turnFilter={(turn, index) => {
+            indexes.push(index);
+            return index < secondIndex;
+        }} />);
+        const transcript = container.querySelector('.arc-thread-transcript')!;
+        expect(transcript).toHaveTextContent('First question');
+        expect(transcript).not.toHaveTextContent('Second question');
+        expect(new Set(indexes)).toEqual(new Set(thread.turns.keys()));
+        rerender(<ThreadTranscript thread={thread} turnFilter={(turn, index) => index >= secondIndex} />);
+        expect(transcript).toHaveTextContent('Second question');
+        expect(transcript).not.toHaveTextContent('First question');
+    });
+});
+
+describe('AgentChat slots', () => {
+    it('shows the slots of the sidebars, the toolbars and the bottom tray', async () => {
+        const vm = await startVm({ provider: makeMockProvider(), store: makeMemoryStore(), autoTitle: false });
+        const thread = vm.active!;
+        act(() => {
+            thread.setBottomTrayOpen(true);
+            thread.panes.setOpen('right', true);
+        });
+        const slots: Slots = {
+            'sidebar.top': c => `top of ${c.vm === vm};`, 'sidebar.bottom': 'sidebar bottom;',
+            'settingsToolbar.items': 'settings item;', 'chatToolbar.start': c => `start ${c.thread.id};`,
+            'chatToolbar.end': ';end', 'rightSidebar.top': 'right top;', 'rightSidebarMenu.items': 'menu item;',
+            'bottomTray.toolbar': 'tray tool;',
+        };
+        const { container } = render(<ChatConfig slots={slots}><AgentChat vm={vm} /></ChatConfig>);
+        const sidebar = container.querySelector('.arc-left-sidebar')!;
+        expect(sidebar).toHaveTextContent(/top of true;.*sidebar bottom;settings item;$/);
+        expect(container.querySelector('.arc-chat-toolbar')).toHaveTextContent(new RegExp(`^start ${thread.id};;end$`));
+        expect(container.querySelector('.arc-right-sidebar')).toHaveTextContent(/^right top;.*menu item;/);
+        expect(container.querySelector('.arc-bottom-tray .arc-pane-group-head')).toHaveTextContent('tray tool;');
     });
 });

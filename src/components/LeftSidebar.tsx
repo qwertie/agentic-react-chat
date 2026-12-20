@@ -1,6 +1,8 @@
+import { c, e, m } from '@holders/core/react';
+import type {} from '@holders/html';
 import React, { type ReactNode } from 'react';
 
-import { useChatConfig } from '../config.js';
+import { Slot, useChatConfig } from '../config.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
 import type { ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive } from '../reactivity.js';
@@ -28,28 +30,29 @@ export const LeftSidebar = reactive(function LeftSidebar(p: LeftSidebarProps) {
     const catalog = vm.catalog;
     const { icons } = useChatConfig();
     return (
-        <aside {...makePartProps(p, 'arc-left-sidebar')} aria-label={t('Conversations')}>
-            <div className="arc-left-sidebar-head">
-                <input
+        <c.Div {...makePartProps(p, 'arc-left-sidebar')} role="complementary" aria-label={t('Conversations')}>
+            <c.Div className="arc-left-sidebar-head">
+                <e.TextBox
                     className="arc-thread-search"
-                    type="search"
-                    value={catalog.searchQuery}
+                    value={{ get: () => catalog.searchQuery, set: query => void catalog.setSearchQuery(query) }}
                     placeholder={t('Search chats...')}
-                    aria-label={t('Search chats')}
-                    onChange={e => void catalog.setSearchQuery(e.target.value)}
+                    label={t('Search chats')}
+                    labelPlacement="none"
+                    htmlInput={{ type: 'search' }}
                 />
-                <button
-                    type="button"
+                <m.Button
                     className="arc-icon-btn"
                     title={t('New chat')}
                     aria-label={t('New chat')}
                     onClick={() => void vm.newThread()}
                 >
                     {icons.newChat}
-                </button>
-            </div>
+                </m.Button>
+            </c.Div>
+            <Slot name="sidebar.top" context={{ vm }} />
             <ThreadList vm={vm} plugins={p.plugins} />
+            <Slot name="sidebar.bottom" context={{ vm }} />
             {p.toolbar ?? <SettingsToolbar vm={vm} />}
-        </aside>
+        </c.Div>
     );
 });

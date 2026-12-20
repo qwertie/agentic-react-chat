@@ -15,56 +15,14 @@ import { describe, expect, it } from 'vitest';
 /** Files that still render HTML elements outside <c.Html>, while ARC moves onto @holders. Remove a
  *  file from this list once it is head-neutral; the list must end up empty. */
 const NOT_YET_HEAD_NEUTRAL = new Set<string>([
-    'components/AgentChat.tsx',
-    'components/BottomTray.tsx',
-    'components/ChatToolbar.tsx',
-    'components/ContextMeter.tsx',
-    'components/ConversationArea.tsx',
-    'components/FileEditorTab.tsx',
-    'components/FolderCombo.tsx',
-    'components/FollowupQueue.tsx',
-    'components/FreshRightSidebarMenu.tsx',
-    'components/HtmlSidebar.tsx',
-    'components/LeftSidebar.tsx',
-    'components/ModelPicker.tsx',
-    'components/ModelSettings.tsx',
-    'components/PaneGroup.tsx',
-    'components/PromptArea.tsx',
-    'components/SearchTab.tsx',
-    'components/SettingControls.tsx',
-    'components/SettingsToolbar.tsx',
-    'components/SettingsView.tsx',
-    'components/SubagentTab.tsx',
-    'components/ThreadList.tsx',
-    'components/ThreadTranscript.tsx',
-    'components/WorkspaceFilesPanel.tsx',
-    'components/pane-kinds.tsx',
-    'config.tsx',
-    'layout/Draggable.tsx',
-    'layout/OverhangSplitPane.tsx',
-    'layout/SplitPane.tsx',
-    'output/BlockGutter.tsx',
-    'output/FootnoteRef.tsx',
-    'output/InlineHtmlFrame.tsx',
-    'output/MarginNotes.tsx',
-    'output/MarkdownTable.tsx',
-    'output/MarkdownView.tsx',
-    'output/QuestionCard.tsx',
-    'output/SubagentHeader.tsx',
-    'output/ToolCallCard.tsx',
-    'output/turn-renderers.tsx',
-    'plugins/housekeeping-plugin.tsx',
-    'widgets/BlockList.tsx',
-    'widgets/InfoTip.tsx',
-    'widgets/Tabs.tsx',
-    'widgets/TerminalView.tsx',
-    'widgets/Toggle.tsx',
 ]);
 
 const srcFolder = fileURLToPath(new URL('..', import.meta.url));
 
 describe('head neutrality', () => {
     const files = listTsxFiles(srcFolder);
+    // testpack runs the tests against the packed library, without its sources
+    it.skipIf(files.length > 0)('needs the library sources', () => {});
     it.each(files)('%s renders HTML elements only inside <c.Html>', file => {
         const offenses = findHtmlElementsOutsideHtmlBlocks(join(srcFolder, file));
         if (NOT_YET_HEAD_NEUTRAL.has(file)) {

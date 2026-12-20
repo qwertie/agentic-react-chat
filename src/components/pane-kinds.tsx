@@ -1,3 +1,4 @@
+import { c } from '@holders/core/react';
 import React from 'react';
 
 import type { FileEditorRenderProps } from '../config.js';
@@ -63,7 +64,7 @@ export function makeDefaultPaneKinds(options: DefaultPaneKindsOptions = {}): Pan
                     onOpenFile={path => thread.panes.open(makeFilePane(path, getBaseName(path), data))}
                     onOpenHtml={path => thread.panes.open(makeHtmlPane(path, getBaseName(path), data))} />
             ) : (
-                <div className="arc-error" style={{ margin: 10 }}>{t('No workspace configured.')}</div>
+                <c.Div className="arc-error" style={{ margin: 10 }}>{t('No workspace configured.')}</c.Div>
             );
         },
         subagent: (pane, thread) => (

@@ -1,3 +1,4 @@
+import { c, m } from '@holders/core/react';
 import React, { useEffect, useMemo, useState } from 'react';
 
 import { useChatConfig, type FileEditorRenderProps } from '../config.js';
@@ -10,7 +11,7 @@ import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
 import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive } from '../reactivity.js';
-import { cx } from '../styles.js';
+import { cx, makePartProps } from '../styles.js';
 import type { TerminalBackend } from '../terminals/terminal-types.js';
 import { themeProps, type ChatTheme } from '../theme.js';
 import { t } from '../translation.js';
@@ -138,7 +139,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
         }),
         [p.renderFileEditor, p.fileContextActions, p.paneKinds],
     );
-    const shellProps = themeProps(p.theme ?? config.theme, cx('arc-shell', p.className), p.style);
+    const shellProps = makePartProps(themeProps(p.theme ?? config.theme, cx('arc-shell', p.className), p.style));
     const views: ConversationAreaProps['views'] = {
         chat: chatThread => (
             <ThreadTranscript
@@ -154,7 +155,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
                     chatThread.workingFolder))}
                 header={<ChatToolbar thread={chatThread} />}
                 footer={(
-                    <div className="arc-prompt-area-dock">
+                    <c.Div className="arc-prompt-area-dock">
                         {p.renderFollowups
                             ? p.renderFollowups(<FollowupQueue thread={chatThread} />)
                             : <FollowupQueue thread={chatThread} />}
@@ -164,7 +165,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
                             onOpenWorkspaceFiles={() => chatThread.panes.open(
                                 makeWorkspaceFilesPane(t('Workspace files'), chatThread.workingFolder))}
                         />
-                    </div>
+                    </c.Div>
                 )}
             />
         ),
@@ -192,10 +193,9 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
     );
 
     return (
-        <div {...shellProps}>
-            <div className="arc-sidebar-toggle-anchor">
-                <button
-                    type="button"
+        <c.Div {...shellProps}>
+            <c.Div className="arc-sidebar-toggle-anchor">
+                <m.Button
                     className="arc-icon-btn"
                     aria-label={sidebarOpen ? t('Hide sidebar') : t('Show sidebar')}
                     aria-expanded={sidebarOpen}
@@ -203,8 +203,8 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
                     onClick={() => setSidebarOpen(open => !open)}
                 >
                     {config.icons.sidebarToggle}
-                </button>
-            </div>
+                </m.Button>
+            </c.Div>
 
             {sidebarOpen ? (
                 <SplitPane primary="left" size={p.leftWidth ?? 240} minSize={170} maxSize={420}>
@@ -217,7 +217,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
             ) : (
                 mainPane
             )}
-        </div>
+        </c.Div>
     );
 
     function handleOpenSettings() {

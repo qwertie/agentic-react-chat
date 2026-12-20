@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
+import { initUi } from '@holders/core/react';
+import { htmlHead } from '@holders/html';
 
 const { AgentChat, darkTheme, themeToCssVars, makeMemoryStore, makeOpenAIProvider } = await import('agentic-react-chat');
 const { mobxReactivityAdapter } = await import('agentic-react-chat/mobx');
@@ -16,6 +18,7 @@ assert.ok(themeToCssVars(darkTheme)['--arc-bg'], 'themes should produce --arc-* 
 assert.equal(typeof makeHarnessHost([makeClaudeCodeHarness(), makeCodexHarness()]).serve, 'function',
     'harness-node should load without starting Claude Code or Codex');
 
+initUi({ heads: htmlHead });
 const html = renderToString(createElement(AgentChat, {
     provider: makeOpenAIProvider({ baseUrl: 'http://127.0.0.1:8080/v1', model: 'test' }),
     store: makeMemoryStore(),

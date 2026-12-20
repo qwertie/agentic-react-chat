@@ -1,3 +1,4 @@
+import { c, m } from '@holders/core/react';
 import React from 'react';
 
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
@@ -20,27 +21,25 @@ export const FollowupQueue = reactive(function FollowupQueue(p: FollowupQueuePro
         return null;
     }
     return (
-        <div {...makePartProps(p, 'arc-followups')}>
+        <c.Div {...makePartProps(p, 'arc-followups')}>
             {thread.followups.map(followup => (
-                <div key={followup.id} className="arc-followup">
+                <c.Div key={followup.id} className="arc-followup">
                     <UserMessageContent text={followup.text} pictures={followup.pictures} />
-                    <div className="arc-followup-actions">
-                        <button type="button" className="arc-btn"
-                            onClick={() => thread.editFollowup(followup.id)}>
+                    <c.Div className="arc-followup-actions">
+                        <m.Button className="arc-btn" onClick={() => thread.editFollowup(followup.id)}>
                             {t('Edit')}
-                        </button>
-                        <button type="button" className="arc-btn" aria-pressed={followup.soon}
+                        </m.Button>
+                        <m.Button className="arc-btn" aria-pressed={followup.soon}
                             onClick={() => thread.setFollowupSoon(followup.id, !followup.soon)}>
                             {t('Send soon')}
-                            <span className="arc-followup-check" aria-hidden="true">{followup.soon ? '✓' : ''}</span>
-                        </button>
-                        <button type="button" className="arc-btn"
-                            onClick={() => thread.interruptWithFollowup(followup.id)}>
+                            <m.Span className="arc-followup-check" aria-hidden>{followup.soon ? '✓' : ''}</m.Span>
+                        </m.Button>
+                        <m.Button className="arc-btn" onClick={() => thread.interruptWithFollowup(followup.id)}>
                             {t('Interrupt')}
-                        </button>
-                    </div>
-                </div>
+                        </m.Button>
+                    </c.Div>
+                </c.Div>
             ))}
-        </div>
+        </c.Div>
     );
 });

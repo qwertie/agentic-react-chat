@@ -1,3 +1,4 @@
+import { c, e, m } from '@holders/core/react';
 import { Marked } from 'marked';
 import React, { type ReactNode } from 'react';
 
@@ -265,39 +266,39 @@ export function makeHousekeepingPlugin(options: HousekeepingOptions = {}): ToolP
         const chosenKey = `${ctx.threadId}:${result.key}`;
         return (
             <InfoTip variant="error">
-                <span className="arc-hk-tip">
-                    <span>{ctx.hasEarlierTurns ? t('Not found in the loaded turns.') : t('Not found.')}</span>
-                    {closestText && <span>{t('Closest: "{text}"', { text: closestText })}</span>}
+                <c.FlexCol className="arc-hk-tip" gap={4}>
+                    <m.Span>{ctx.hasEarlierTurns ? t('Not found in the loaded turns.') : t('Not found.')}</m.Span>
+                    {closestText && <m.Span>{t('Closest: "{text}"', { text: closestText })}</m.Span>}
                     {closestText && (
-                        <label className="arc-hk-tip-option">
-                            <input type="checkbox" checked={result.isClosestChosen} onChange={() => {
-                                const next = new Set(chosen.closest);
-                                if (!next.delete(chosenKey)) {
-                                    next.add(chosenKey);
-                                }
-                                chosen.closest = next;
-                            }} />
-                            {t('Mark closest instead')}
-                        </label>
+                        <e.CheckBox className="arc-hk-tip-option" label={t('Mark closest instead')} labelAfter
+                            value={{ get: () => result.isClosestChosen, set: toggleClosest }} />
                     )}
-                    <span className="arc-hk-tip-buttons">
-                        <button type="button" className="arc-btn" onClick={() => ctx.send(closestText
+                    <c.FlexRow className="arc-hk-tip-buttons" gap={6}>
+                        <m.Button className="arc-btn" onClick={() => ctx.send(closestText
                             ? t('(Housekeeping) I couldn\'t find "{quote}" in the conversation; the closest text is '
                                 + '"{closest}". Please repeat that housekeeping line, quoting exactly.',
                             { quote: result.quote.text, closest: closestText })
                             : t('(Housekeeping) I couldn\'t find "{quote}" in the conversation. Please repeat that '
                                 + 'housekeeping line, quoting exactly.', { quote: result.quote.text }))}>
                             {t('Ask agent to try again')}
-                        </button>
+                        </m.Button>
                         {ctx.hasEarlierTurns && (
-                            <button type="button" className="arc-btn" onClick={() => void ctx.loadEarlierTurns()}>
+                            <m.Button className="arc-btn" onClick={() => void ctx.loadEarlierTurns()}>
                                 {t('Load earlier turns')}
-                            </button>
+                            </m.Button>
                         )}
-                    </span>
-                </span>
+                    </c.FlexRow>
+                </c.FlexCol>
             </InfoTip>
         );
+
+        function toggleClosest() {
+            const next = new Set(chosen.closest);
+            if (!next.delete(chosenKey)) {
+                next.add(chosenKey);
+            }
+            chosen.closest = next;
+        }
     }
 }
 
@@ -479,14 +480,14 @@ function renderFootnote(ctx: TranscriptDecorationContext, mark: Mark): ReactNode
         <FootnoteRef label={KIND_LABELS[result.line.kind]}
             onClick={() => ctx.reveal(result.turn.id, getQuoteId(result))}
             renderNote={() => (
-                <span className="arc-hk-note">
-                    <span>{lineText}</span>
-                    {count > 1 && <span>{t('Match {n} of {count}', { n: index + 1, count })}</span>}
+                <c.FlexCol className="arc-hk-note" gap={4}>
+                    <m.Span>{lineText}</m.Span>
+                    {count > 1 && <m.Span>{t('Match {n} of {count}', { n: index + 1, count })}</m.Span>}
                     {result.quote.replacement !== undefined && (
-                        <span>{t('Originally: "{text}"', { text: original })}</span>
+                        <m.Span>{t('Originally: "{text}"', { text: original })}</m.Span>
                     )}
-                    {result.isClosestChosen && <span>{t('The closest text to what was quoted')}</span>}
-                </span>
+                    {result.isClosestChosen && <m.Span>{t('The closest text to what was quoted')}</m.Span>}
+                </c.FlexCol>
             )} />
     );
 }
@@ -504,7 +505,7 @@ function getQuoteId(result: QuoteResult): string {
 function renderCodeSpans(text: string): ReactNode {
     return text.split(/(`[^`]+`)/).map((piece, i) => (
         piece.startsWith('`') && piece.endsWith('`') && piece.length > 1
-            ? <code key={i} className="arc-codespan">{piece.slice(1, -1)}</code>
+            ? <m.Span key={i} class="code" className="arc-codespan">{piece.slice(1, -1)}</m.Span>
             : piece
     ));
 }

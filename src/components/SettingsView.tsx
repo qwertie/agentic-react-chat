@@ -1,6 +1,8 @@
+import type {} from '@holders/html';
+import { c, m } from '@holders/core/react';
 import React, { useId, useState, type ReactNode } from 'react';
 
-import { useChatConfig } from '../config.js';
+import { Slot, useChatConfig } from '../config.js';
 import type { FollowupMode } from '../core/ActiveConversation.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
@@ -94,28 +96,29 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
     const selected = tabs.some(tab => tab.id === selectedId) ? selectedId : (tabs[0]?.id ?? GENERAL_SETTINGS_TAB);
 
     return (
-        <section {...makePartProps(p, 'arc-settings')} aria-label={t('Settings')}>
-            <div className="arc-settings-head">
-                <h2 className="arc-settings-title">{t('Settings')}</h2>
+        <c.Div {...makePartProps(p, 'arc-settings')} role="region" aria-label={t('Settings')}>
+            <c.Div className="arc-settings-head">
+                <c.Div className="arc-settings-title" role="heading" aria-level={2}>{t('Settings')}</c.Div>
                 {vm.canGoBack && (
-                    <button type="button" className="arc-icon-btn" title={t('Close settings')}
-                        aria-label={t('Close settings')} onClick={() => void vm.goBack()}>
+                    <m.Button className="arc-icon-btn" title={t('Close settings')} aria-label={t('Close settings')}
+                        onClick={() => void vm.goBack()}>
                         {icons.close}
-                    </button>
+                    </m.Button>
                 )}
-            </div>
+            </c.Div>
+            <Slot name="settings.top" context={{ vm }} />
             {tabs.length > 1 && (
                 <Tabs tabs={tabs} selectedId={selected} onSelect={setSelectedId} ariaLabel={t('Settings')}
                     getPanelId={getPanelId} />
             )}
             {/* Hidden panels stay mounted, keeping their state, e.g. a text field being edited */}
             {tabs.map(tab => (
-                <div key={tab.id} id={getPanelId(tab.id)} role={tabs.length > 1 ? 'tabpanel' : undefined}
-                    className="arc-settings-panel" hidden={tab.id !== selected}>
+                <c.Div key={tab.id} id={getPanelId(tab.id)} role={tabs.length > 1 ? 'tabpanel' : undefined}
+                    className="arc-settings-panel" style={tab.id === selected ? undefined : { display: 'none' }}>
                     {tab.content}
-                </div>
+                </c.Div>
             ))}
-        </section>
+        </c.Div>
     );
 
     function getPanelId(tabId: string) {

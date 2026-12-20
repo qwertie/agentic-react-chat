@@ -1,3 +1,4 @@
+import { c } from '@holders/core/react';
 import React, { useEffect } from 'react';
 
 import type { ArcViewModel } from '../core/ArcViewModel.js';
@@ -25,13 +26,13 @@ export const SubagentTab = reactive(function SubagentTab(p: SubagentTabProps) {
     const agent = meta?.agent;
     const parent = meta?.parentId === undefined ? undefined : p.vm.findThread(meta.parentId);
     return (
-        <div className={cx('arc-subagent-tab', p.className)}>
+        <c.Div className={cx('arc-subagent-tab', p.className)}>
             {agent && (
-                <div className="arc-subagent-tab-header" title={t("Only the subagent's report reaches the agent")}>
+                <c.Div className="arc-subagent-tab-header" title={t("Only the subagent's report reaches the agent")}>
                     <SubagentHeader agent={agent} onStop={parent && (() => parent.stopAgent(agent.id))} />
-                </div>
+                </c.Div>
             )}
             {thread && <ThreadTranscript thread={thread} emptyState={t('No messages yet')} />}
-        </div>
+        </c.Div>
     );
 });

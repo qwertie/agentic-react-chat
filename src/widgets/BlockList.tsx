@@ -1,8 +1,10 @@
-import { TreeListCore, type TreeItem } from 'datatable-tree';
+import { c, m } from '@holders/core/react';
+import type {} from '@holders/html';
+import { TreeListCore } from 'datatable-tree';
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Observer } from '../reactivity.js';
-import { cx } from '../styles.js';
+import { cx, makePartProps } from '../styles.js';
 import { t } from '../translation.js';
 
 /** One item of a `BlockList`, drawn by the renderer of its `kind`. A block with `children` is a
@@ -100,9 +102,11 @@ const SCROLL_STEP_MS = 50;
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 /** A scrolling list of blocks of any kinds, drawn by plugins, as a tree whose groups the user can
- *  collapse. It renders only the blocks near the viewport (where the browser can tell), follows
- *  new content while scrolled to the bottom, and loads earlier blocks when scrolled to the top.
- *  It knows nothing of what the blocks are: see e.g. `decomposeTurns` for a conversation's. */
+ *  collapse. On heads that render HTML, it renders only the blocks near the viewport (where the
+ *  browser can tell), follows new content while scrolled to the bottom, and loads earlier blocks
+ *  when scrolled to the top; other heads render every visible block in a `c.Scroller`, with a
+ *  button that loads earlier blocks. It knows nothing of what the blocks are: see e.g.
+ *  `decomposeTurns` for a conversation's. */
 export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const stickToBottomRef = useRef(true);
@@ -164,50 +168,63 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
         return () => observer.disconnect();
     });
 
-    return (
-        <div ref={scrollRef} className={cx('arc-block-list', p.className)} style={p.style} onScroll={handleScroll}>
+    const loadEarlierButton = p.hasEarlier && p.onLoadEarlier && (
+        <m.Button className="arc-btn arc-load-earlier" onClick={() => void loadEarlier()}>
+            {p.loadEarlierLabel ?? t('Load earlier')}
+        </m.Button>
+    );
+    const fallback = (
+        <c.Scroller {...makePartProps({ className: p.className, style: p.style }, 'arc-block-list')}>
             {p.header}
-            {p.hasEarlier && p.onLoadEarlier && (
-                <button type="button" className="arc-btn arc-load-earlier" onClick={() => void loadEarlier()}>
-                    {p.loadEarlierLabel ?? t('Load earlier')}
-                </button>
-            )}
-            {p.blocks.length === 0 ? p.emptyState : (
-                <TreeListCore<Block, string>
-                    list={[...p.blocks]}
-                    getChildren={block => (block.children ? [...block.children] : undefined)}
-                    getKey={block => block.key}
-                    getSelKey={block => block.key}
-                    selMode="noSelect"
-                    expandedParents={expandedKeys}
-                    renderTreeIndent={renderNoIndent}
-                    onClickItem={() => 'abort'}
-                    itemProps={node => ({
-                        className: cx('arc-list-block', `arc-list-block-${node.item.kind}`, node.item.className),
-                        style: { alignItems: 'stretch' },
-                        noPadding: true,
-                    })}
-                    virtualize={{
-                        height: block => plugins.estimateHeight?.(block as B) ?? DEFAULT_HEIGHT,
-                        margin: VIRTUAL_MARGIN_PX,
-                        containerRef: scrollRef as React.RefObject<HTMLDivElement>,
-                    }}
-                    renderItem={node => (
-                        // TreeListCore draws rows in its own components, which aren't reactive
-                        <Observer>{() => renderBlock(node)}</Observer>
-                    )}
-                />
-            )}
+            {loadEarlierButton}
+            {p.blocks.length === 0 ? p.emptyState
+                : <BlockRows blocks={p.blocks} depth={0} isExpanded={key => expandedKeys.has(key)}
+                    renderBlock={(block, depth) => renderBlock(block as B, depth)} />}
             {p.footer}
-        </div>
+        </c.Scroller>
     );
 
-    function renderBlock(node: TreeItem<Block>): ReactNode {
-        const block = node.item as B;
+    return (
+        <c.Html fallback={fallback}>
+            <div ref={scrollRef} className={cx('arc-block-list', p.className)} style={p.style} onScroll={handleScroll}>
+                {p.header}
+                {loadEarlierButton}
+                {p.blocks.length === 0 ? p.emptyState : (
+                    <TreeListCore<Block, string>
+                        list={[...p.blocks]}
+                        getChildren={block => (block.children ? [...block.children] : undefined)}
+                        getKey={block => block.key}
+                        getSelKey={block => block.key}
+                        selMode="noSelect"
+                        expandedParents={expandedKeys}
+                        renderTreeIndent={renderNoIndent}
+                        onClickItem={() => 'abort'}
+                        itemProps={node => ({
+                            className: cx('arc-list-block', `arc-list-block-${node.item.kind}`, node.item.className),
+                            style: { alignItems: 'stretch' },
+                            noPadding: true,
+                        })}
+                        virtualize={{
+                            height: block => plugins.estimateHeight?.(block as B) ?? DEFAULT_HEIGHT,
+                            margin: VIRTUAL_MARGIN_PX,
+                            containerRef: scrollRef as React.RefObject<HTMLDivElement>,
+                        }}
+                        renderItem={node => (
+                            // TreeListCore draws rows in its own components, which aren't reactive
+                            <Observer>{() => renderBlock(node.item as B, node.depth)}</Observer>
+                        )}
+                    />
+                )}
+                {p.footer}
+            </div>
+        </c.Html>
+    );
+
+    function renderBlock(block: B, depth: number): ReactNode {
         const isExpanded = expandedKeys.has(block.key);
         const renderer = plugins.renderers[block.kind as B['kind']] as BlockRenderer<B, C> | undefined;
         const row: BlockRowState = {
-            depth: node.depth,
+            depth,
             isExpanded,
             setExpanded: expanded => setExpanded(block, expanded),
         };
@@ -215,7 +232,11 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
         for (const annotator of plugins.annotators ?? []) {
             content = annotator.annotate(content, block, context);
         }
-        return <div className="arc-list-block-content" data-block-key={block.key}>{content}</div>;
+        return (
+            <c.Div className="arc-list-block-content" htmlDiv={{ ['data-block-key' as string]: block.key }}>
+                {content}
+            </c.Div>
+        );
     }
 
     function setExpanded(block: B, expanded: boolean) {
@@ -307,6 +328,28 @@ export function BlockList<B extends Block, C>(p: BlockListProps<B, C>) {
             });
         }
     }
+}
+
+/** Renders `blocks` and the children of the expanded ones, for heads without TreeListCore. */
+function BlockRows(p: {
+    blocks: readonly Block[];
+    depth: number;
+    isExpanded(key: string): boolean;
+    renderBlock(block: Block, depth: number): ReactNode;
+}) {
+    return (
+        <>
+            {p.blocks.map(block => (
+                <React.Fragment key={block.key}>
+                    <c.Div className={cx('arc-list-block', `arc-list-block-${block.kind}`, block.className)}>
+                        <Observer>{() => p.renderBlock(block, p.depth)}</Observer>
+                    </c.Div>
+                    {block.children && p.isExpanded(block.key) && <BlockRows {...p} blocks={block.children}
+                        depth={p.depth + 1} />}
+                </React.Fragment>
+            ))}
+        </>
+    );
 }
 
 function findExpandedKeys(blocks: readonly Block[], overrides: ReadonlyMap<string, boolean>): string[] {

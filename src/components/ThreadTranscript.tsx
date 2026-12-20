@@ -1,6 +1,7 @@
+import { c } from '@holders/core/react';
 import React, { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
-import { useChatConfig } from '../config.js';
+import { Slot, useChatConfig } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { DECORATION_AFTER_CLASS } from '../output/MarkdownView.js';
 import { makeRepeatDetector } from '../output/repeat-detector.js';
@@ -45,6 +46,10 @@ export interface ThreadTranscriptProps extends PartStyle {
     /** Content pinned to the bottom of the scroll area (e.g. the `PromptArea`), sharing the
      *  transcript's margins so a scrollbar never overlaps it. */
     footer?: ReactNode;
+    /** Shows only the turns for which it returns true (default: all), e.g. one turn at a time in a
+     *  wizard. `index` is the turn's index in the conversation (`ThreadViewModel.firstTurnIndex`
+     *  plus its index in `turns`). Decorators still see every loaded turn. */
+    turnFilter?(turn: ChatTurn, index: number): boolean;
 }
 
 const DEFAULT_PLUGINS = makeTurnPlugins();
@@ -103,16 +108,20 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
         send: text => void thread.send(text),
     });
 
+    const turnFilter = p.turnFilter;
+    const shownTurns = turnFilter ? turns.filter((turn, i) => turnFilter(turn, thread.firstTurnIndex + i)) : turns;
+    // Streaming and retrying concern the last turn, so they don't apply to a filter that hides it
+    const showsLastTurn = shownTurns.at(-1) === turns.at(-1);
     const blocks = decomposeTurns({
-        turns,
-        isStreaming,
-        canRetry: !isReadOnly && !isStreaming,
+        turns: shownTurns,
+        isStreaming: isStreaming && showsLastTurn,
+        canRetry: !isReadOnly && !isStreaming && showsLastTurn,
         annotations: thread.annotations,
         describeModel,
     });
     shownRef.current = { decorations, blocks };
     const basePlugins = p.plugins ?? DEFAULT_PLUGINS;
-    const lastIndex = turns.length - 1;
+    const lastIndex = shownTurns.length - 1;
     const plugins = useMemo<BlockPlugins<TurnBlock, TurnRenderContext>>(() => ({
         ...basePlugins,
         // The last turn always renders, as it changes while the agent works
@@ -152,9 +161,14 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
                 }
                 thread.setBlockAnnotation(block.turn.id, block.annotationKey, { collapsed: !expanded });
             }}
-            header={p.header}
-            footer={p.footer}
-            emptyState={<div className="arc-empty-state">{p.emptyState ?? t('Start a conversation')}</div>}
+            header={<>{p.header}<Slot name="transcript.top" context={{ thread }} /></>}
+            footer={<><Slot name="transcript.bottom" context={{ thread }} />{p.footer}</>}
+            emptyState={(
+                <>
+                    <c.Div className="arc-empty-state">{p.emptyState ?? t('Start a conversation')}</c.Div>
+                    <Slot name="transcript.empty" context={{ thread }} />
+                </>
+            )}
             hasEarlier={thread.hasEarlierTurns}
             onLoadEarlier={() => thread.loadEarlierTurns()}
             loadEarlierLabel={t('Load earlier turns')}

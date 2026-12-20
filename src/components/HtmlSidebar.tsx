@@ -1,3 +1,6 @@
+import type { StyleProperties } from '@holders/core/css';
+import { c, m } from '@holders/core/react';
+import type {} from '@holders/html';
 import React, { useEffect, useState } from 'react';
 
 import { reactive } from '../reactivity.js';
@@ -59,60 +62,65 @@ export const HtmlSidebar = reactive(function HtmlSidebar(p: HtmlSidebarProps) {
     }, [p.path, p.workingFolder, p.workspace, refreshNonce]);
 
     return (
-        <div className="arc-file-editor arc-html-sidebar">
-            <div className="arc-file-editor-head arc-html-head">
-                <span className="arc-html-path" title={p.path} style={pathStyle}>
+        <c.Div className="arc-file-editor arc-html-sidebar">
+            <c.Div className="arc-file-editor-head arc-html-head">
+                <m.Span className="arc-html-path" title={p.path} style={pathStyle}>
                     {p.path}
-                </span>
-                <button
-                    type="button"
+                </m.Span>
+                <m.Button
                     className="arc-btn"
                     disabled={state.loading}
                     onClick={() => setRefreshNonce(n => n + 1)}
                 >
                     {t('Refresh')}
-                </button>
-            </div>
+                </m.Button>
+            </c.Div>
 
             {state.loading && (
-                <div className="arc-html-status" style={statusStyle}>
+                <c.Div className="arc-html-status" style={statusStyle}>
                     {t('Loading preview...')}
-                </div>
+                </c.Div>
             )}
 
             {!state.loading && state.error && (
-                <div className="arc-error" style={panelErrorStyle}>
+                <c.Div className="arc-error" style={panelErrorStyle}>
                     {state.error}
-                </div>
+                </c.Div>
             )}
 
             {!state.loading && !state.error && (
-                <iframe
-                    className="arc-html-frame"
-                    sandbox="allow-scripts"
-                    srcDoc={state.html}
-                    src={state.html === undefined ? state.url : undefined}
-                    title={p.title ?? p.path}
-                />
+                <c.Html fallback={(
+                    <c.Div className="arc-html-status" style={statusStyle}>
+                        {t('HTML previews can be shown only in a browser.')}
+                    </c.Div>
+                )}>
+                    <iframe
+                        className="arc-html-frame"
+                        sandbox="allow-scripts"
+                        srcDoc={state.html}
+                        src={state.html === undefined ? state.url : undefined}
+                        title={p.title ?? p.path}
+                    />
+                </c.Html>
             )}
-        </div>
+        </c.Div>
     );
 });
 
-const pathStyle: React.CSSProperties = {
+const pathStyle: StyleProperties = {
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     minWidth: 0,
 };
 
-const statusStyle: React.CSSProperties = {
+const statusStyle: StyleProperties = {
     padding: 12,
     fontSize: getScaledFontSize(0.929),
     color: 'var(--arc-text-muted)',
 };
 
-const panelErrorStyle: React.CSSProperties = {
+const panelErrorStyle: StyleProperties = {
     margin: 10,
 };
 

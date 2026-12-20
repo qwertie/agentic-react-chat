@@ -61,6 +61,8 @@ export * from './output/InlineHtmlFrame.js';
 export * from './output/MarginNotes.js';
 export * from './output/MarkdownView.js';
 export * from './output/MarkdownTable.js';
+export * from './output/PlainTable.js';
+export * from './output/Preformatted.js';
 export * from './output/ToolCallCard.js';
 export * from './output/QuestionCard.js';
 export * from './output/SubagentHeader.js';

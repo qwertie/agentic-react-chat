@@ -1,5 +1,8 @@
-import React, { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type {} from '@holders/html';
+import { c, m } from '@holders/core/react';
+import React, { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 
+import { Slot } from '../config.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { reactive } from '../reactivity.js';
 import { cx } from '../styles.js';
@@ -17,7 +20,8 @@ export interface ModelPickerProps {
  *  default model (`ModelCatalog.getDefaultModel`), and choosing a model chooses its default
  *  effort level (`ThreadViewModel.setModel`). Above the lists, it tells how the chosen harness is
  *  billed (`ModelCatalog.getBilling`), if known. The popup keeps its width and its right edge, which
- *  is next to the Send button, so it doesn't move as choices change. */
+ *  is next to the Send button, so it doesn't move as choices change. Its keyboard navigation, and
+ *  closing it when the focus leaves it, work on HTML heads only. */
 export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     const thread = p.thread;
     const models = thread.vm.models;
@@ -54,67 +58,64 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     const label = efforts.length > 0 ? `${modelLabel} · ${getEffortLabel(thread.effort)}` : modelLabel;
 
     return (
-        <div className="arc-model-picker" onKeyDown={onKeyDown} onBlur={e => {
-            if (!e.currentTarget.contains(e.relatedTarget)) {
-                setOpen(false);
-            }
-        }}>
-            <button ref={buttonRef} type="button" className="arc-select arc-model-picker-btn" aria-haspopup="dialog"
-                aria-expanded={open} title={t('Model and effort')} onClick={toggle}>
+        <c.Div className="arc-model-picker" htmlDiv={{ onKeyDown, onBlur }}>
+            <m.Button className="arc-select arc-model-picker-btn" aria-haspopup="dialog" aria-expanded={open}
+                title={t('Model and effort')} onClick={toggle} htmlButton={{ ref: buttonRef }}>
                 {label} ▾
-            </button>
+            </m.Button>
             {open && (
-                <div className="arc-model-popup" role="dialog" aria-label={t('Model and effort')}
-                    ref={popupRef}>
+                <c.Div className="arc-model-popup" role="dialog" aria-label={t('Model and effort')}
+                    htmlDiv={{ ref: popupRef }}>
                     {billing && billingText && (
-                        <div className={cx('arc-model-popup-billing', `arc-billing-${billing.kind}`)}>
+                        <c.Div className={cx('arc-model-popup-billing', `arc-billing-${billing.kind}`)}>
                             {billingText}
                             {canSignIn && (
-                                <button type="button" className="arc-model-popup-sign-in" onClick={signIn}>
+                                <m.Button className="arc-model-popup-sign-in" onClick={signIn}>
                                     {t('Sign in')}
-                                </button>
+                                </m.Button>
                             )}
-                        </div>
+                        </c.Div>
                     )}
-                    <div className="arc-model-popup-lists">
+                    <c.Div className="arc-model-popup-lists">
                         {harnesses.length > 1 && (
-                            <div className="arc-model-popup-list arc-model-popup-harnesses" role="listbox"
+                            <c.Div className="arc-model-popup-list arc-model-popup-harnesses" role="listbox"
                                 aria-label={t('Harness')}>
                                 {harnesses.map(harness => renderOption(harness.id,
                                     <HarnessIcon harness={harness} />, harness === thread.harness,
                                     () => chooseHarness(harness), getHarnessTitle(harness)))}
-                            </div>
+                            </c.Div>
                         )}
                         {choices.length > 1 && (
-                            <div className="arc-model-popup-list arc-model-popup-models" role="listbox"
+                            <c.Div className="arc-model-popup-list arc-model-popup-models" role="listbox"
                                 aria-label={t('Model')}>
                                 {choices.filter(choice => choice.harness === thread.harness).map(choice => (
                                     renderOption(choice.key, choice.label, choice.key === currentKey,
                                         () => thread.setModel(choice.model, choice.harness.id), choice.label)))}
-                            </div>
+                            </c.Div>
                         )}
                         {efforts.length > 0 ? (
-                            <div className="arc-model-popup-list arc-model-popup-efforts" role="listbox"
+                            <c.Div className="arc-model-popup-list arc-model-popup-efforts" role="listbox"
                                 aria-label={t('Effort')}>
                                 {efforts.map(effort => renderOption(effort ?? '', getEffortLabel(effort),
                                     effort === thread.effort, () => {
                                         thread.setEffort(effort);
                                         close();
                                     }))}
-                            </div>
-                        ) : choices.length > 1 && <div className="arc-model-popup-list arc-model-popup-efforts" />}
-                    </div>
-                </div>
+                            </c.Div>
+                        ) : choices.length > 1 && <c.Div className="arc-model-popup-list arc-model-popup-efforts" />}
+                    </c.Div>
+                    <Slot name="modelPicker.footer" context={{ thread }} />
+                </c.Div>
             )}
-        </div>
+        </c.Div>
     );
 
     function renderOption(key: string, content: ReactNode, selected: boolean, choose: () => void, title?: string) {
         return (
-            <div key={key} role="option" aria-selected={selected} tabIndex={selected ? 0 : -1} title={title}
-                aria-label={title} className="arc-model-popup-option" onClick={choose}>
+            <c.Div key={key} role="option" aria-selected={selected} title={title} aria-label={title}
+                className="arc-model-popup-option" onClick={choose} htmlDiv={{ tabIndex: selected ? 0 : -1 }}>
                 {content}
-            </div>
+            </c.Div>
         );
     }
 
@@ -153,6 +154,12 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
 
     /** Escape closes the popup; in it, Up and Down move within a list, Left and Right move to the
      *  chosen option of the adjacent list, and Enter or Space chooses. */
+    function onBlur(e: FocusEvent<HTMLDivElement>) {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
+            setOpen(false);
+        }
+    }
+
     function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
         const option = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[role=option]') : null;
         const list = option?.closest('[role=listbox]');
@@ -176,16 +183,22 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     }
 });
 
-/** Shows `AgentHarness.icon`, or else the initials of the harness's name. */
+/** Shows `AgentHarness.icon` (on HTML heads), or else the initials of the harness's name. */
 export function HarnessIcon(p: { harness: AgentHarness }) {
     const icon = p.harness.icon;
-    return icon?.trimStart().startsWith('<svg')
-        ? <span className="arc-harness-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon }} />
-        : icon
-        ? <img className="arc-harness-icon" src={icon} alt="" />
-        : <span className="arc-harness-icon arc-harness-initials" aria-hidden="true">
+    const initials = (
+        <m.Span className="arc-harness-icon arc-harness-initials" aria-hidden="true">
             {getInitials(getHarnessName(p.harness))}
-        </span>;
+        </m.Span>
+    );
+    return icon ? <c.Html fallback={initials}>{renderHarnessIconHtml(icon)}</c.Html> : initials;
+}
+
+/** Renders a harness's icon: SVG markup or the URL of a picture. */
+function renderHarnessIconHtml(icon: string) {
+    return icon.trimStart().startsWith('<svg')
+        ? <span className="arc-harness-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon }} />
+        : <img className="arc-harness-icon" src={icon} alt="" />;
 }
 
 /** Describes how a harness is billed, e.g. "Claude Max · me@example.com" or "Billed per token:

@@ -19,6 +19,11 @@ storage and translation.
   Node, SSR, and vitest can load the library without a CSS bundler.
 - **Explicit `.js` extensions** on all relative imports (enforced by `tsconfig.build.json` with
   `moduleResolution: "nodenext"`).
+- **Built on @holders** (`D:\holders`, vendored in `vendor/holders`): components render widgets from
+  its registries (`c.Div`, `m.Span`, `m.Button`, `e.TextArea`...) so that ARC runs on every head,
+  React Native included; HTML elements appear only inside `<c.Html>` (enforced by
+  `src/tests/head-neutral.test.ts`). See `docs/holders-port.md`. Apps insert their own elements
+  through slots (`ChatConfig`'s `slots`, `components/slot-names.ts`).
 - **Pluggable reactivity** via `ReactivityAdapter` + `reactive()` + `makeReactiveState`/`box` +
   `holders`, with zero hard state-library dependencies and optional `./legend` and `./mobx`
   subpaths. State lives in boxes that `reactive()` components track, so view models never notify
@@ -118,6 +123,10 @@ at the lowest level that fits.
 
 ## Releasing
 
+0. While `package.json` depends on `file:vendor/holders/*.tgz`, ARC cannot be published: npm users
+   could not install those, and bundling them would give the app and ARC separate copies of
+   holders' widget registries. Publish `@holders/core` and `@holders/html` first, then depend on
+   their npm versions (and drop `vendor/` and `scripts/vendor-holders.mjs`).
 1. `git pull`, then check that `npm test`, `npm run typecheck`, `npm run build` and
    `npm run testpack` all pass.
 2. Bump with `npm version <minor|patch> --no-git-tag-version` (while 0.x: minor for new

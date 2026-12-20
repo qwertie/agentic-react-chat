@@ -1,7 +1,9 @@
 import '@testing-library/jest-dom/vitest';
+import { initUi } from '@holders/core/react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SettingToggle } from '../components/SettingControls.js';
 import { computeOverhangGeometry, OverhangSplitPane } from '../layout/OverhangSplitPane.js';
 import { SplitPane } from '../layout/SplitPane.js';
 import { legendReactivityAdapter } from '../adapters/legend-adapter.js';
@@ -81,6 +83,19 @@ describe('placePopover', () => {
 });
 
 describe('OverhangSplitPane & SplitPane', () => {
+    it('Regression_2026_12_native_split skips browser focus listeners on other heads', () => {
+        initUi({ heads: { rendersHtml: false } });
+        const addListener = vi.spyOn(window, 'addEventListener');
+        try {
+            render(<OverhangSplitPane rightOpen left="ChatPane" right="RightPane" />);
+            expect(addListener.mock.calls.some(([event]) => event === 'blur')).toBe(false);
+        } finally {
+            cleanup();
+            addListener.mockRestore();
+            initUi({ heads: { rendersHtml: true } });
+        }
+    });
+
     it('brings clicked pane to front without resizing', () => {
         const onFocus = vi.fn();
         render(
@@ -110,6 +125,11 @@ describe('OverhangSplitPane & SplitPane', () => {
 });
 
 describe('styles, theme, and reactivity', () => {
+    it('Regression_2026_12_native_toggle names a setting switch independently of HTML labels', () => {
+        render(<SettingToggle label="Group by folder" checked={false} onChange={() => {}} />);
+        expect(screen.getByRole('switch')).toHaveAttribute('aria-label', 'Group by folder');
+    });
+
     it('appends className by default and replaces only when replaceClass is true', () => {
         expect(makePartProps({ className: 'extra' }, 'arc-root').className).toBe('arc-root extra');
         expect(makePartProps({ className: 'only', replaceClass: true }, 'arc-root').className).toBe('only');

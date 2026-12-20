@@ -1,6 +1,7 @@
+import { c, m } from '@holders/core/react';
 import React, { type ReactNode } from 'react';
 
-import { useChatConfig } from '../config.js';
+import { Slot, useChatConfig } from '../config.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
 import { reactive } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
@@ -27,8 +28,7 @@ export const SettingsToolbar = reactive(function SettingsToolbar(p: SettingsTool
     const items = (
         <>
             {p.onOpenSettings && (
-                <button
-                    type="button"
+                <m.Button
                     className="arc-icon-btn"
                     title={t('Settings')}
                     aria-label={t('Settings')}
@@ -36,10 +36,9 @@ export const SettingsToolbar = reactive(function SettingsToolbar(p: SettingsTool
                     onClick={p.onOpenSettings}
                 >
                     {icons.settings}
-                </button>
+                </m.Button>
             )}
-            <button
-                type="button"
+            <m.Button
                 className="arc-icon-btn arc-back-btn"
                 title={t('Back')}
                 aria-label={t('Back')}
@@ -47,12 +46,13 @@ export const SettingsToolbar = reactive(function SettingsToolbar(p: SettingsTool
                 onClick={() => void vm.goBack()}
             >
                 {icons.back}
-            </button>
+            </m.Button>
         </>
     );
     return (
-        <div {...makePartProps(p, 'arc-settings-toolbar')}>
+        <c.Div {...makePartProps(p, 'arc-settings-toolbar')}>
             {p.renderItems ? p.renderItems(items) : items}
-        </div>
+            <Slot name="settingsToolbar.items" context={{ vm }} />
+        </c.Div>
     );
 });
