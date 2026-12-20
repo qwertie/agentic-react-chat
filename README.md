@@ -72,17 +72,28 @@ model that runs entirely in your browser.
   swatches), right-margin notes-to-self (`⛛` -> `✓`), and whole-thread repeated-phrase detection.
 - **Focus-aware `OverhangSplitPane`:** Middle chat and right tabbed panel each keep a preferred
   quasi-minimum width, overhanging on narrow windows and surfacing on click without resizing.
+- **Any holders head:** components render `@holders` widgets (`c.Div`, `m.Button`, `e.TextArea`...)
+  rather than HTML elements, and HTML-only features (iframes, terminals, floats) sit in `c.Html`
+  with fallbacks for other heads. Slots (`ChatConfig`'s `slots`, `<Slot>`) let apps insert their
+  own elements in about two dozen places, in `AgentChat` or in views assembled from its parts.
 - **Pluggable reactivity, theming, storage, tab bars, and translation:** Works with plain React,
-  Legend-State (`agentic-react-chat/legend`), or MobX (`agentic-react-chat/mobx`); CSS-variable
+  Legend-State (`agentic-react-chat/legend`), or MobX (`agentic-react-chat/mobx`), through
+  `@holders`' reactivity adapter (`installReactivityAdapter`); CSS-variable
   themes (`lightTheme`, `darkTheme`, `autoTheme`); windowed `ThreadStore` with search and rewind;
   `t()` asks the translators you install with `setTranslators()` (any translation system, such as
-  Strataq's `t` or `makeTranslator()` over a `TranslationMap`), and `setLanguage()` tells plugins
+  Strataq's `t` or `makeTranslator()` over a `TranslationMap`; shared with `@holders`), and `setLanguage()` tells plugins
   the user's language.
 
 ## Quick start
 
+ARC renders through the widgets of [@holders](https://github.com/qwertie/holders), so that it can
+run on any of its heads (HTML in browsers, React Native, ...): install a head once at startup with
+`initUi`. (`@holders` is not on npm yet, so ARC carries it in `vendor/holders`.)
+
 ```tsx
 import 'agentic-react-chat/chat.css';
+import { initUi } from '@holders/core/react';
+import { htmlHead } from '@holders/html';
 import {
     AgentChat, autoTheme, makeOpenAIProvider, makeQuestionPlugin, makeHtmlPreviewPlugin,
 } from 'agentic-react-chat';
@@ -94,6 +105,8 @@ const provider = makeOpenAIProvider({
     // Optional: models offered in the PromptArea's model picker, or 'fetch' to ask the server
     models: ['my-model', { id: 'my-big-model', name: 'Big', efforts: ['low', 'high'] }],
 });
+
+initUi({ heads: htmlHead });
 
 export function App() {
     return (
@@ -200,7 +213,7 @@ app.post('/store', express.json({ limit: '50mb' }), async (req, res) => {
 | `agentic-react-chat/chat.css` | Default greenfield stylesheet (`.arc-*`, `--arc-*`) |
 | `agentic-react-chat/web-sandbox` | `makeBrowserWorkspacePlugin` (IndexedDB VFS + lazy QuickJS worker) |
 | `agentic-react-chat/legend` | `legendReactivityAdapter` for `@legendapp/state` |
-| `agentic-react-chat/mobx` | `mobxReactivityAdapter` for `mobx` + `mobx-react` |
+| `agentic-react-chat/mobx` | `mobxReactivityAdapter` for `mobx` + `mobx-react-lite` |
 | `agentic-react-chat/harness-node` | Node only: Claude Code and Codex harnesses, `makeHarnessHost`, `makeTerminalHost`, `makeFileStore` |
 
 ## Developing

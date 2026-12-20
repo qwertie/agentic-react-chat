@@ -61,6 +61,25 @@
     box-sizing: border-box;
 }
 
+/* ARC's elements are @holders widgets (h-Button, h-Div, h-Span...), styled by the HTML head's
+ * default style sheet in CSS layers. ARC's rules are unlayered, so they win wherever both set a
+ * property; these resets (with no specificity, thanks to :where) remove the rest of the head's look
+ * from ARC's own widgets, those with an arc- class, so that only ARC's rules style them. */
+:where(.h-Button[class*="arc-"]) {
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font: inherit;
+}
+
+:where(.h-FlexRow[class*="arc-"], .h-FlexCol[class*="arc-"]) {
+    gap: 0;
+    align-items: normal;
+}
+
 /* Persistent top-left sidebar toggle button anchored at fixed coordinates inside .arc-shell */
 .arc-sidebar-toggle-anchor {
     position: absolute;
