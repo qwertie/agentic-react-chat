@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo, type ReactNode } from 'react';
+import React, { createContext, Fragment, useContext, useMemo, type ReactNode } from 'react';
 
 import type { ChatTheme } from './theme.js';
 import type {
@@ -64,6 +64,42 @@ export interface ChatConfigValue {
     /** How often text that arrived since the last Markdown render appears, as fading-in plain
      *  text (default: 100 ms). */
     streamSpanIntervalMs?: number;
+    /** The app's own elements, by the name of the slot (`Slot`) where components show them. A
+     *  nested `ChatConfig` adds its slots' contents after those of outer ones. */
+    slots?: Slots;
+}
+
+/** The context that each slot gives its contents, by slot name. Modules that render a `Slot` add
+ *  its name here by declaration merging (see `components/slot-names.ts` for ARC's own slots), and
+ *  apps can add slots of their own the same way. */
+export interface SlotContexts {}
+
+/** What a slot shows: elements, or a function of the slot's context that returns them. */
+export type SlotContent<C> = ReactNode | ((context: C) => ReactNode);
+
+/** Contents of slots by name, for `ChatConfigValue.slots`. */
+export type Slots = { [K in keyof SlotContexts]?: SlotContent<SlotContexts[K]> | readonly SlotContent<SlotContexts[K]>[] };
+
+/** Props of `Slot`: its name and, unless it is empty, its context. */
+export type SlotProps<K extends keyof SlotContexts> = { name: K }
+    & ({} extends SlotContexts[K] ? { context?: SlotContexts[K] } : { context: SlotContexts[K] });
+
+/** A place where apps insert their own elements: shows the contents that the ambient
+ *  `ChatConfig`s give for the slot `name` (`ChatConfigValue.slots`), or nothing. */
+export function Slot<K extends keyof SlotContexts>(p: SlotProps<K>) {
+    const contents = useContext(ChatConfigContext).slots?.[p.name];
+    if (contents === undefined) {
+        return null;
+    }
+    const context = (p.context ?? {}) as SlotContexts[K];
+    const list: readonly SlotContent<SlotContexts[K]>[] = Array.isArray(contents) ? contents : [contents];
+    return (
+        <>
+            {list.map((content, i) => (
+                <Fragment key={i}>{typeof content === 'function' ? content(context) : content}</Fragment>
+            ))}
+        </>
+    );
 }
 
 export const ChatConfigContext = createContext<ChatConfigValue>({});
@@ -89,10 +125,11 @@ export function ChatConfig(p: ChatConfigValue & { children: ReactNode }) {
         ...((p.markdownRenderers || outer.markdownRenderers) && {
             markdownRenderers: { ...outer.markdownRenderers, ...p.markdownRenderers },
         }),
+        ...(p.slots && { slots: mergeSlots(outer.slots, p.slots) }),
     }), [
         outer, p.theme, p.icons, p.harnessIcons, p.markdownRenderers, p.outputPlugins,
         p.decorators, p.renderPaneTabs, p.renderFileEditor, p.fileContextActions,
-        p.streamRenderIntervalMs, p.streamSpanIntervalMs,
+        p.streamRenderIntervalMs, p.streamSpanIntervalMs, p.slots,
     ]);
     return <ChatConfigContext.Provider value={merged}>{p.children}</ChatConfigContext.Provider>;
 }
@@ -104,6 +141,15 @@ export function useChatConfig(): Omit<ChatConfigValue, 'icons'> & { icons: Requi
         ...config,
         icons: { ...defaultIcons, ...config.icons },
     };
+}
+
+/** Adds the contents of `inner`'s slots after those of `outer`. */
+function mergeSlots(outer: Slots | undefined, inner: Slots): Slots {
+    const merged: Record<string, unknown> = { ...outer };
+    for (const [name, content] of Object.entries(inner)) {
+        merged[name] = name in merged ? [merged[name], content].flat() : content;
+    }
+    return merged as Slots;
 }
 
 function svgIcon(paths: ReactNode, size = 16, viewSize = 24) {

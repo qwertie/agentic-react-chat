@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChat } from '../components/AgentChat.js';
+import { ChatConfig, Slot } from '../config.js';
 import { PromptArea } from '../components/PromptArea.js';
 import { SettingsView } from '../components/SettingsView.js';
 import { LeftSidebar } from '../components/LeftSidebar.js';
@@ -1366,3 +1367,22 @@ function selectOption(select: HTMLElement, label: string): void {
     const option = within(select).getByRole('option', { name: label });
     fireEvent.change(select, { target: { value: option.getAttribute('value') } });
 }
+
+describe('Slot', () => {
+    it('shows the contents of every ambient ChatConfig, outer first, calling functions with its context', () => {
+        const meta = { id: 't1', title: 'Hello' } as ThreadMeta;
+        render(
+            <ChatConfig slots={{ 'threadList.item': 'outer;', 'question.footer': 'unrelated' }}>
+                <ChatConfig slots={{ 'threadList.item': [c => `inner ${c.meta.title};`, 'last'] }}>
+                    <div data-testid="slot"><Slot name="threadList.item" context={{ meta }} /></div>
+                </ChatConfig>
+            </ChatConfig>,
+        );
+        expect(screen.getByTestId('slot').textContent).toBe('outer;inner Hello;last');
+    });
+
+    it('shows nothing for a slot without contents', () => {
+        render(<div data-testid="slot"><Slot name="question.footer" /></div>);
+        expect(screen.getByTestId('slot').textContent).toBe('');
+    });
+});

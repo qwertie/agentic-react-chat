@@ -80,6 +80,7 @@ export * from './plugins/idle-time-plugin.js';
 export * from './plugins/section-plugins.js';
 export * from './plugins/snooze-plugin.js';
 
+export type {} from './components/slot-names.js';
 export * from './components/LeftSidebar.js';
 export * from './components/ThreadList.js';
 export * from './components/SettingsToolbar.js';
