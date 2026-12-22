@@ -1,4 +1,4 @@
-import { c, m } from '@holders/core/react';
+import { c, m } from '@loyc/hydra/react';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
 import { t } from '../translation.js';

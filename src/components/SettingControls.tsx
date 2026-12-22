@@ -1,5 +1,5 @@
-import type {} from '@holders/html';
-import { c, e, getNodeText, m } from '@holders/core/react';
+import type {} from '@loyc/hydra-html';
+import { c, e, getNodeText, m } from '@loyc/hydra/react';
 import React, { useEffect, useId, useState, type ReactNode } from 'react';
 
 import { cx } from '../styles.js';
@@ -33,13 +33,15 @@ export function SettingRow(p: SettingRowProps) {
         <c.Div className={cx('arc-setting', p.className)}>
             {(p.label || p.description || p.info || p.hint) && (
                 <c.Div className="arc-setting-text">
-                    <m.Span className="arc-setting-label">
+                    <c.Div className="arc-setting-label">
                         {p.label && (
                             // A click on an HTML label works its control
-                            <c.Html fallback={p.label}><label htmlFor={p.controlId}>{p.label}</label></c.Html>
+                            <c.Html fallback={<m.Span>{p.label}</m.Span>}>
+                                <label htmlFor={p.controlId}>{p.label}</label>
+                            </c.Html>
                         )}
                         {p.info && <InfoTip>{p.info}</InfoTip>}
-                    </m.Span>
+                    </c.Div>
                     {p.description && <m.Span className="arc-setting-description">{p.description}</m.Span>}
                     {p.hint && <m.Span className="arc-setting-hint">{p.hint}</m.Span>}
                 </c.Div>

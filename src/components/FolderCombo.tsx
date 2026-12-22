@@ -1,5 +1,5 @@
-import type { Holder } from '@holders/core';
-import { e } from '@holders/core/react';
+import type { Holder } from '@loyc/hydra';
+import { e } from '@loyc/hydra/react';
 import React, { useState } from 'react';
 
 import { reactive } from '../reactivity.js';

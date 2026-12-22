@@ -1394,7 +1394,7 @@ function getMenuLabels(): string[] {
 
 /** Gets the HTML of `text` in bold, as `m.Span` renders it. */
 function bold(text: string): string {
-    return `<span class="h-Span b">${text}</span>`;
+    return `<b class="h-Span b">${text}</b>`;
 }
 
 /** Lists the labels of a native select or a popup listbox. */

@@ -1,5 +1,5 @@
-import type { Holder } from '@holders/core';
-import { c, m, ScrollerContext } from '@holders/core/react';
+import type { Holder } from '@loyc/hydra';
+import { c, m, ScrollerContext } from '@loyc/hydra/react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 

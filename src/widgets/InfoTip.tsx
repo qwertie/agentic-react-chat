@@ -1,4 +1,4 @@
-import { m, s } from '@holders/core/react';
+import { m, s } from '@loyc/hydra/react';
 import React, { type ReactNode } from 'react';
 
 import { cx } from '../styles.js';
@@ -14,7 +14,7 @@ export interface InfoTipProps {
 }
 
 /** An ⓘ icon that shows help in a bubble while it (or the bubble) is hovered or focused, e.g.
- *  `<InfoTip>Shown in a bubble.</InfoTip>`: `m.InfoTip` from `@holders/core/react`, with an error
+ *  `<InfoTip>Shown in a bubble.</InfoTip>`: `m.InfoTip` from `@loyc/hydra/react`, with an error
  *  variant. */
 export function InfoTip(p: InfoTipProps) {
     const isError = p.variant === 'error';

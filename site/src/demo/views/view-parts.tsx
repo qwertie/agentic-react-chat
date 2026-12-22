@@ -1,5 +1,6 @@
+import { c } from '@loyc/hydra/react';
 import {
-    cx, FollowupQueue, PromptArea, themeProps, ThreadTranscript, useChatConfig, type ArcViewModel,
+    FollowupQueue, PromptArea, ThreadTranscript, useShellProps, type ArcViewModel,
     type PromptAreaProps, type ThreadTranscriptProps, type ThreadViewModel,
 } from 'agentic-react-chat';
 import type { ReactNode } from 'react';
@@ -16,8 +17,8 @@ export interface DemoViewProps {
 /** The root of a view assembled from ARC's parts: an `arc-shell` in the ambient `ChatConfig`'s
  *  theme, as `AgentChat` makes. */
 export function ViewShell(p: { className: string; children?: ReactNode }) {
-    const config = useChatConfig();
-    return <div {...themeProps(config.theme, cx('arc-shell demo-view', p.className))}>{p.children}</div>;
+    const shellProps = useShellProps({ className: `demo-view ${p.className}` });
+    return <c.Div {...shellProps}>{p.children}</c.Div>;
 }
 
 /** A conversation's transcript with a prompt area pinned under it, as in `AgentChat`, and
@@ -36,11 +37,11 @@ export function ChatPane(p: {
             emptyState={p.gate}
             turnFilter={p.turnFilter}
             footer={(
-                <div className="arc-prompt-area-dock">
+                <c.Div className="arc-prompt-area-dock">
                     <FollowupQueue thread={p.thread} />
                     {p.abovePrompt}
                     <PromptArea thread={p.thread} placeholder={p.placeholder} {...p.promptProps} />
-                </div>
+                </c.Div>
             )}
         />
     );

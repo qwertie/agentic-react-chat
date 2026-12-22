@@ -1,22 +1,23 @@
 import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
-import { initUi, m } from '@holders/core/react';
-import { htmlHead } from '@holders/html';
+import { initUi, m, useClipboard } from '@loyc/hydra/react';
+import { htmlHead } from '@loyc/hydra-html';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ArcViewModel, makeMemorySettingsStorage, makeMemoryStore } from 'agentic-react-chat';
 
 import { DemoControls } from './DemoControls.js';
-import { getDefaultSettings, useDemoSettings } from './demo-settings.js';
+import { getDefaultSettings, useDemoSettings, type WidgetSetId } from './demo-settings.js';
 import { LiveDemo } from './LiveDemo.js';
 import { CustomerServiceView } from './views/CustomerServiceView.js';
 import { DefaultView } from './views/DefaultView.js';
 import { PROJECTS, ProjectsView } from './views/ProjectsView.js';
 import { WizardView } from './views/WizardView.js';
-import { useWidgetSet } from './widget-sets.js';
+import { DEMO_THEMES } from './themes.js';
+import { useWidgetSet, WidgetStage } from './widget-sets.js';
 
-vi.mock('@holders/html-3d', () => {
+vi.mock('@loyc/hydra-html-3d', () => {
     throw new Error('Stage download failed');
 });
 
@@ -119,6 +120,71 @@ describe('Homepage demo', () => {
         await waitFor(() => expect(screen.getByRole('button')).toHaveClass('MuiButton-root'), { timeout: 15000 });
     });
 
+    it.each(['native', 'terminal'] as const)('shows the same conversation in the %s set, beside HTML controls',
+        async set => {
+            stubLayoutApis();
+            const vm = await startVm();
+            await vm.active!.send('Which head is this?');
+            const { container, rerender } = render(<Demo vm={vm} wanted={set} />);
+            const chat = () => container.querySelector('.chat')!;
+            expect(chat().querySelector('.arc-shell')).not.toBeNull();
+            await waitFor(() => expect(container.querySelector(`.set-${set}`)).toHaveTextContent('A reply.'),
+                { timeout: 15000 });
+            expect(chat()).toHaveTextContent('Which head is this?');
+            expect(chat().querySelector('.arc-shell, .h-Button')).toBeNull();
+            expect(screen.getByRole('button', { name: 'Page button' })).toHaveClass('h-Button');
+            await act(() => vm.active!.send('And now?'));
+            await waitFor(() => expect(chat()).toHaveTextContent('And now?'));
+
+            rerender(<Demo vm={vm} wanted="html" />);
+            expect(chat().querySelector('.arc-shell')).toHaveTextContent('And now?');
+            await vm.dispose();
+        }, 20000);
+
+    it('Bug_2026_12_NativeClipboard copies text through the browser in the Native demo', async () => {
+        stubLayoutApis();
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+        function CopyButton() {
+            const clipboard = useClipboard();
+            return <m.Button onClick={() => clipboard.writeText('Copied text')}>Copy text</m.Button>;
+        }
+        function Widgets() {
+            const { set } = useWidgetSet('native');
+            return <div key={set} data-set={set}>
+                <WidgetStage set={set} theme={DEMO_THEMES.default.light}><CopyButton /></WidgetStage>
+            </div>;
+        }
+        try {
+            const { container } = render(<Widgets />);
+            await waitFor(() => expect(container.querySelector('[data-set=native]')).not.toBeNull());
+            fireEvent.click(screen.getByRole('button', { name: 'Copy text' }));
+            expect(writeText).toHaveBeenCalledWith('Copied text');
+        } finally {
+            Reflect.deleteProperty(navigator, 'clipboard');
+        }
+    });
+
+    it('keeps the controls usable while the terminal shows the chat', async () => {
+        stubLayoutApis();
+        vi.stubGlobal('IntersectionObserver', class {
+            observe() {}
+            disconnect() {}
+        });
+        localStorage.setItem('arc-site-demo-settings', JSON.stringify({ widgets: 'terminal', easterEggs: true }));
+        const { container } = render(<LiveDemo />);
+        const terminal = await screen.findByRole('application', { name: /Terminal/ }, { timeout: 15000 });
+        await waitFor(() => expect(terminal).toHaveTextContent('Load Falcon'));
+        for (const view of ['Wizard', 'Projects', 'Customer Service']) {
+            fireEvent.click(screen.getByRole('radio', { name: view }));
+            const text = { Wizard: 'Start over', Projects: 'Project Barbarosa' }[view] ?? 'Chat with us!';
+            await waitFor(() => expect(container.querySelector('.demo-terminal')).toHaveTextContent(text));
+        }
+        fireEvent.click(screen.getByRole('radio', { name: 'HTML widgets' }));
+        expect(container.querySelector('.demo-terminal')).toBeNull();
+        expect(container.querySelector('.fake-co')).toBeInTheDocument();
+    }, 20000);
+
     it('Regression_2026_12_8 falls back to HTML and reports a failed 3D widget download', async () => {
         const { result } = renderHook(() => useWidgetSet('3d'));
         await waitFor(() => expect(result.current.error).toBeTruthy());
@@ -212,6 +278,33 @@ describe('Homepage demo', () => {
         expect(screen.getByRole('button', { name: /Load Falcon/ })).toBeInTheDocument();
     });
 });
+
+/** The demo's chat in a widget set, beside a button of the page. */
+function Demo(p: { vm: ArcViewModel; wanted: WidgetSetId }) {
+    const { set } = useWidgetSet(p.wanted);
+    return (
+        <div key={set} className={`set-${set}`}>
+            <m.Button>Page button</m.Button>
+            <div className="chat">
+                <WidgetStage set={set} theme={DEMO_THEMES.default.light}>
+                    <DefaultView vm={p.vm} gate="Model gate" placeholder="Message" />
+                </WidgetStage>
+            </div>
+        </div>
+    );
+}
+
+/** Stubs what jsdom lacks of the APIs that tell about layout. */
+function stubLayoutApis() {
+    class Observer {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    }
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal('ResizeObserver', Observer);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(700);
+}
 
 /** Opens the customer-service chat if its launcher is showing. */
 function openChatIfCollapsed() {

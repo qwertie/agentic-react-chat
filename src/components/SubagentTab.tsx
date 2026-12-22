@@ -1,4 +1,4 @@
-import { c } from '@holders/core/react';
+import { c } from '@loyc/hydra/react';
 import React, { useEffect } from 'react';
 
 import type { ArcViewModel } from '../core/ArcViewModel.js';

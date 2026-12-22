@@ -72,8 +72,8 @@
     "legend-state"
   ],
   "dependencies": {
-    "@holders/core": "file:vendor/holders/holders-core-1.0.0.tgz",
-    "@holders/html": "file:vendor/holders/holders-html-0.1.0.tgz",
+    "@loyc/hydra": "^0.5.0",
+    "@loyc/hydra-html": "^0.5.0",
     "datatable-tree": "^0.1.1",
     "marked": "^15.0.0"
   },
@@ -128,11 +128,12 @@
     "@anthropic-ai/sdk": "^1.20.0",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@holders/html-3d": "file:vendor/holders/holders-html-3d-0.1.0.tgz",
-    "@holders/html-mui": "file:vendor/holders/holders-html-mui-0.1.0.tgz",
-    "@holders/native": "file:vendor/holders/holders-native-0.1.0.tgz",
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
     "@legendapp/state": "3.0.0-beta.48",
+    "@loyc/hydra-html-3d": "^0.5.0",
+    "@loyc/hydra-html-mui": "^0.5.0",
+    "@loyc/hydra-native": "^0.5.0",
+    "@loyc/hydra-tui": "^0.5.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@mui/material": "^9.6.0",
     "@testing-library/dom": "^10.4.1",

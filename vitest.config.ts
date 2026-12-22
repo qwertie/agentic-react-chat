@@ -14,6 +14,7 @@ const alias = existsSync(entryPoint)
     }
     : {};
 const nativeTests = 'src/tests/native/**/*.test.{ts,tsx}';
+const terminalTests = 'src/tests/terminal/**/*.test.{ts,tsx}';
 
 export default defineConfig({
     test: {
@@ -24,25 +25,22 @@ export default defineConfig({
                     name: 'html',
                     environment: 'jsdom',
                     include: ['src/**/*.test.{ts,tsx}'],
-                    exclude: [...configDefaults.exclude, nativeTests],
+                    exclude: [...configDefaults.exclude, nativeTests, terminalTests],
                     setupFiles: ['src/tests/setup.ts'],
                 },
             },
             ...makeNativeProjectIfInstalled(),
+            ...makeTerminalProjectIfInstalled(),
         ],
     },
     resolve: { alias },
 });
 
-/** The React Native head's tests, which run with react-native-web in jsdom, as in holders. They
- *  need the devDependencies `@holders/native` and `react-native-web`, which `npm run testpack`
+/** The React Native head's tests, which run with react-native-web in jsdom, as in Hydra. They
+ *  need the devDependencies `@loyc/hydra-native` and `react-native-web`, which `npm run testpack`
  *  leaves out, so the project exists only where they are installed. */
 function makeNativeProjectIfInstalled(): TestProjectInlineConfiguration[] {
-    const require = createRequire(import.meta.url);
-    try {
-        require.resolve('@holders/native');
-        require.resolve('react-native-web');
-    } catch {
+    if (!areInstalled('@loyc/hydra-native', 'react-native-web')) {
         return [];
     }
     return [{
@@ -61,7 +59,30 @@ function makeNativeProjectIfInstalled(): TestProjectInlineConfiguration[] {
             include: [nativeTests],
             setupFiles: ['src/tests/native/setup.ts'],
             // Vite must resolve these packages' own imports of react-native with the aliases above.
-            server: { deps: { inline: ['@holders/native', 'react-native-svg'] } },
+            server: { deps: { inline: ['@loyc/hydra-native', 'react-native-svg'] } },
         },
     }];
+}
+
+/** The terminal head's tests, which need the devDependency `@loyc/hydra-tui`. */
+function makeTerminalProjectIfInstalled(): TestProjectInlineConfiguration[] {
+    return areInstalled('@loyc/hydra-tui') ? [{
+        extends: true,
+        test: {
+            name: 'terminal',
+            environment: 'node',
+            include: [terminalTests],
+            setupFiles: ['src/tests/terminal/setup.ts'],
+        },
+    }] : [];
+}
+
+function areInstalled(...packages: string[]): boolean {
+    const require = createRequire(import.meta.url);
+    try {
+        packages.forEach(name => require.resolve(name));
+        return true;
+    } catch {
+        return false;
+    }
 }

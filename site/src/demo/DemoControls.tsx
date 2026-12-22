@@ -1,4 +1,4 @@
-import { e } from '@holders/core/react';
+import { e } from '@loyc/hydra/react';
 import { reactive } from 'agentic-react-chat';
 
 import { FEATURES, MODES, THEMES, VIEWS, WIDGET_SETS, type DemoSettings, type FeatureId } from './demo-settings.js';

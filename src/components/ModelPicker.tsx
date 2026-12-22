@@ -1,5 +1,5 @@
-import type {} from '@holders/html';
-import { c, m } from '@holders/core/react';
+import type {} from '@loyc/hydra-html';
+import { c, m, type WidgetKeyEvent } from '@loyc/hydra/react';
 import React, { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 
 import { Slot } from '../config.js';
@@ -58,7 +58,7 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     const label = efforts.length > 0 ? `${modelLabel} · ${getEffortLabel(thread.effort)}` : modelLabel;
 
     return (
-        <c.Div className="arc-model-picker" htmlDiv={{ onKeyDown, onBlur }}>
+        <c.Div className="arc-model-picker" onKeyDown={closeOnEscape} htmlDiv={{ onKeyDown: moveInLists, onBlur }}>
             <m.Button className="arc-select arc-model-picker-btn" aria-haspopup="dialog" aria-expanded={open}
                 title={t('Model and effort')} onClick={toggle} htmlButton={{ ref: buttonRef }}>
                 {label} ▾
@@ -113,7 +113,7 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
     function renderOption(key: string, content: ReactNode, selected: boolean, choose: () => void, title?: string) {
         return (
             <c.Div key={key} role="option" aria-selected={selected} title={title} aria-label={title}
-                className="arc-model-popup-option" onClick={choose} htmlDiv={{ tabIndex: selected ? 0 : -1 }}>
+                className={cx('arc-model-popup-option', selected && 'arc-selected')} onClick={choose} htmlDiv={{ tabIndex: selected ? 0 : -1 }}>
                 {content}
             </c.Div>
         );
@@ -152,21 +152,26 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
         buttonRef.current?.focus();
     }
 
-    /** Escape closes the popup; in it, Up and Down move within a list, Left and Right move to the
-     *  chosen option of the adjacent list, and Enter or Space chooses. */
     function onBlur(e: FocusEvent<HTMLDivElement>) {
         if (!e.currentTarget.contains(e.relatedTarget)) {
             setOpen(false);
         }
     }
 
-    function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    function closeOnEscape(e: WidgetKeyEvent) {
+        if (e.key === 'Escape' && open) {
+            close();
+            e.preventDefault();
+        }
+    }
+
+    /** In the popup, Up and Down move within a list, Left and Right move to the chosen option of the
+     *  adjacent list, and Enter or Space chooses (only on HTML heads, for now). */
+    function moveInLists(e: KeyboardEvent<HTMLDivElement>) {
         const option = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[role=option]') : null;
         const list = option?.closest('[role=listbox]');
         const lists = [...e.currentTarget.querySelectorAll<HTMLElement>('[role=listbox]')];
-        if (e.key === 'Escape' && open) {
-            close();
-        } else if (option && list && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        if (option && list && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             const options = [...list.querySelectorAll<HTMLElement>('[role=option]')];
             options[options.indexOf(option) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
         } else if (option && list && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {

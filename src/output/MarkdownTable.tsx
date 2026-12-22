@@ -1,4 +1,4 @@
-import { c } from '@holders/core/react';
+import { c } from '@loyc/hydra/react';
 import { DataTable, SortDirection, useWatched, WatchableArray, type DataTableColumn } from 'datatable-tree';
 import React, { useMemo, useRef, useState } from 'react';
 

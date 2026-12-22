@@ -1,6 +1,6 @@
-import type { Holder } from '@holders/core';
-import { c, type SplitPaneSide } from '@holders/core/react';
-import type {} from '@holders/html';
+import type { Holder } from '@loyc/hydra';
+import { c, type SplitPaneSide } from '@loyc/hydra/react';
+import type {} from '@loyc/hydra-html';
 import React from 'react';
 
 import { cx, makePartProps, type PartStyle } from '../styles.js';
@@ -24,7 +24,7 @@ export interface SplitPaneProps extends PartStyle {
     children: [React.ReactNode, React.ReactNode];
 }
 
-/** Renders two panes separated by a draggable divider: `c.SplitPane` from `@holders/core/react`,
+/** Renders two panes separated by a draggable divider: `c.SplitPane` from `@loyc/hydra/react`,
  *  with ARC's props and classes. */
 export function SplitPane(p: SplitPaneProps) {
     const primary = p.primary ?? 'top';

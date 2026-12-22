@@ -1,7 +1,10 @@
-import { m, s } from '@holders/core/react';
-import React, { createContext, Fragment, useContext, useMemo, type ReactNode } from 'react';
+import { isHtmlHead, m, s } from '@loyc/hydra/react';
+import React, {
+    createContext, Fragment, useContext, useMemo, type CSSProperties, type ReactNode,
+} from 'react';
 
-import type { ChatTheme } from './theme.js';
+import { cx, makePartProps } from './styles.js';
+import { themeProps, type ChatTheme } from './theme.js';
 import type {
     FileContextAction, MarkdownRenderers, OutputPlugin, PaneTabBarProps, TranscriptDecorator,
 } from './types.js';
@@ -151,6 +154,26 @@ export function useChatConfig(): Omit<ChatConfigValue, 'icons'> & { icons: Requi
         icons: { ...getDefaultIcons(), ...config.icons },
     };
 }
+
+/** Gets the props of a chat's root, a `c.Div` with the class `arc-shell`, in `theme` or the ambient
+ *  `ChatConfig`'s: `<c.Div {...useShellProps()}>`. */
+export function useShellProps(p: { theme?: ChatTheme | string; className?: string; style?: CSSProperties } = {}) {
+    const config = useContext(ChatConfigContext);
+    let theme = p.theme ?? config.theme;
+    if (typeof theme === 'object' && !isHtmlHead()) {
+        // Other heads have no color schemes, and warn about the CSS property
+        theme = { ...theme, colorScheme: undefined };
+    }
+    return makePartProps(themeProps(theme, cx('arc-shell', p.className), p.style));
+}
+
+/** Icons made of text, for a head that cannot draw SVG, such as Hydra's terminal head:
+ *  `<ChatConfig icons={textIcons}>`. */
+export const textIcons: Required<ChatIcons> = {
+    sidebarToggle: '☰', bottomTray: '⊥', rightSidebar: '⊣', newChat: '+', picture: '▣', folder: '▤', send: '➤', stop: '■',
+    collapse: '▾', expand: '▸', styleMenu: '…', note: '✎', rewind: '↺', search: '⌕', close: '×', copyToChat: '⛛',
+    copied: '✓', toolCall: '⚒', settings: '⚙', back: '←', restore: '↶',
+};
 
 /** Adds the contents of `inner`'s slots after those of `outer`. */
 function mergeSlots(outer: Slots | undefined, inner: Slots): Slots {

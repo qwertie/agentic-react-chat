@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { installTheme } from '@holders/native';
+import { installTheme } from '@loyc/hydra-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +11,7 @@ import { makeMemorySettingsStorage } from '../../store/settings-store.js';
 import { lightTheme } from '../../theme.js';
 import type { InferenceEvent, InferenceProvider } from '../../types.js';
 
-// AgentChat on @holders/native's head, which react-native-web renders in jsdom (see
+// AgentChat on @loyc/hydra-native's head, which react-native-web renders in jsdom (see
 // vitest.config.ts and setup.ts here), styled by makeChatStyleSheet. react-native-web renders
 // Views as <div>s with inline styles, and logs an error for text outside a <Text>, which React
 // Native would throw.

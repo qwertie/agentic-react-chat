@@ -7,7 +7,7 @@
     container: demo / inline-size;
 }
 
-/* holders' own widgets in the window's title bar and its menus, in the demo theme's colors, as
+/* Hydra's own widgets in the window's title bar and its menus, in the demo theme's colors, as
    ARC's chat.css sets them in an arc-shell */
 .demo-window {
     --h-text: var(--arc-text);
@@ -26,7 +26,7 @@
     min-width: 0;
 }
 
-/* ---- Menu bar (holders MenuButtons, flattened in each widget set's own way) ---- */
+/* ---- Menu bar (Hydra MenuButtons, flattened in each widget set's own way) ---- */
 
 .demo-menubar {
     display: flex;
@@ -37,7 +37,7 @@
     scrollbar-width: none;
 }
 
-#arc-demo:is(.demo-widgets-html, .demo-widgets-3d) .demo-menu-btn {
+#arc-demo:not(.demo-widgets-retro, .demo-widgets-mui) .demo-menu-btn {
     padding: 2px 8px;
     border: none;
     border-radius: 6px;
@@ -49,7 +49,7 @@
     cursor: pointer;
 }
 
-#arc-demo:is(.demo-widgets-html, .demo-widgets-3d) .demo-menu-btn:is(:hover, [aria-expanded="true"]) {
+#arc-demo:not(.demo-widgets-retro, .demo-widgets-mui) .demo-menu-btn:is(:hover, [aria-expanded="true"]) {
     background: var(--arc-accent-soft);
     color: var(--arc-accent);
 }
@@ -91,6 +91,30 @@
 .demo-stage > .h-3d-html > .arc-shell {
     flex: 1 1 auto;
     min-height: 0;
+}
+
+/* The Native and Terminal sets style ARC with chat-styles.ts instead of this file */
+.demo-widgets-native .demo-body {
+    display: flex;
+    flex-direction: column;
+}
+
+/* Whole rows of text (1.2 * 14px each) */
+#arc-demo.demo-widgets-terminal .demo-body {
+    height: round(down, min(720px, 82vh), 16.8px);
+}
+
+.demo-terminal {
+    height: 100%;
+    overflow: hidden;
+    background: var(--arc-bg);
+}
+
+.demo-hint {
+    margin: 0;
+    color: var(--site-muted);
+    font-size: 0.9rem;
+    text-align: center;
 }
 
 /* The 3D stage's lit backdrop shows through ARC's backgrounds */
@@ -290,6 +314,7 @@
     display: grid;
     flex: none;
     place-items: center;
+    padding: 0;
     width: 34px;
     height: 34px;
     border: none;
@@ -652,12 +677,18 @@ circle.demo-arrow-bulb {
 
 .demo-project-bar {
     display: flex;
+    flex: none;
     gap: 6px;
     padding: 10px 14px;
     overflow-x: auto;
     border-bottom: 1px solid var(--arc-border);
     scrollbar-width: thin;
     background: var(--arc-surface);
+}
+
+.demo-project,
+.demo-dock-item {
+    text-transform: none; /* MUI's buttons are in capitals */
 }
 
 .demo-project {

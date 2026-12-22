@@ -1,6 +1,6 @@
-import type { StyleProperties } from '@holders/core/css';
-import type {} from '@holders/html';
-import { c, e, isHtmlHead, m } from '@holders/core/react';
+import type { StyleProperties } from '@loyc/hydra/css';
+import type {} from '@loyc/hydra-html';
+import { c, e, isHtmlHead, m, type WidgetKeyEvent } from '@loyc/hydra/react';
 import React, { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { Slot, useChatConfig } from '../config.js';
@@ -96,7 +96,7 @@ export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
             <e.TextArea className="arc-prompt-area-input" label={t('Message input')} labelPlacement="none"
                 placeholder={p.placeholder ?? t('Message... (Enter to send, Shift+Enter for newline)')}
                 value={{ get: () => thread.draftText, set: text => thread.setDraftText(text) }}
-                htmlTextArea={{ onKeyDown: handleKeyDown, onPaste: handlePaste }} />
+                onKeyDownCapture={handleKeyDown} htmlTextArea={{ onPaste: handlePaste }} />
 
             <c.Div className="arc-prompt-area-toolbar">
                 <Slot name="prompt.toolbar.start" context={{ thread }} />
@@ -175,8 +175,9 @@ export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
         thread.stop();
     }
 
-    function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // In the capture phase, since a terminal's text area handles Enter before the event bubbles
+    function handleKeyDown(event: WidgetKeyEvent) {
+        if (isSendKey(event)) {
             event.preventDefault();
             submitMessage();
         }
@@ -261,6 +262,12 @@ export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
         }
     }
 });
+
+/** Whether a key pressed in a prompt sends it: Enter without Shift, unless it confirms text in an
+ *  input method (IME). */
+export function isSendKey(event: WidgetKeyEvent & { nativeEvent?: { isComposing?: boolean } }): boolean {
+    return event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing;
+}
 
 function extractImageFilesFromClipboard(data: DataTransfer | null): File[] {
     if (!data) {

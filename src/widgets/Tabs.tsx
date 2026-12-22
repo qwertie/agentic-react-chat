@@ -1,4 +1,4 @@
-import { m } from '@holders/core/react';
+import { m } from '@loyc/hydra/react';
 import React, { type ReactNode } from 'react';
 
 import { cx } from '../styles.js';
@@ -21,7 +21,7 @@ export interface TabsProps {
 }
 
 /** A row of tabs; the arrow keys, Home and End move between them. The caller shows the panels.
- *  `m.TabStrip` from `@holders/core/react`, with ARC's props. */
+ *  `m.TabStrip` from `@loyc/hydra/react`, with ARC's props. */
 export function Tabs(p: TabsProps) {
     return (
         <m.TabStrip tabs={p.tabs.map(tab => ({ ...tab, panelId: p.getPanelId?.(tab.id) }))}

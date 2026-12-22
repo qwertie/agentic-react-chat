@@ -1,4 +1,4 @@
-import { m } from '@holders/core/react';
+import { c, m } from '@loyc/hydra/react';
 import { reactive, type ThreadViewModel } from 'agentic-react-chat';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -44,27 +44,29 @@ const WizardSteps = reactive(function WizardSteps(p: {
 
     return (
         <>
-            <header className="demo-wizard-head">
-                <span className="demo-wizard-title">{thread.title}</span>
+            <c.Div className="demo-wizard-head">
+                <m.Span className="demo-wizard-title">{thread.title}</m.Span>
                 {starts.length > 0 && (
-                    <span className="demo-wizard-step">
+                    <m.Span className="demo-wizard-step">
                         Step {index + 1} of {starts.length}{thread.hasEarlierTurns ? '+' : ''}
-                    </span>
+                    </m.Span>
                 )}
-                <span className="demo-wizard-dots" aria-hidden="true">
-                    {starts.slice(-12).map(dotStart => (
-                        <i key={dotStart} className={dotStart === start ? 'is-current' : undefined} />
-                    ))}
-                </span>
+                <c.Html>
+                    <span className="demo-wizard-dots" aria-hidden="true">
+                        {starts.slice(-12).map(dotStart => (
+                            <i key={dotStart} className={dotStart === start ? 'is-current' : undefined} />
+                        ))}
+                    </span>
+                </c.Html>
                 <m.Button className="demo-btn" onClick={() => void thread.vm.newThread()}>Start over</m.Button>
-            </header>
+            </c.Div>
             <ChatPane
                 thread={thread}
                 gate={p.gate}
                 placeholder={p.placeholder}
                 turnFilter={(_turn, turnIndex) => turnIndex >= start && turnIndex < end}
                 abovePrompt={starts.length > 0 && (
-                    <nav className="demo-wizard-nav" aria-label="Steps">
+                    <c.Div className="demo-wizard-nav" role="navigation" aria-label="Steps">
                         <m.Button className="demo-btn" disabled={!canGoBack} onClick={() => void goBack()}>
                             ← Previous
                         </m.Button>
@@ -72,7 +74,7 @@ const WizardSteps = reactive(function WizardSteps(p: {
                             onClick={() => setChosen(index + 1 === starts.length - 1 ? undefined : starts[index + 1])}>
                             Next →
                         </m.Button>
-                    </nav>
+                    </c.Div>
                 )}
             />
         </>

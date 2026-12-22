@@ -403,7 +403,7 @@ h3 {
     font-size: 1.15rem;
 }
 
-.demo-gate p {
+.demo-gate .p {
     margin: 0 0 20px;
 }
 
@@ -420,8 +420,14 @@ h3 {
     border-radius: 10px;
 }
 
-.progress-bar {
+.progress > .progress-bar {
     height: 100%;
+    border: none;
+    border-radius: 0;
+    background: none;
+}
+
+.progress-bar > .h-fill {
     background: linear-gradient(90deg, var(--site-glow-1), color-mix(in srgb, var(--site-accent) 45%, transparent));
     transition: width 0.25s;
 }

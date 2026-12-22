@@ -1,29 +1,32 @@
-import type { StyleProperties, StyleSheet } from '@holders/core/css';
+import type { StyleProperties, StyleSheet } from '@loyc/hydra/css';
 
 import { lightTheme, themeToCssVars, type ChatTheme } from './theme.js';
 
-/** Makes a style sheet in holders' style language that lays out and colors ARC's components on
- *  heads that cannot read `chat.css`, such as React Native's (`@holders/native`):
- *  `installTheme(makeChatStyleSheet())` once at startup, after `initUi({ heads: nativeHead })`.
+/** Makes a style sheet in Hydra's style language that lays out and colors ARC's components on
+ *  heads that cannot read `chat.css`, such as React Native's (`@loyc/hydra-native`) and the
+ *  terminal's (`@loyc/hydra-tui`):
+ *  `m.installTheme(makeChatStyleSheet())` once at startup, after `initUi({ heads: nativeHead })`.
  *  It translates the parts of `chat.css` that matter for layout and legibility, selecting ARC's
  *  widgets by their `arc-*` classes, and leaves out what those heads lack (hover effects,
  *  floats, grids, pseudo-elements, animations). `theme` supplies the default `--arc-*`
  *  properties; a `ChatTheme` passed to `AgentChat` or `ChatConfig` still overrides them, but
  *  `autoTheme` doesn't work there, since these heads have no `light-dark()`. It styles only
- *  what is inside an `arc-shell` (e.g. `AgentChat`): its rules are nested in the shell's. */
-export function makeChatStyleSheet(theme: ChatTheme = lightTheme): StyleSheet {
+ *  what is inside an `arc-shell` (e.g. `AgentChat`): its rules are nested in the shell's.
+ *  `isTerminal` fits it to a terminal, whose smallest length is a character. */
+export function makeChatStyleSheet(theme: ChatTheme = lightTheme, { isTerminal = false } = {}): StyleSheet {
     const { colorScheme: _, ...vars } = themeToCssVars({ ...lightTheme, ...theme });
     return {
         '.arc-shell': {
             ...vars,
             '--arc-right-gutter-width': '40px',
-            // holders' own widgets (text boxes, menus, pop-ups...) in ARC's colors
+            // Hydra's own widgets (text boxes, menus, pop-ups...) in ARC's colors
             '--h-text': v('text'), '--h-muted': v('text-muted'), '--h-line': v('border-strong'),
             '--h-field': v('surface'), '--h-accent': v('accent'), '--h-accent-text': v('accent-text'),
             '--h-error': v('danger'), '--h-warning': v('warning'), '--h-background': v('bg'),
             ...row, alignItems: 'stretch', flex: '1 1 0', overflow: 'hidden',
             backgroundColor: v('bg'), color: v('text'), fontSize: v('font-size'), lineHeight: 1.5,
             ...nestInShell(getComponentRules()),
+            ...isTerminal && nestInShell(getTerminalRules(), '&.arc-shell'),
         },
     };
 }
@@ -54,6 +57,7 @@ function getComponentRules(): StyleSheet {
         // Split panes
         '.arc-split-primary, .arc-overhang-pane': { ...column, minWidth: 0, overflow: 'hidden' },
         '.arc-overhang-pane': { backgroundColor: v('bg') },
+        '.arc-overhang-divider.arc-closed': { display: 'none' },
 
         // LeftSidebar: search, ThreadList and SettingsToolbar
         '.arc-left-sidebar': {
@@ -88,7 +92,8 @@ function getComponentRules(): StyleSheet {
         '.arc-thread-path-text, .arc-thread-meta > Span': { extends: [ellipsis], flexShrink: 1, minWidth: 0 },
         '.arc-thread-snippet': { extends: [ellipsis], fontSize: '0.79em', color: v('text-muted') },
         '.arc-thread-meta > .arc-thread-harness': {
-            marginLeft: 'auto', paddingLeft: 3, paddingRight: 3, borderRadius: 8, backgroundColor: v('surface-subtle'),
+            flexShrink: 0, marginLeft: 'auto', paddingLeft: 3, paddingRight: 3, borderRadius: 8,
+            backgroundColor: v('surface-subtle'),
         },
         '.arc-thread-status, .arc-thread-hotkey': { fontSize: '0.79em', fontWeight: 500, color: v('text-muted') },
         '.arc-thread-status.arc-working': { color: v('accent') },
@@ -129,7 +134,7 @@ function getComponentRules(): StyleSheet {
         '.arc-settings-subtitle': { ...row, columnGap: 6, marginTop: 4, fontWeight: 600 },
         '.arc-setting': { ...row, justifyContent: 'space-between', columnGap: 16 },
         '.arc-setting-text': { ...column, rowGap: 2, flexShrink: 1, minWidth: 0 },
-        '.arc-setting-label': { fontWeight: 500 },
+        '.arc-setting-label': { ...row, columnGap: 6, fontWeight: 500 },
         '.arc-setting-description': { fontSize: '0.86em', color: v('text-muted') },
         '.arc-setting-hint': { fontSize: '0.86em', color: v('warning') },
         '.arc-setting-controls': { ...row, columnGap: 8, marginLeft: 'auto', flexShrink: 0 },
@@ -148,7 +153,7 @@ function getComponentRules(): StyleSheet {
         '.arc-load-earlier': { alignSelf: 'center', marginBottom: 4 },
         '.arc-list-block-content': { ...column, minWidth: 0, rowGap: 6 },
         '.arc-turn': { ...column, alignItems: 'stretch', gap: 6 },
-        '.arc-turn-user': { alignItems: 'flex-end', paddingLeft: v('gutter-width') },
+        '.arc-turn-user': { alignItems: 'flex-end', paddingLeft: v('gutter-width'), paddingRight: 10 },
         '.arc-user-bubble': {
             maxWidth: '82%', padding: '10px 14px', border: `1px solid ${v('border')}`, borderRadius: v('radius'),
             backgroundColor: v('user-bg'), color: v('user-text'),
@@ -314,6 +319,7 @@ function getComponentRules(): StyleSheet {
         '.arc-model-popup-models': { width: 160, flexShrink: 1 },
         '.arc-model-popup-efforts': { width: 96 },
         '.arc-model-popup-option': { extends: [ellipsis], padding: '4px 8px', borderRadius: v('radius-sm') },
+        '.arc-model-popup-option.arc-selected': { backgroundColor: v('accent-soft'), color: v('accent') },
         '.arc-harness-icon': { width: 20, height: 20 },
         '.arc-harness-initials': {
             borderRadius: 10, backgroundColor: v('surface-subtle'), fontSize: 10, fontWeight: 700, lineHeight: '20px',
@@ -338,8 +344,41 @@ function getComponentRules(): StyleSheet {
         '.arc-fresh-sidebar-menu': { ...column, rowGap: 12, padding: 12 },
         '.arc-fresh-sidebar-menu-heading': { fontSize: '0.79em', fontWeight: 600, color: v('text-muted') },
         '.arc-fresh-sidebar-menu-item': {
-            extends: [plainButton], justifyContent: 'flex-start', padding: '6px 8px', borderRadius: v('radius-sm'),
+            extends: [plainButton], justifyContent: 'flex-start', columnGap: 10, padding: '6px 8px',
+            borderRadius: v('radius-sm'),
         },
+    };
+}
+
+/** What differs in a terminal, where a row of text is 20px tall and a column 10px wide: frames that
+ *  would take whole rows and columns give way to backgrounds, which also show the focus. */
+function getTerminalRules(): StyleSheet {
+    return {
+        'Button': { outline: 'none' },
+        '.arc-icon-btn, .arc-gutter-btn, .arc-note-btn, .arc-add-margin-note': {
+            width: 30, height: 20, borderWidth: 0,
+        },
+        '.arc-btn, .arc-select': {
+            height: 20, padding: '0 10px', borderWidth: 0, backgroundColor: v('surface-subtle'),
+        },
+        '.arc-btn-primary': { backgroundColor: v('accent') },
+        '.arc-btn-danger': { backgroundColor: v('danger') },
+        // A terminal has no opacity
+        '.arc-btn:disabled': { backgroundColor: v('surface-subtle'), color: v('text-muted') },
+        'Button:focus': { backgroundColor: v('accent'), color: v('accent-text') },
+        '.arc-btn-primary:focus': { backgroundColor: v('text'), color: v('bg') },
+
+        // The separator is a line already
+        '.arc-left-sidebar': { borderRightWidth: 0 },
+        '.arc-thread-items': { padding: 0, '& content': { rowGap: 20 } },
+        '.arc-thread-item': { padding: '0 10px', borderWidth: 0 },
+        '.arc-thread-item:focus': { textDecorationLine: 'underline' },
+        '.arc-thread-corner': { top: 0, right: 10 },
+
+        // The head gives code a background of its own
+        '.arc-pre Span': { backgroundColor: 'transparent', color: 'inherit' },
+        '.arc-prompt-area': { padding: '0 10px' },
+        '.arc-prompt-area-input': { '& input': { padding: 0, minHeight: 40 } },
     };
 }
 
@@ -359,11 +398,11 @@ const plainField: StyleProperties = {
 };
 const ellipsis: StyleProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 
-/** Nests the rules of `sheet` in a rule for the shell, which puts them inside it and makes each
- *  selector more specific than the head's own rules for the same widgets. */
-function nestInShell(sheet: StyleSheet): Record<`&${string}`, StyleProperties> {
+/** Nests the rules of `sheet` in a rule for the shell (`shell` selects it), which puts them inside it and
+ *  makes each selector more specific than the head's own rules for the same widgets. */
+function nestInShell(sheet: StyleSheet, shell: `&${string}` = '&'): Record<`&${string}`, StyleProperties> {
     return Object.fromEntries(Object.entries(sheet).map(([selector, rule]) =>
-        [selector.split(',').map(part => `& ${part.trim()}`).join(', '), rule]));
+        [selector.split(',').map(part => `${shell} ${part.trim()}`).join(', '), rule]));
 }
 
 /** Refers to the `--arc-` custom property `name`. */

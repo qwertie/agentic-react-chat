@@ -177,3 +177,9 @@ export const DEMO_THEMES: Readonly<Record<ThemeId, Record<ColorMode, ChatTheme>>
     synthwave,
     christmas,
 };
+
+/** Replaces the gradients in a theme by their first colors, for heads that draw only plain colors. */
+export function flattenGradients(theme: ChatTheme): ChatTheme {
+    return Object.fromEntries(Object.entries(theme).map(([name, value]) =>
+        [name, typeof value === 'string' ? value.replace(/^linear-gradient\(.*?(#[0-9a-f]+).*$/, '$1') : value]));
+}

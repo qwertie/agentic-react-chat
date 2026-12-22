@@ -1,6 +1,6 @@
-// Puts the HTML head's widgets in the @holders registries, which ARC's components render through
+// Puts the HTML head's widgets in the Hydra registries, which ARC's components render through
 // (as main.tsx does for the page).
-import { initUi } from '@holders/core/react';
-import { htmlHead } from '@holders/html';
+import { initUi } from '@loyc/hydra/react';
+import { htmlHead } from '@loyc/hydra-html';
 
 initUi({ heads: htmlHead });

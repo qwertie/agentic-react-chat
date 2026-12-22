@@ -1,6 +1,6 @@
-import type { StyleProperties } from '@holders/core/css';
-import { c, isHtmlHead, m, type WidgetEvents, type WidgetFocusEvent } from '@holders/core/react';
-import type {} from '@holders/html';
+import type { StyleProperties } from '@loyc/hydra/css';
+import { c, isHtmlHead, m, type WidgetEvents, type WidgetFocusEvent } from '@loyc/hydra/react';
+import type {} from '@loyc/hydra-html';
 import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Slot, useChatConfig } from '../config.js';
@@ -235,7 +235,6 @@ export const BlockGutter = reactive(function BlockGutter(p: BlockGutterProps) {
                     position: 'relative',
                     paddingLeft: 2,
                     paddingRight: 4,
-                    boxSizing: 'border-box',
                     minHeight: 22,
                 }}
             >

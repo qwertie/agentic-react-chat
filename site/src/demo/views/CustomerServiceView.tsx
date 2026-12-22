@@ -1,6 +1,6 @@
-import { e, m } from '@holders/core/react';
-import { ChatConfig, reactive, ThreadTranscript, type ThreadViewModel } from 'agentic-react-chat';
-import { useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { c, e, m, type WidgetKeyEvent } from '@loyc/hydra/react';
+import { ChatConfig, isSendKey, reactive, ThreadTranscript, type ThreadViewModel } from 'agentic-react-chat';
+import { useState, type CSSProperties } from 'react';
 
 import { FakeCompany } from './FakeCompany.js';
 import { ViewShell, type DemoViewProps } from './view-parts.js';
@@ -14,20 +14,20 @@ export const CustomerServiceView = reactive(function CustomerServiceView(p: Demo
     const [isOpen, setOpen] = useState(false);
     return (
         <ViewShell className="demo-service">
-            <FakeCompany />
+            <c.Html fallback={<ShopSign />}><FakeCompany /></c.Html>
             {isOpen ? (
-                <aside className="demo-service-chat" aria-label="Customer service">
-                    <div className="demo-talk-banner">
-                        <span className="demo-talk-avatar" aria-hidden="true">☺</span>
-                        <span className="demo-talk-text">
-                            <strong>Talk to us</strong>
-                            <small>Our genuine fake humans reply in seconds</small>
-                        </span>
-                        <button type="button" className="demo-talk-close" aria-label="Minimize chat"
-                            title="Minimize chat" onClick={() => setOpen(false)}>
-                            <ChevronDownIcon />
-                        </button>
-                    </div>
+                <c.Div className="demo-service-chat" role="complementary" aria-label="Customer service">
+                    <c.Div className="demo-talk-banner">
+                        <c.Html><span className="demo-talk-avatar" aria-hidden="true">☺</span></c.Html>
+                        <c.Div className="demo-talk-text">
+                            <m.Span className="demo-talk-title" class="strong">Talk to us</m.Span>
+                            <m.Span class="small">Our genuine fake humans reply in seconds</m.Span>
+                        </c.Div>
+                        <m.Button className="demo-talk-close" aria-label="Minimize chat" title="Minimize chat"
+                            onClick={() => setOpen(false)}>
+                            <c.Html fallback={<m.Span>▾</m.Span>}><ChevronDownIcon /></c.Html>
+                        </m.Button>
+                    </c.Div>
                     {thread && (
                         <ChatConfig blockControls={false}>
                             <ThreadTranscript
@@ -37,13 +37,29 @@ export const CustomerServiceView = reactive(function CustomerServiceView(p: Demo
                             />
                         </ChatConfig>
                     )}
-                </aside>
+                </c.Div>
             ) : (
-                <ChatLauncher onOpen={() => setOpen(true)} />
+                <c.Html fallback={
+                    <m.Button className="demo-btn demo-btn-primary demo-shop-chat" onClick={() => setOpen(true)}>
+                        Chat with us!
+                    </m.Button>
+                }>
+                    <ChatLauncher onOpen={() => setOpen(true)} />
+                </c.Html>
             )}
         </ViewShell>
     );
 });
+
+/** The shop in heads that can't show its homepage. */
+function ShopSign() {
+    return (
+        <c.Div className="demo-shop-sign">
+            <m.Span className="demo-shop-name">Fake Company Ltd</m.Span>
+            <m.Span>Genuinely fake since 2019. Luxury, minus the luxury.</m.Span>
+        </c.Div>
+    );
+}
 
 /** The round button that opens the chat, under a tacky marquee whose chasing bulbs point at it. */
 function ChatLauncher(p: { onOpen(): void }) {
@@ -112,26 +128,26 @@ function ChevronDownIcon() {
 const SimplePrompt = reactive(function SimplePrompt(p: { thread: ThreadViewModel; placeholder: string }) {
     const thread = p.thread;
     return (
-        <div className="demo-simple-prompt">
+        <c.Div className="demo-simple-prompt">
             <e.TextBox
                 label="Message"
                 labelPlacement="none"
                 placeholder={p.placeholder}
                 value={{ get: () => thread.draftText, set: text => thread.setDraftText(text) }}
-                htmlInput={{ onKeyDown: handleKeyDown }}
+                onKeyDownCapture={handleKeyDown}
             />
             <m.Button className="demo-btn demo-btn-primary" primary disabled={!thread.draftText.trim()} onClick={send}>
                 Send
             </m.Button>
-        </div>
+        </c.Div>
     );
 
     function send() {
         void thread.send(thread.draftText);
     }
 
-    function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+    function handleKeyDown(event: WidgetKeyEvent) {
+        if (isSendKey(event)) {
             event.preventDefault();
             send();
         }

@@ -1,4 +1,4 @@
-import { e } from '@holders/core/react';
+import { e } from '@loyc/hydra/react';
 import React from 'react';
 
 import { cx } from '../styles.js';
@@ -15,7 +15,7 @@ export interface ToggleProps {
     className?: string;
 }
 
-/** An on/off switch, used in place of a checkbox: `e.Switch` from `@holders/core/react`, with
+/** An on/off switch, used in place of a checkbox: `e.Switch` from `@loyc/hydra/react`, with
  *  ARC's props. */
 export function Toggle(p: ToggleProps) {
     return (

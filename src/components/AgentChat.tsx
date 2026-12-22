@@ -1,7 +1,7 @@
-import { c, m } from '@holders/core/react';
+import { c, m } from '@loyc/hydra/react';
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { useChatConfig, type FileEditorRenderProps } from '../config.js';
+import { useChatConfig, useShellProps, type FileEditorRenderProps } from '../config.js';
 import { ArcViewModel } from '../core/ArcViewModel.js';
 import { makeFilePane, makeSearchPane, makeWorkspaceFilesPane } from '../core/panes.js';
 import { OverhangSplitPane } from '../layout/OverhangSplitPane.js';
@@ -11,9 +11,9 @@ import { makeHtmlPreviewPlugin } from '../plugins/html-preview-plugin.js';
 import { makeQuestionPlugin } from '../plugins/question-plugin.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive } from '../reactivity.js';
-import { cx, makePartProps } from '../styles.js';
+import { cx } from '../styles.js';
 import type { TerminalBackend } from '../terminals/terminal-types.js';
-import { themeProps, type ChatTheme } from '../theme.js';
+import type { ChatTheme } from '../theme.js';
 import { t } from '../translation.js';
 import type {
     AgentHarness,
@@ -139,7 +139,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
         }),
         [p.renderFileEditor, p.fileContextActions, p.paneKinds],
     );
-    const shellProps = makePartProps(themeProps(p.theme ?? config.theme, cx('arc-shell', p.className), p.style));
+    const shellProps = useShellProps(p);
     const views: ConversationAreaProps['views'] = {
         chat: chatThread => (
             <ThreadTranscript

@@ -1,4 +1,4 @@
-import { c, e, m } from '@holders/core/react';
+import { c, e, m } from '@loyc/hydra/react';
 import { Marked } from 'marked';
 import React, { type ReactNode } from 'react';
 

@@ -2,8 +2,8 @@ import { useState } from 'react';
 
 /** The ways the homepage's demo can assemble ARC. */
 export type ViewId = 'default' | 'wizard' | 'service' | 'projects';
-/** The @holders widget sets that the demo can render ARC with (see `widget-sets.tsx`). */
-export type WidgetSetId = 'html' | 'retro' | 'mui' | '3d';
+/** The Hydra widget sets that the demo can render ARC with (see `widget-sets.tsx`). */
+export type WidgetSetId = 'html' | 'retro' | 'mui' | '3d' | 'native' | 'terminal';
 /** The ARC themes that the demo offers, each in a light and a dark version (see `themes.ts`). */
 export type ThemeId = 'default' | 'paper' | 'synthwave' | 'christmas';
 /** Chooses the light or dark version of a demo theme. */
@@ -31,6 +31,8 @@ export const WIDGET_SETS: readonly { id: WidgetSetId; label: string }[] = [
     { id: 'retro', label: 'Retro 95' },
     { id: 'mui', label: 'MUI' },
     { id: '3d', label: '3D stage' },
+    { id: 'native', label: 'Native' },
+    { id: 'terminal', label: 'Terminal' },
 ];
 
 export const MODES: readonly { id: ColorMode; label: string }[] = [

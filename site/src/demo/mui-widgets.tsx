@@ -1,9 +1,9 @@
-import { htmlMuiHead } from '@holders/html-mui';
+import { htmlMuiHead } from '@loyc/hydra-html-mui';
 import { createTheme, StyledEngineProvider, ThemeProvider, type PaletteColorOptions } from '@mui/material/styles';
 import type { ChatTheme } from 'agentic-react-chat';
 import { useMemo, type ReactNode } from 'react';
 
-// The "MUI" widget set: @holders' MUI head, loaded on demand (widget-sets.tsx) since MUI is big
+// The "MUI" widget set: Hydra's MUI head, loaded on demand (widget-sets.tsx) since MUI is big
 
 export { htmlMuiHead };
 

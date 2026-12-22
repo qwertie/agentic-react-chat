@@ -1,4 +1,4 @@
-import { c } from '@holders/core/react';
+import { c } from '@loyc/hydra/react';
 import React, { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { Slot, useChatConfig } from '../config.js';

@@ -4,5 +4,5 @@
     "paths": {}
   },
   "include": ["src/tests"],
-  "exclude": ["src/tests/native"]
+  "exclude": ["src/tests/native", "src/tests/terminal"]
 }

@@ -4,7 +4,7 @@ import type { ChatTurn, MarginNote, ThreadMeta } from '../types.js';
 
 // The slots where ARC's components show an app's own elements (`ChatConfigValue.slots`), and
 // the context each gives its contents. Contents must render on every head the app uses: e.g.
-// `m.Span` rather than `<span>` (see @holders' readme).
+// `m.Span` rather than `<span>` (see Hydra's readme).
 declare module '../config.js' {
     interface SlotContexts {
         /** In `LeftSidebar`, above the thread list. */

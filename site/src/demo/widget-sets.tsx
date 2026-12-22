@@ -1,15 +1,16 @@
 import {
     initUi, m, type FullButtonProps, type FullInfoTipProps, type FullModalProps, type FullPopupProps, type Head,
     type SwitchProps, type TextAreaProps, type TextBoxProps,
-} from '@holders/core/react';
-import { Button, CheckBox, htmlHead, InfoTip, Modal, Popup, TextArea, TextBox } from '@holders/html';
+} from '@loyc/hydra/react';
+import { Button, CheckBox, htmlHead, InfoTip, Modal, Popup, TextArea, TextBox } from '@loyc/hydra-html';
 import type { ChatTheme } from 'agentic-react-chat';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { WidgetSetId } from './demo-settings.js';
+import { InnerHeadContext, makeSplitHead } from './split-head.js';
 
-/** Installs the widgets of set `wanted` in @holders' registries, which every ARC component
- *  renders through, as soon as they're loaded (the MUI and 3D sets load on demand), and returns
+/** Installs the widgets of set `wanted` in Hydra's registries, which every ARC component
+ *  renders through, as soon as they're loaded (all but HTML and Retro 95 load on demand), and returns
  *  the set installed and any loading error. It installs them while rendering, so components
  *  rendered next use them. The view must remount when the set changes (e.g. by its `key`), since React
  *  keeps the components it already made. */
@@ -42,15 +43,28 @@ export function useWidgetSet(wanted: WidgetSetId): { set: WidgetSetId; error?: s
     return { set: installed, error: installed === wanted ? undefined : error };
 }
 
-/** What set `id` needs around the chat: a 3D stage for `@holders/html-3d`, else nothing. */
-export function WidgetStage(p: { set: WidgetSetId; dark: boolean; children: ReactNode }) {
+/** Whether set `id` renders ARC as HTML, which chat.css and demo.css can style. */
+export function isHtmlSet(id: WidgetSetId): boolean {
+    return id !== 'native' && id !== 'terminal';
+}
+
+/** What set `id` needs around the chat: a 3D stage for `@loyc/hydra-html-3d`, a terminal for
+ *  `@loyc/hydra-tui`, and for the sets that aren't HTML, `InnerHeadContext`. */
+export function WidgetStage(p: { set: WidgetSetId; theme: ChatTheme; children: ReactNode }) {
     const Stage3d = html3d?.Stage3d;
-    return p.set === '3d' && Stage3d ? (
-        <Stage3d mode={p.dark ? 'dark' : 'light'} fallback="auto" parallaxStrength={0} bezel={false}
-            showLightFixtures={false} containerDefaults={STAGE_CONTAINERS} className="demo-stage">
-            {p.children}
-        </Stage3d>
-    ) : p.children;
+    const Terminal = terminal?.Terminal;
+    if (p.set === '3d' && Stage3d) {
+        return (
+            <Stage3d mode={p.theme.colorScheme === 'dark' ? 'dark' : 'light'} fallback="auto" parallaxStrength={0}
+                bezel={false} showLightFixtures={false} containerDefaults={STAGE_CONTAINERS} className="demo-stage">
+                {p.children}
+            </Stage3d>
+        );
+    }
+    const content = (
+        <InnerHeadContext.Provider value={!isHtmlSet(p.set)}>{p.children}</InnerHeadContext.Provider>
+    );
+    return p.set === 'terminal' && Terminal ? <Terminal theme={p.theme}>{content}</Terminal> : content;
 }
 
 /** Applies a MUI theme when the MUI widget set is selected; other sets use CSS variables. */
@@ -63,7 +77,7 @@ export function WidgetTheme(p: { set: WidgetSetId; theme: ChatTheme; children: R
 // of the HTML head's widgets. Every widget that renders one of these entries changes too: e.g.
 // `m.MenuButton` renders `m.Button`, and `m.Menu` and ARC's drop-downs render `c.Popup`. ARC's
 // chat.css resets the HTML head's own look of ARC's buttons, so these add class names (styled in
-// demo.css) rather than a holders theme.
+// demo.css) rather than a Hydra theme.
 
 function RetroButton(p: FullButtonProps) {
     return <Button {...p} className={joinClasses(p.className, 'w95-btn')} />;
@@ -102,26 +116,40 @@ const retroHead: Head = {
 };
 
 // The sets loaded on demand
-let html3d: typeof import('@holders/html-3d') | undefined;
+let html3d: typeof import('@loyc/hydra-html-3d') | undefined;
 let mui: typeof import('./mui-widgets.js') | undefined;
+let native: typeof import('./native-widgets.js') | undefined;
+let terminal: typeof import('./terminal-widgets.js') | undefined;
 let installedSet: WidgetSetId | undefined;
 
 function isLoaded(id: WidgetSetId): boolean {
-    return id === '3d' ? Boolean(html3d) : id === 'mui' ? Boolean(mui) : true;
+    return id === '3d' ? Boolean(html3d)
+        : id === 'mui' ? Boolean(mui)
+        : id === 'native' ? Boolean(native)
+        : id === 'terminal' ? Boolean(terminal)
+        : true;
 }
 
 async function load(id: WidgetSetId) {
     if (id === '3d') {
-        html3d = await import('@holders/html-3d');
+        html3d = await import('@loyc/hydra-html-3d');
     } else if (id === 'mui') {
         mui = await import('./mui-widgets.js');
+    } else if (id === 'native') {
+        native = await import('./native-widgets.js');
+    } else if (id === 'terminal') {
+        terminal = await import('./terminal-widgets.js');
     }
 }
 
+/** Gets the heads to install for set `id`. The page's own controls stay HTML beside a head that
+ *  isn't. */
 function getHeads(id: WidgetSetId): Head | readonly Head[] {
     return id === 'retro' ? [htmlHead, retroHead]
         : id === '3d' && html3d ? html3d.html3dHead
         : id === 'mui' && mui ? mui.htmlMuiHead
+        : id === 'native' && native ? makeSplitHead(htmlHead, native.head)
+        : id === 'terminal' && terminal ? makeSplitHead(htmlHead, terminal.head)
         : htmlHead;
 }
 

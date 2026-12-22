@@ -72,28 +72,29 @@ model that runs entirely in your browser.
   swatches), right-margin notes-to-self (`⛛` -> `✓`), and whole-thread repeated-phrase detection.
 - **Focus-aware `OverhangSplitPane`:** Middle chat and right tabbed panel each keep a preferred
   quasi-minimum width, overhanging on narrow windows and surfacing on click without resizing.
-- **Any holders head:** components render `@holders` widgets (`c.Div`, `m.Button`, `e.TextArea`...)
+- **Any Hydra head:** components render Hydra widgets (`c.Div`, `m.Button`, `e.TextArea`...)
   rather than HTML elements, and HTML-only features (iframes, terminals, floats) sit in `c.Html`
   with fallbacks for other heads. Slots (`ChatConfig`'s `slots`, `<Slot>`) let apps insert their
   own elements in about two dozen places, in `AgentChat` or in views assembled from its parts.
 - **Pluggable reactivity, theming, storage, tab bars, and translation:** Works with plain React,
   Legend-State (`agentic-react-chat/legend`), or MobX (`agentic-react-chat/mobx`), through
-  `@holders`' reactivity adapter (`installReactivityAdapter`); CSS-variable
+  Hydra's reactivity adapter (`installReactivityAdapter`); CSS-variable
   themes (`lightTheme`, `darkTheme`, `autoTheme`); windowed `ThreadStore` with search and rewind;
   `t()` asks the translators you install with `setTranslators()` (any translation system, such as
-  Strataq's `t` or `makeTranslator()` over a `TranslationMap`; shared with `@holders`), and `setLanguage()` tells plugins
+  Strataq's `t` or `makeTranslator()` over a `TranslationMap`; shared with Hydra), and `setLanguage()` tells plugins
   the user's language.
 
 ## Quick start
 
-ARC renders through the widgets of [@holders](https://github.com/qwertie/holders), so that it can
-run on any of its heads (HTML in browsers, React Native, ...): install a head once at startup with
-`initUi`. (`@holders` is not on npm yet, so ARC carries it in `vendor/holders`.)
+ARC renders through the widgets of [Hydra](https://github.com/loycnet/hydra), so that it can
+run on any of its heads (HTML in browsers, React Native, a text terminal...): install a head once at
+startup with `initUi`. ARC installs Hydra's `simpleReactivityAdapter` unless the app installs another
+adapter, such as MobX's.
 
 ```tsx
 import 'agentic-react-chat/chat.css';
-import { initUi } from '@holders/core/react';
-import { htmlHead } from '@holders/html';
+import { initUi } from '@loyc/hydra/react';
+import { htmlHead } from '@loyc/hydra-html';
 import {
     AgentChat, autoTheme, makeOpenAIProvider, makeQuestionPlugin, makeHtmlPreviewPlugin,
 } from 'agentic-react-chat';
@@ -123,23 +124,27 @@ export function App() {
 }
 ```
 
-### React Native
+### React Native and terminals
 
-React Native can't read `chat.css`, so on `@holders/native`'s head, install
-`makeChatStyleSheet()`, the same layout and colors in holders' style language, as a theme:
+React Native can't read `chat.css`, so on `@loyc/hydra-native`'s head, install
+`makeChatStyleSheet()`, the same layout and colors in Hydra's style language, as a theme:
 
 ```tsx
-import { initUi } from '@holders/core/react';
-import { installTheme, nativeHead } from '@holders/native';
+import { initUi, m } from '@loyc/hydra/react';
+import { nativeHead } from '@loyc/hydra-native';
 import { AgentChat, darkTheme, makeChatStyleSheet } from 'agentic-react-chat';
 
 initUi({ heads: nativeHead });
-installTheme(makeChatStyleSheet(darkTheme)); // lightTheme by default
+m.installTheme(makeChatStyleSheet(darkTheme)); // lightTheme by default
 
 export function App() {
     return <AgentChat provider={provider} />;
 }
 ```
+
+For a terminal, use `tuiHead` from `@loyc/hydra-tui` in the same way, with
+`makeChatStyleSheet(darkTheme, { isTerminal: true })`, and give the chat icons made of text, since
+terminals can't draw SVG: `<ChatConfig icons={textIcons}>`.
 
 Pass `lightTheme`, `darkTheme` or your own `ChatTheme`, not `autoTheme`, whose `light-dark()` colors
 need CSS. HTML-only features (previews in iframes, terminals, text selection notes) show fallbacks,

@@ -1,5 +1,5 @@
-import { c, e, m } from '@holders/core/react';
-import type {} from '@holders/html';
+import { c, e, m } from '@loyc/hydra/react';
+import type {} from '@loyc/hydra-html';
 import React from 'react';
 
 import { Slot, useChatConfig } from '../config.js';

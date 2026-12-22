@@ -1,6 +1,6 @@
 import {
-    ArcViewModel, ChatConfig, cx, darkTheme, lightTheme, makeApiHarness, makeIndexedDBStore, reactive, themeProps,
-    type ChatConfigValue,
+    ArcViewModel, ChatConfig, cx, darkTheme, lightTheme, makeApiHarness, makeIndexedDBStore, reactive, textIcons,
+    themeProps, type ChatConfigValue,
 } from 'agentic-react-chat';
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 
@@ -9,14 +9,15 @@ import { DemoMenuBar } from './DemoMenuBar.js';
 import { useDemoSettings, WIDGET_SETS, type ViewId, type WidgetSetId } from './demo-settings.js';
 import { makeEasterEggConfig } from './easter-eggs.js';
 import { makeFakeTerminals } from './fake-terminals.js';
-import { DEMO_THEMES } from './themes.js';
+import { getBackendName, getPercent, ModelGate } from './ModelGate.js';
+import { DEMO_THEMES, flattenGradients } from './themes.js';
 import { makeTransformersProvider, type ModelStatus, type TransformersProvider } from './transformers-provider.js';
 import { CustomerServiceView } from './views/CustomerServiceView.js';
 import { DefaultView } from './views/DefaultView.js';
 import { PROJECTS, ProjectsView } from './views/ProjectsView.js';
 import type { DemoViewProps } from './views/view-parts.js';
 import { WizardView } from './views/WizardView.js';
-import { useWidgetSet, WidgetStage, WidgetTheme } from './widget-sets.js';
+import { isHtmlSet, useWidgetSet, WidgetStage, WidgetTheme } from './widget-sets.js';
 
 const MODEL_NAME = 'Falcon-H1-Tiny-90M-Instruct';
 const SYSTEM_PROMPT = { native: '', user: 'You are a friendly, concise assistant.' };
@@ -24,7 +25,7 @@ const SYSTEM_PROMPT = { native: '', user: 'You are a friendly, concise assistant
 /**
  * A real ARC chat backed by Falcon-H1 Tiny running in the browser, assembled in one of several
  * ways (`VIEWS`) from one shared `ArcViewModel`, with controls underneath that switch the view,
- * the @holders widget set, the theme and a few features. The UI shows at once; the ONNX runtime
+ * the Hydra widget set, the theme and a few features. The UI shows at once; the ONNX runtime
  * is prefetched when the demo scrolls into view, and the model loads when the user clicks Load in
  * an empty conversation or sends a message.
  */
@@ -63,10 +64,10 @@ export const LiveDemo = reactive(function LiveDemo() {
     useEffect(() => () => provider.dispose(), [provider]);
     useEffect(() => prefetchWhenVisible(demoRef.current!, provider), [provider]);
 
-    const eggs = useMemo(makeEasterEggConfig, []);
-    const config: ChatConfigValue = settings.easterEggs ? eggs : NO_EGGS;
+    const config = useMemo(() => makeDemoConfig(widgets, settings.easterEggs), [widgets, settings.easterEggs]);
     const View = VIEW_COMPONENTS[settings.view];
     const theme = DEMO_THEMES[settings.theme][settings.mode];
+    const chatTheme = useMemo(() => (isHtmlSet(widgets) ? theme : flattenGradients(theme)), [widgets, theme]);
     // The controls are on the page, so they follow its color scheme rather than the demo's
     const pageTheme = matchMedia('(prefers-color-scheme: dark)').matches ? darkTheme : lightTheme;
     return (
@@ -85,18 +86,23 @@ export const LiveDemo = reactive(function LiveDemo() {
                         <StatusPill status={status} />
                     </div>
                     <div className="demo-body">
-                        <WidgetStage set={widgets} dark={settings.mode === 'dark'}>
-                            <ChatConfig theme={theme} allowNotes={settings.allowNotes} {...config}>
+                        <WidgetStage set={widgets} theme={theme}>
+                            <ChatConfig theme={chatTheme} allowNotes={settings.allowNotes} {...config}>
                                 <View
                                     vm={vm}
                                     placeholder="Ask Falcon-H1 Tiny something…"
-                                    gate={<ModelGate status={status} onLoad={loadModel} />}
+                                    gate={<ModelGate status={status} modelName={MODEL_NAME} onLoad={loadModel} />}
                                 />
                             </ChatConfig>
                         </WidgetStage>
                     </div>
                 </div>
             </WidgetTheme>
+            {widgets === 'terminal' && (
+                <p className="demo-hint">
+                    This terminal takes the mouse and the keyboard, Tab included. Press Ctrl+M to leave it.
+                </p>
+            )}
             {widgetError && (
                 <p className="demo-error" role="alert">
                     Could not load the {getLabel(settings.widgets)} widgets; using HTML widgets. {widgetError}
@@ -121,48 +127,14 @@ const VIEW_COMPONENTS: Readonly<Record<ViewId, ComponentType<DemoViewProps>>> = 
     projects: ProjectsView,
 };
 
-const NO_EGGS: ChatConfigValue = {};
 const store = makeIndexedDBStore('arc-site-demo');
 const terminals = makeFakeTerminals(['README.md', 'package.json', 'src/']);
 
-/** Empty-conversation content: the Load button, then download progress, then a prompt idea. */
-function ModelGate(p: { status: ModelStatus; onLoad: () => void }) {
-    const status = p.status;
-    if (status.phase === 'ready') {
-        return (
-            <div className="demo-gate">
-                <h3>Falcon-H1 Tiny is ready</h3>
-                <p>Running on {getBackendName(status)}. Try “Write a haiku about React hooks.”</p>
-            </div>
-        );
-    }
-    return (
-        <div className="demo-gate">
-            <h3>Run a language model in this tab</h3>
-            <p>
-                About 100–140 MB downloads from Hugging Face the first time; afterwards your browser
-                caches it. Sending a message loads it too.
-            </p>
-            {status.phase === 'loading' ? (
-                <div
-                    className="progress"
-                    role="progressbar"
-                    aria-label="Downloading the model"
-                    aria-valuenow={status.total > 0 ? getPercent(status) : undefined}
-                >
-                    <div className="progress-bar" style={{ width: `${getPercent(status)}%` }} />
-                    <span className="progress-label">
-                        {status.total > 0 ? `${formatMB(status.loaded)} / ${formatMB(status.total)}` : 'Starting…'}
-                    </span>
-                </div>
-            ) : (
-                <button type="button" className="btn btn-primary" onClick={p.onLoad}>
-                    Load {MODEL_NAME}
-                </button>
-            )}
-            {status.phase === 'error' && <p className="demo-error">Could not load the model: {status.message}</p>}
-        </div>
-    );
+/** Makes the `ChatConfig` for a widget set, with text for icons in the terminal, which has no SVG. */
+function makeDemoConfig(widgets: WidgetSetId, easterEggs: boolean): ChatConfigValue {
+    const isTerminal = widgets === 'terminal';
+    const config = easterEggs ? makeEasterEggConfig(isTerminal) : {};
+    return isTerminal ? { ...config, icons: { ...textIcons, ...config.icons } } : config;
 }
 
 function StatusPill(p: { status: ModelStatus }) {
@@ -196,16 +168,4 @@ function prefetchWhenVisible(element: Element, provider: TransformersProvider) {
 
 function getLabel(id: WidgetSetId): string {
     return WIDGET_SETS.find(set => set.id === id)?.label ?? id;
-}
-
-function getBackendName(status: { device: string; dtype: string }): string {
-    return `${status.device === 'webgpu' ? 'WebGPU' : 'WASM'} · ${status.dtype}`;
-}
-
-function getPercent(status: { loaded: number; total: number }): number {
-    return status.total > 0 ? Math.round((status.loaded / status.total) * 100) : 0;
-}
-
-function formatMB(bytes: number): string {
-    return `${(bytes / 1e6).toFixed(1)} MB`;
 }

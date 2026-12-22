@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { initUi } from '@holders/core/react';
+import { initUi } from '@loyc/hydra/react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +9,7 @@ import { SplitPane } from '../layout/SplitPane.js';
 import { legendReactivityAdapter } from '../adapters/legend-adapter.js';
 import { mobxReactivityAdapter } from '../adapters/mobx-adapter.js';
 import {
-    makeReactiveState, plainReactivityAdapter, reactive, runInAction, installReactivityAdapter, type ReactivityAdapter,
+    makeReactiveState, simpleReactivityAdapter, reactive, runInAction, installReactivityAdapter, type ReactivityAdapter,
 } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import { darkTheme, lightTheme, themeToCssVars } from '../theme.js';
@@ -17,7 +17,7 @@ import { placePopover } from '../widgets/place-popover.js';
 
 afterEach(() => {
     cleanup();
-    installReactivityAdapter(plainReactivityAdapter);
+    installReactivityAdapter(simpleReactivityAdapter);
 });
 
 describe('computeOverhangGeometry', () => {
@@ -143,7 +143,7 @@ describe('styles, theme, and reactivity', () => {
 
 describe('reactive state', () => {
     const adapters: [string, ReactivityAdapter][] = [
-        ['plain', plainReactivityAdapter],
+        ['simple', simpleReactivityAdapter],
         ['MobX', mobxReactivityAdapter],
         ['Legend', legendReactivityAdapter],
     ];

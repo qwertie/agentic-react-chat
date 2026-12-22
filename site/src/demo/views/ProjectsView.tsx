@@ -1,5 +1,6 @@
-import { reactive, type ArcViewModel, type ThreadMeta } from 'agentic-react-chat';
-import { useRef, type PointerEvent } from 'react';
+import { c, m, type WidgetPointerEvent } from '@loyc/hydra/react';
+import { reactive, ScrollArea, type ArcViewModel, type ThreadMeta } from 'agentic-react-chat';
+import { useRef } from 'react';
 
 import { ChatPane, ViewShell, type DemoViewProps } from './view-parts.js';
 
@@ -27,23 +28,23 @@ export const ProjectsView = reactive(function ProjectsView(p: DemoViewProps) {
     const metas = vm.catalog.threads.filter(meta => getProject(meta.workingFolder) === project);
     return (
         <ViewShell className="demo-projects">
-            <nav className="demo-project-bar" aria-label="Projects">
+            <c.Div className="demo-project-bar" role="navigation" aria-label="Projects">
                 {PROJECTS.map(item => (
-                    <button key={item.folder} type="button" aria-pressed={item === project}
+                    <m.Button key={item.folder} aria-pressed={item === project}
                         className={item === project ? 'demo-project is-current' : 'demo-project'}
-                        style={{ ['--project-color' as string]: item.color }}
+                        style={{ '--project-color': item.color }}
                         onClick={() => void openProject(vm, item)}>
-                        <i aria-hidden="true" />
+                        <c.Html><i aria-hidden="true" /></c.Html>
                         {item.name}
-                    </button>
+                    </m.Button>
                 ))}
-            </nav>
-            <div className="demo-projects-main">
-                <section className="demo-projects-chat">
+            </c.Div>
+            <c.Div className="demo-projects-main">
+                <c.Div className="demo-projects-chat">
                     {thread && <ChatPane thread={thread} gate={p.gate} placeholder={p.placeholder} />}
-                </section>
+                </c.Div>
                 <DockThreadList vm={vm} metas={metas} project={project} activeId={vm.activeId} />
-            </div>
+            </c.Div>
         </ViewShell>
     );
 });
@@ -59,34 +60,39 @@ async function openProject(vm: ArcViewModel, project: Project) {
 function DockThreadList(p: { vm: ArcViewModel; metas: readonly ThreadMeta[]; project: Project; activeId?: string }) {
     const listRef = useRef<HTMLDivElement>(null);
     return (
-        <div className="demo-dock" ref={listRef} style={{ ['--project-color' as string]: p.project.color }}
+        <ScrollArea className="demo-dock" htmlDiv={{ ref: listRef }} style={{ '--project-color': p.project.color }}
             onPointerMove={magnify} onPointerLeave={unmagnify}>
-            <button type="button" className="demo-dock-item demo-dock-new"
+            <m.Button className="demo-dock-item demo-dock-new"
                 onClick={() => void p.vm.newThread({ workingFolder: p.project.folder })}>
-                <span className="demo-dock-icon" aria-hidden="true">+</span>
-                <span className="demo-dock-text"><span className="demo-dock-title">New chat</span></span>
-            </button>
+                <m.Span className="demo-dock-icon" aria-hidden="true">+</m.Span>
+                <c.Div className="demo-dock-text"><m.Span className="demo-dock-title">New chat</m.Span></c.Div>
+            </m.Button>
             {p.metas.map(meta => (
-                <button key={meta.id} type="button" title={meta.title} aria-current={meta.id === p.activeId}
+                <m.Button key={meta.id} title={meta.title} aria-current={meta.id === p.activeId}
                     className={meta.id === p.activeId ? 'demo-dock-item is-current' : 'demo-dock-item'}
                     onClick={() => void p.vm.select(meta.id)}>
-                    <span className="demo-dock-icon" aria-hidden="true">{getInitials(meta.title)}</span>
-                    <span className="demo-dock-text">
-                        <span className="demo-dock-title">{meta.title}</span>
-                        {meta.preview && <span className="demo-dock-preview">{meta.preview}</span>}
-                    </span>
-                </button>
+                    <m.Span className="demo-dock-icon" aria-hidden="true">{getInitials(meta.title)}</m.Span>
+                    <c.Div className="demo-dock-text">
+                        <m.Span className="demo-dock-title">{meta.title}</m.Span>
+                        {meta.preview && <m.Span className="demo-dock-preview">{meta.preview}</m.Span>}
+                    </c.Div>
+                </m.Button>
             ))}
-            {p.metas.length === 0 && <p className="demo-dock-empty">No conversations in {p.project.name} yet.</p>}
-        </div>
+            {p.metas.length === 0 && (
+                <c.Div className="demo-dock-empty">No conversations in {p.project.name} yet.</c.Div>
+            )}
+        </ScrollArea>
     );
 
     /** Scales each item by its distance from the pointer, through the CSS variable `--mag`, and
      *  moves it down by the growth of the items above it (`--shift`), with transforms, so that
      *  nothing is laid out again. The distance is to where the item would be unmagnified, so that
      *  items don't chase the pointer as they grow. */
-    function magnify(event: PointerEvent) {
-        const list = listRef.current!;
+    function magnify(event: WidgetPointerEvent) {
+        const list = listRef.current;
+        if (!list) {
+            return; // Heads without HTML have no dock effect
+        }
         const y = event.clientY - list.getBoundingClientRect().top + list.scrollTop - DOCK_PADDING;
         let growthAbove = 0;
         getItems().forEach((item, i) => {

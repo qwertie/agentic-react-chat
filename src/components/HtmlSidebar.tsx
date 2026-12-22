@@ -1,6 +1,6 @@
-import type { StyleProperties } from '@holders/core/css';
-import { c, m } from '@holders/core/react';
-import type {} from '@holders/html';
+import type { StyleProperties } from '@loyc/hydra/css';
+import { c, m } from '@loyc/hydra/react';
+import type {} from '@loyc/hydra-html';
 import React, { useEffect, useState } from 'react';
 
 import { reactive } from '../reactivity.js';

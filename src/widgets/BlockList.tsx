@@ -1,5 +1,5 @@
-import { c, m, ScrollerContext } from '@holders/core/react';
-import type {} from '@holders/html';
+import { c, m, ScrollerContext } from '@loyc/hydra/react';
+import type {} from '@loyc/hydra-html';
 import { TreeListCore } from 'datatable-tree';
 import React, {
     useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode,

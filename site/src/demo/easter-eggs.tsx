@@ -1,4 +1,4 @@
-import { c, m, s } from '@holders/core/react';
+import { c, m, s } from '@loyc/hydra/react';
 import type {
     ChatConfigValue, ChatTurn, SlotContexts, Slots, TextDecoration, TranscriptDecorator,
 } from 'agentic-react-chat';
@@ -7,57 +7,62 @@ import { useId, type ReactNode } from 'react';
 /** Easter eggs at every extension point of ARC's `ChatConfig`: its slots, icons, harness icons,
  *  Markdown renderers, output plugins and transcript decorators. Each egg's tooltip names the
  *  extension point that put it there. Every view of the demo gets them from this one value, as
- *  each view is made of ARC's components, which all read the ambient `ChatConfig`. */
-export function makeEasterEggConfig(): ChatConfigValue {
+ *  each view is made of ARC's components, which all read the ambient `ChatConfig`. `asText` is for a
+ *  head that can't draw SVG. */
+export function makeEasterEggConfig(asText = false): ChatConfigValue {
     return {
-        slots: Object.fromEntries(SLOT_NAMES.map(name => [name, <Egg label={`Slot: ${name}`} />])) as Slots,
+        slots: Object.fromEntries(
+            SLOT_NAMES.map(name => [name, <Egg asText={asText} label={`Slot: ${name}`} />])) as Slots,
         icons: {
-            newChat: <Egg label="ChatConfig.icons.newChat" />,
-            settings: <Egg label="ChatConfig.icons.settings" />,
-            rightSidebar: <Egg label="ChatConfig.icons.rightSidebar" />,
+            newChat: <Egg asText={asText} label="ChatConfig.icons.newChat" />,
+            settings: <Egg asText={asText} label="ChatConfig.icons.settings" />,
+            rightSidebar: <Egg asText={asText} label="ChatConfig.icons.rightSidebar" />,
         },
-        harnessIcons: { transformers: <Egg label="ChatConfig.harnessIcons.transformers" /> },
+        harnessIcons: { transformers: <Egg asText={asText} label="ChatConfig.harnessIcons.transformers" /> },
         markdownRenderers: {
             heading: (_props, fallback) => (
                 <c.Div className="demo-egg-heading">
-                    {fallback()}<Egg label="ChatConfig.markdownRenderers.heading" />
+                    {fallback()}<Egg asText={asText} label="ChatConfig.markdownRenderers.heading" />
                 </c.Div>
             ),
             code: (_props, fallback) => (
                 <c.Div className="demo-egg-code">
-                    {fallback()}<Egg label="ChatConfig.markdownRenderers.code" />
+                    {fallback()}<Egg asText={asText} label="ChatConfig.markdownRenderers.code" />
                 </c.Div>
             ),
         },
         outputPlugins: [{
             id: 'easter-eggs',
             renderTurnExtras: turn => turn.role === 'assistant'
-                && <Egg label="ChatConfig.outputPlugins (renderTurnExtras)" />,
+                && <Egg asText={asText} label="ChatConfig.outputPlugins (renderTurnExtras)" />,
         }],
-        decorators: [makeFirstWordDecorator()],
+        decorators: [makeFirstWordDecorator(asText)],
     };
 }
 
-/** A small decorated egg, drawn with @holders' SVG registry so that it renders on any head. Its
+/** A small decorated egg, drawn with Hydra's SVG registry so that it renders on any head. Its
  *  pattern and colors come from `label`, so each extension point has its own egg. */
-export function Egg(p: { label: string; size?: number }) {
+export function Egg(p: { label: string; size?: number; asText?: boolean }) {
     const clipId = `egg${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
     const hash = hashText(p.label);
     const [base, accent, extra] = PALETTES[hash % PALETTES.length]!;
     const size = p.size ?? 16;
     return (
-        <m.Span className="demo-egg" title={p.label} role="img" aria-label={p.label}>
-            <m.Svg viewBox="0 0 20 26" width={size * 20 / 26} height={size}>
-                <s.Defs>
-                    <s.ClipPath id={clipId}><s.Path d={EGG_PATH} /></s.ClipPath>
-                </s.Defs>
-                <s.Path d={EGG_PATH} fill={base} />
-                <s.G clipPath={`url(#${clipId})`}>
-                    {drawPattern(Math.floor(hash / PALETTES.length) % 6, accent, extra)}
-                </s.G>
-                <s.Path d={EGG_PATH} fill="none" stroke="rgba(0, 0, 0, 0.28)" strokeWidth={1} />
-                <s.Ellipse cx={7} cy={8} rx={2} ry={3.2} fill="rgba(255, 255, 255, 0.55)" />
-            </m.Svg>
+        <m.Span className="demo-egg" title={p.label} role="img" aria-label={p.label}
+            style={p.asText ? { color: accent } : undefined}>
+            {p.asText ? '⬮' : (
+                <m.Svg viewBox="0 0 20 26" width={size * 20 / 26} height={size}>
+                    <s.Defs>
+                        <s.ClipPath id={clipId}><s.Path d={EGG_PATH} /></s.ClipPath>
+                    </s.Defs>
+                    <s.Path d={EGG_PATH} fill={base} />
+                    <s.G clipPath={`url(#${clipId})`}>
+                        {drawPattern(Math.floor(hash / PALETTES.length) % 6, accent, extra)}
+                    </s.G>
+                    <s.Path d={EGG_PATH} fill="none" stroke="rgba(0, 0, 0, 0.28)" strokeWidth={1} />
+                    <s.Ellipse cx={7} cy={8} rx={2} ry={3.2} fill="rgba(255, 255, 255, 0.55)" />
+                </m.Svg>
+            )}
         </m.Span>
     );
 }
@@ -128,7 +133,7 @@ function drawPattern(kind: number, accent: string, extra: string): ReactNode {
 
 /** Puts an egg after the first word of each reply. It keeps the decorations it made, as
  *  `TranscriptDecorator` asks, so that paragraphs needn't render again. */
-function makeFirstWordDecorator(): TranscriptDecorator {
+function makeFirstWordDecorator(asText: boolean): TranscriptDecorator {
     const cache = new Map<string, { content: string; decorations: readonly TextDecoration[] }>();
     return {
         id: 'easter-eggs',
@@ -154,7 +159,7 @@ function makeFirstWordDecorator(): TranscriptDecorator {
         const decorations: readonly TextDecoration[] = word ? [{
             start: word.index,
             end: word.index + word[0].length,
-            after: <Egg label="ChatConfig.decorators (a TranscriptDecorator)" />,
+            after: <Egg asText={asText} label="ChatConfig.decorators (a TranscriptDecorator)" />,
         }] : [];
         cache.set(turn.id, { content, decorations });
         return decorations;

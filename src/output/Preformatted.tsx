@@ -1,5 +1,5 @@
-import { c, m } from '@holders/core/react';
-import type {} from '@holders/html';
+import { c, m } from '@loyc/hydra/react';
+import type {} from '@loyc/hydra-html';
 import React, { type ReactNode } from 'react';
 
 import { cx } from '../styles.js';

@@ -1,5 +1,5 @@
-import { m, s } from '@holders/core/react';
-import type { HtmlSpanProps } from '@holders/html';
+import { c, m, s } from '@loyc/hydra/react';
+import type { HtmlDivProps } from '@loyc/hydra-html';
 import React from 'react';
 
 import { reactive } from '../reactivity.js';
@@ -43,8 +43,8 @@ export const ContextMeter = reactive(function ContextMeter(p: ContextMeterProps)
         : formatCompactTokens(used);
 
     return (
-        <m.Span {...makePartProps(p, 'arc-context-meter')} title={tooltip} aria-label={tooltip}
-            htmlSpan={{ 'data-fill-pct': pct } as HtmlSpanProps}>
+        <c.Div {...makePartProps(p, 'arc-context-meter')} title={tooltip} aria-label={tooltip}
+            htmlDiv={{ 'data-fill-pct': pct } as HtmlDivProps}>
             <m.Svg className="arc-context-ring" viewBox="0 0 20 20" width={18} height={18} aria-hidden>
                 <s.Circle cx={10} cy={10} r={RING_RADIUS} fill="none" stroke="var(--arc-border-strong)"
                     strokeWidth={2.5} />
@@ -52,7 +52,7 @@ export const ContextMeter = reactive(function ContextMeter(p: ContextMeterProps)
                     strokeLinecap="round" strokeDasharray={RING_CIRCUMFERENCE} strokeDashoffset={dashOffset} />
             </m.Svg>
             <m.Span className="arc-context-label">{shortLabel}</m.Span>
-        </m.Span>
+        </c.Div>
     );
 });
 

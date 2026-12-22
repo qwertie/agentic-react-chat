@@ -1,4 +1,4 @@
-import { c } from '@holders/core/react';
+import { c } from '@loyc/hydra/react';
 import React, { useState } from 'react';
 
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';

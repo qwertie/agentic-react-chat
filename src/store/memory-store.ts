@@ -214,10 +214,10 @@ export function pruneAnnotationsForTurns(
     return { ...annotations, blocks, notes };
 }
 
-/** Derives a short preview string from the trailing non-empty turn content. */
+/** Derives a short preview string, in one line, from the trailing non-empty turn content. */
 export function derivePreviewFromTurns(turns: readonly ChatTurn[]): string | undefined {
     for (let i = turns.length - 1; i >= 0; i -= 1) {
-        const trimmed = turns[i].content.trim();
+        const trimmed = turns[i].content.trim().replace(/\s+/g, ' ');
         if (trimmed.length > 0) {
             return trimmed.length > 120 ? `${trimmed.slice(0, 120)}…` : trimmed;
         }

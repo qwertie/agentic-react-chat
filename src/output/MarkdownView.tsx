@@ -1,5 +1,5 @@
-import { c, isHtmlHead, m, type WidgetMouseEvent } from '@holders/core/react';
-import type {} from '@holders/html';
+import { c, isHtmlHead, m, type WidgetMouseEvent } from '@loyc/hydra/react';
+import type {} from '@loyc/hydra-html';
 import { Marked, type MarkedToken, type Token, type Tokens } from 'marked';
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -116,12 +116,15 @@ interface RenderContext {
     /** Set while rendering a block with decorations. */
     decor?: DecorationCursor;
     footnotes: FootnoteMap;
+    /** Whether to turn white space in paragraphs, such as line breaks, into single spaces, as
+     *  CSS does, since heads without CSS show it as it is. */
+    collapsesSpace?: boolean;
     onClickPath?: (path: string) => void;
     onClickSymbol?: (symbol: string) => void;
 }
 
 /** What drawing plain text needs. */
-type PlainTextContext = Pick<RenderContext, 'decor' | 'onClickPath'>;
+type PlainTextContext = Pick<RenderContext, 'decor' | 'collapsesSpace' | 'onClickPath'>;
 
 interface MarkdownBlockProps {
     block: AstBlock;
@@ -326,6 +329,7 @@ function MarkdownBlock(p: MarkdownBlockProps) {
         renderers: p.renderers,
         decor: p.decorations.length > 0 ? makeDecorationCursor(p.raw, p.decorations) : undefined,
         footnotes: p.footnotes,
+        collapsesSpace: !isHtmlHead(),
         onClickPath: p.onClickPath,
         onClickSymbol: p.onClickSymbol,
     };
@@ -1036,10 +1040,9 @@ function renderBlockToken(token: ArcToken, ctx: RenderContext, keyPrefix: string
         case 'list': {
             const start = typeof token.start === 'number' ? token.start : 1;
             const items = token.items.map((item, idx) => renderListItem(
-                item, ctx, `${keyPrefix}-li-${idx}`, token.ordered ? `${start + idx}. ` : '• '));
+                item, ctx, `${keyPrefix}-li-${idx}`, token.ordered ? `${start + idx}. ` : undefined));
             return (
-                <c.Div className={token.ordered ? 'arc-md-ol' : 'arc-md-ul'} role="list"
-                    style={token.ordered && start !== 1 ? { counterReset: `list-item ${start - 1}` } : undefined}>
+                <c.Div className={token.ordered ? 'arc-md-ol' : 'arc-md-ul'} role="list">
                     {items}
                 </c.Div>
             );
@@ -1090,15 +1093,26 @@ function renderBlockToken(token: ArcToken, ctx: RenderContext, keyPrefix: string
     }
 }
 
-/** Renders a list item. Its `marker` shows on heads that cannot render HTML, where CSS's list
- *  markers are missing. */
-function renderListItem(item: Tokens.ListItem, ctx: RenderContext, key: string, marker: string): ReactNode {
+/** Renders a list item, with its number as `marker` in an ordered list. Heads that render HTML show
+ *  the marker with CSS (not its counters: Chrome counts across lists that aren't `<ol>`s), and
+ *  others beside the content. */
+function renderListItem(item: Tokens.ListItem, ctx: RenderContext, key: string, marker?: string): ReactNode {
     const isHtml = isHtmlHead();
-    return (
-        <c.Div key={key} className={cx('arc-md-li', item.task && 'arc-md-task-item')} role="listitem">
-            {!isHtml && <m.Span className="arc-md-marker">{marker}</m.Span>}
+    const content = (
+        <>
             {item.task && renderTaskCheckBox(Boolean(item.checked), isHtml)}
             {renderBlockTokenList(item.tokens, ctx, key)}
+        </>
+    );
+    return (
+        <c.Div key={key} className={cx('arc-md-li', item.task && 'arc-md-task-item')} role="listitem"
+            style={isHtml && marker ? { listStyleType: `"${marker}"` } : undefined}>
+            {isHtml ? content : (
+                <>
+                    <m.Span className="arc-md-marker">{marker ?? '• '}</m.Span>
+                    <c.Div>{content}</c.Div>
+                </>
+            )}
         </c.Div>
     );
 }
@@ -1554,7 +1568,8 @@ function renderPlainText(text: string, ctx: PlainTextContext, keyPrefix: string)
     if (!text) {
         return null;
     }
-    return ctx.onClickPath ? renderPlainPaths(text, ctx.onClickPath, keyPrefix) : text;
+    const shown = ctx.collapsesSpace ? text.replace(/[ \t\n]+/g, ' ') : text;
+    return ctx.onClickPath ? renderPlainPaths(shown, ctx.onClickPath, keyPrefix) : shown;
 }
 
 function renderPlainPaths(
