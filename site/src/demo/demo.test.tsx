@@ -5,10 +5,11 @@ import { htmlHead } from '@loyc/hydra-html';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ArcViewModel, makeMemorySettingsStorage, makeMemoryStore } from 'agentic-react-chat';
+import { ArcViewModel, ChatConfig, makeMemorySettingsStorage, makeMemoryStore, Slot } from 'agentic-react-chat';
 
 import { DemoControls } from './DemoControls.js';
 import { getDefaultSettings, useDemoSettings, type WidgetSetId } from './demo-settings.js';
+import { makeEasterEggConfig } from './easter-eggs.js';
 import { LiveDemo } from './LiveDemo.js';
 import { CustomerServiceView } from './views/CustomerServiceView.js';
 import { DefaultView } from './views/DefaultView.js';
@@ -184,6 +185,13 @@ describe('Homepage demo', () => {
         expect(container.querySelector('.demo-terminal')).toBeNull();
         expect(container.querySelector('.fake-co')).toBeInTheDocument();
     }, 20000);
+
+    it('explains the extension point in the tooltip of its Easter egg', () => {
+        render(<ChatConfig {...makeEasterEggConfig()}><Slot name="question.footer" /></ChatConfig>);
+        expect(screen.getByRole('img', { name: "ChatConfig.slots['question.footer']" })).toHaveAttribute('title',
+            "This demonstrates the extension point `ChatConfig.slots['question.footer']`, which is a place for an "
+            + "app's own elements at the bottom of each question that the agent asks the user.");
+    });
 
     it('Regression_2026_12_8 falls back to HTML and reports a failed 3D widget download', async () => {
         const { result } = renderHook(() => useWidgetSet('3d'));

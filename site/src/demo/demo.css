@@ -930,15 +930,6 @@ circle.demo-arrow-bulb {
     cursor: help;
 }
 
-.demo-egg:hover {
-    animation: demo-egg-wobble 0.5s ease-in-out;
-}
-
-@keyframes demo-egg-wobble {
-    25% { transform: rotate(-14deg); }
-    75% { transform: rotate(12deg); }
-}
-
 .demo-egg-heading {
     display: flex;
     align-items: center;

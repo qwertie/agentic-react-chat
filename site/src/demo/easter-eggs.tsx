@@ -5,50 +5,63 @@ import type {
 import { useId, type ReactNode } from 'react';
 
 /** Easter eggs at every extension point of ARC's `ChatConfig`: its slots, icons, harness icons,
- *  Markdown renderers, output plugins and transcript decorators. Each egg's tooltip names the
+ *  Markdown renderers, output plugins and transcript decorators. Each egg's tooltip explains the
  *  extension point that put it there. Every view of the demo gets them from this one value, as
  *  each view is made of ARC's components, which all read the ambient `ChatConfig`. `asText` is for a
  *  head that can't draw SVG. */
 export function makeEasterEggConfig(asText = false): ChatConfigValue {
     return {
-        slots: Object.fromEntries(
-            SLOT_NAMES.map(name => [name, <Egg asText={asText} label={`Slot: ${name}`} />])) as Slots,
+        slots: Object.fromEntries(Object.entries(SLOT_PLACES).map(([name, place]) =>
+            [name, makeEgg(`slots['${name}']`, `a place for an app's own elements ${place}`)])) as Slots,
         icons: {
-            newChat: <Egg asText={asText} label="ChatConfig.icons.newChat" />,
-            settings: <Egg asText={asText} label="ChatConfig.icons.settings" />,
-            rightSidebar: <Egg asText={asText} label="ChatConfig.icons.rightSidebar" />,
+            newChat: makeEgg('icons.newChat', 'the icon of the buttons that start a conversation'),
+            settings: makeEgg('icons.settings', 'the icon of the button that opens the settings'),
+            rightSidebar: makeEgg('icons.rightSidebar', 'the icon of the button that shows or hides the right sidebar'),
         },
-        harnessIcons: { transformers: <Egg asText={asText} label="ChatConfig.harnessIcons.transformers" /> },
+        harnessIcons: {
+            transformers: makeEgg('harnessIcons',
+                'a set of icons that show, in the list of conversations, which agent harness runs each one'),
+        },
         markdownRenderers: {
             heading: (_props, fallback) => (
                 <c.Div className="demo-egg-heading">
-                    {fallback()}<Egg asText={asText} label="ChatConfig.markdownRenderers.heading" />
+                    {fallback()}
+                    {makeEgg('markdownRenderers.heading', 'a function that replaces or adds to how headings are drawn')}
                 </c.Div>
             ),
             code: (_props, fallback) => (
                 <c.Div className="demo-egg-code">
-                    {fallback()}<Egg asText={asText} label="ChatConfig.markdownRenderers.code" />
+                    {fallback()}
+                    {makeEgg('markdownRenderers.code', 'a function that replaces or adds to how code blocks are drawn')}
                 </c.Div>
             ),
         },
         outputPlugins: [{
             id: 'easter-eggs',
-            renderTurnExtras: turn => turn.role === 'assistant'
-                && <Egg asText={asText} label="ChatConfig.outputPlugins (renderTurnExtras)" />,
+            renderTurnExtras: turn => turn.role === 'assistant' && makeEgg('outputPlugins',
+                "a list of plugins that can each add content to a message, based on the message's data "
+                + '(with renderTurnExtras)'),
         }],
-        decorators: [makeFirstWordDecorator(asText)],
+        decorators: [makeFirstWordDecorator(makeEgg('decorators',
+            'a list of plugins that can highlight parts of the text of a conversation, or insert elements in it'))],
     };
+
+    /** `purpose` completes the sentence "This demonstrates the extension point X, which is...". */
+    function makeEgg(field: string, purpose: string): ReactNode {
+        return <Egg name={`ChatConfig.${field}`} purpose={purpose} asText={asText} />;
+    }
 }
 
 /** A small decorated egg, drawn with Hydra's SVG registry so that it renders on any head. Its
- *  pattern and colors come from `label`, so each extension point has its own egg. */
-export function Egg(p: { label: string; size?: number; asText?: boolean }) {
+ *  pattern and colors come from `name`, so each extension point has its own egg. */
+export function Egg(p: { name: string; purpose: string; size?: number; asText?: boolean }) {
     const clipId = `egg${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-    const hash = hashText(p.label);
+    const hash = hashText(p.name);
     const [base, accent, extra] = PALETTES[hash % PALETTES.length]!;
     const size = p.size ?? 16;
     return (
-        <m.Span className="demo-egg" title={p.label} role="img" aria-label={p.label}
+        <m.Span className="demo-egg" role="img" aria-label={p.name}
+            title={`This demonstrates the extension point \`${p.name}\`, which is ${p.purpose}.`}
             style={p.asText ? { color: accent } : undefined}>
             {p.asText ? '⬮' : (
                 <m.Svg viewBox="0 0 20 26" width={size * 20 / 26} height={size}>
@@ -67,14 +80,32 @@ export function Egg(p: { label: string; size?: number; asText?: boolean }) {
     );
 }
 
-/** Every slot of ARC (see its `components/slot-names.ts`). */
-const SLOT_NAMES: readonly (keyof SlotContexts)[] = [
-    'sidebar.top', 'sidebar.bottom', 'threadList.item', 'settingsToolbar.items', 'chatToolbar.start',
-    'chatToolbar.end', 'transcript.top', 'transcript.bottom', 'transcript.empty', 'turn.user', 'turn.agent',
-    'toolCall.header', 'question.footer', 'note.actions', 'gutter.buttons', 'prompt.above',
-    'prompt.toolbar.start', 'prompt.toolbar.end', 'modelPicker.footer', 'rightSidebar.top',
-    'rightSidebarMenu.items', 'bottomTray.toolbar', 'settings.top',
-];
+/** Where each slot of ARC is (see its `components/slot-names.ts`). */
+const SLOT_PLACES: Readonly<Record<keyof SlotContexts, string>> = {
+    'sidebar.top': 'above the list of conversations',
+    'sidebar.bottom': 'below the list of conversations',
+    'threadList.item': "at the end of each conversation's row in the list",
+    'settingsToolbar.items': 'after the buttons of the settings toolbar',
+    'chatToolbar.start': 'before the buttons of the chat toolbar',
+    'chatToolbar.end': 'after the buttons of the chat toolbar',
+    'transcript.top': 'above the first message of a conversation',
+    'transcript.bottom': 'below the last message of a conversation',
+    'transcript.empty': 'in a conversation that has no messages yet',
+    'turn.user': 'after each message from the user',
+    'turn.agent': 'after each reply from the agent',
+    'toolCall.header': "after the tool's name in the header of each tool call",
+    'question.footer': 'at the bottom of each question that the agent asks the user',
+    'note.actions': 'among the buttons of each margin note',
+    'gutter.buttons': 'among the buttons beside the block under the pointer',
+    'prompt.above': 'above the text box of the prompt',
+    'prompt.toolbar.start': 'at the start of the toolbar of the prompt',
+    'prompt.toolbar.end': 'at the end of the toolbar of the prompt',
+    'modelPicker.footer': "at the bottom of the model picker's menu",
+    'rightSidebar.top': 'at the top of the right sidebar',
+    'rightSidebarMenu.items': 'at the end of the list of things to open in the right sidebar',
+    'bottomTray.toolbar': 'in the toolbar of the bottom tray',
+    'settings.top': 'at the top of the settings screen',
+};
 
 const EGG_PATH = 'M10 1C5 1 1.2 9.5 1.2 16 1.2 21.5 5 25 10 25S18.8 21.5 18.8 16C18.8 9.5 15 1 10 1Z';
 
@@ -131,9 +162,9 @@ function drawPattern(kind: number, accent: string, extra: string): ReactNode {
     }
 }
 
-/** Puts an egg after the first word of each reply. It keeps the decorations it made, as
+/** Puts `egg` after the first word of each reply. It keeps the decorations it made, as
  *  `TranscriptDecorator` asks, so that paragraphs needn't render again. */
-function makeFirstWordDecorator(asText: boolean): TranscriptDecorator {
+function makeFirstWordDecorator(egg: ReactNode): TranscriptDecorator {
     const cache = new Map<string, { content: string; decorations: readonly TextDecoration[] }>();
     return {
         id: 'easter-eggs',
@@ -159,7 +190,7 @@ function makeFirstWordDecorator(asText: boolean): TranscriptDecorator {
         const decorations: readonly TextDecoration[] = word ? [{
             start: word.index,
             end: word.index + word[0].length,
-            after: <Egg asText={asText} label="ChatConfig.decorators (a TranscriptDecorator)" />,
+            after: egg,
         }] : [];
         cache.set(turn.id, { content, decorations });
         return decorations;
