@@ -48,8 +48,8 @@ export function isHtmlSet(id: WidgetSetId): boolean {
     return getWidgetSet(id).platform === 'browser';
 }
 
-/** What set `id` needs around the chat: a 3D stage for `@loyc/hydral-html-3d`, a terminal for
- *  `@loyc/hydral-tui`, and for the sets that aren't HTML, `InnerHeadContext`. */
+/** Wraps the chat in a 3D stage or terminal when needed, and selects the inner head for native
+ *  and terminal widgets. HTML sets inherit the enclosing window's head selection. */
 export function WidgetStage(p: { set: WidgetSetId; theme: ChatTheme; children: ReactNode }) {
     const Stage3d = html3d?.Stage3d;
     const Terminal = terminal?.Terminal;
@@ -61,16 +61,20 @@ export function WidgetStage(p: { set: WidgetSetId; theme: ChatTheme; children: R
             </Stage3d>
         );
     }
-    const content = (
-        <InnerHeadContext.Provider value={!isHtmlSet(p.set)}>{p.children}</InnerHeadContext.Provider>
-    );
+    const content = isHtmlSet(p.set) ? p.children
+        : <InnerHeadContext.Provider value={true}>{p.children}</InnerHeadContext.Provider>;
     return p.set === 'terminal' && Terminal ? <Terminal theme={p.theme}>{content}</Terminal> : content;
 }
 
-/** Applies a MUI theme when the MUI widget set is selected; other sets use CSS variables. */
+/** Supplies MUI's theme and head to the demo's whole window, including its menu bar. The page's
+ *  controls sit outside this wrapper so they keep the HTML head; other sets need no wrapper. */
 export function WidgetTheme(p: { set: WidgetSetId; theme: ChatTheme; children: ReactNode }) {
     const MuiTheme = mui?.MuiTheme;
-    return p.set === 'mui' && MuiTheme ? <MuiTheme theme={p.theme}>{p.children}</MuiTheme> : p.children;
+    return p.set === 'mui' && MuiTheme ? (
+        <MuiTheme theme={p.theme}>
+            <InnerHeadContext.Provider value={true}>{p.children}</InnerHeadContext.Provider>
+        </MuiTheme>
+    ) : p.children;
 }
 
 // "Retro 95": a partial head that replaces a few registry entries with bevelled, gray versions
@@ -142,12 +146,12 @@ async function load(id: WidgetSetId) {
     }
 }
 
-/** Gets the heads to install for set `id`. The page's own controls stay HTML beside a head that
- *  isn't. */
+/** Gets the heads to install for set `id`, keeping page controls on HTML when heads need
+ *  separate scopes. */
 function getHeads(id: WidgetSetId): Head | readonly Head[] {
     return id === 'retro' ? [htmlHead, retroHead]
         : id === '3d' && html3d ? html3d.html3dHead
-        : id === 'mui' && mui ? mui.htmlMuiHead
+        : id === 'mui' && mui ? makeSplitHead(htmlHead, mui.htmlMuiHead)
         : id === 'native' && native ? makeSplitHead(htmlHead, native.head)
         : id === 'terminal' && terminal ? makeSplitHead(htmlHead, terminal.head)
         : htmlHead;

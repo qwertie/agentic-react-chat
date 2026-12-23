@@ -941,8 +941,7 @@ circle.demo-arrow-bulb {
     }
 }
 
-/* MUI draws its own segmented controls and toggle buttons */
-#arc-demo:not(.demo-widgets-mui) .demo-segments .h-options {
+#arc-demo .demo-segments .h-options {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -953,7 +952,7 @@ circle.demo-arrow-bulb {
     background: var(--site-bg);
 }
 
-#arc-demo:not(.demo-widgets-mui) .demo-segments .h-option {
+#arc-demo .demo-segments .h-option {
     padding: 6px 14px;
     border: none;
     border-radius: 8px;
@@ -966,11 +965,11 @@ circle.demo-arrow-bulb {
     cursor: pointer;
 }
 
-#arc-demo:not(.demo-widgets-mui) .demo-segments .h-option:hover {
+#arc-demo .demo-segments .h-option:hover {
     color: var(--site-fg);
 }
 
-#arc-demo:not(.demo-widgets-mui) .demo-segments .h-option:is([data-state~="checked"], [aria-pressed="true"]) {
+#arc-demo .demo-segments .h-option:is([data-state~="checked"], [aria-pressed="true"]) {
     background: linear-gradient(
         135deg,
         var(--site-accent),

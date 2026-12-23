@@ -1,5 +1,5 @@
 import {
-    ArcViewModel, ChatConfig, cx, darkTheme, lightTheme, makeApiHarness, makeIndexedDBStore, reactive, textIcons,
+    ArcViewModel, ChatConfig, cx, makeApiHarness, makeIndexedDBStore, reactive, textIcons,
     themeProps, type ChatConfigValue,
 } from 'agentic-react-chat';
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
@@ -69,8 +69,6 @@ export const LiveDemo = reactive(function LiveDemo() {
     const View = VIEW_COMPONENTS[settings.view];
     const theme = DEMO_THEMES[settings.theme][settings.mode];
     const chatTheme = useMemo(() => (isHtmlSet(widgets) ? theme : flattenGradients(theme)), [widgets, theme]);
-    // The controls are on the page, so they follow its color scheme rather than the demo's
-    const pageTheme = matchMedia('(prefers-color-scheme: dark)').matches ? darkTheme : lightTheme;
     return (
         <div className={`demo demo-widgets-${widgets} demo-on-${platform}`} id="arc-demo" ref={demoRef}>
             <WidgetTheme key={`window-${widgets}`} set={widgets} theme={theme}>
@@ -106,9 +104,7 @@ export const LiveDemo = reactive(function LiveDemo() {
                     Could not load the {getWidgetSet(settings.widgets).label} widgets; using HTML widgets. {widgetError}
                 </p>
             )}
-            <WidgetTheme key={`controls-${widgets}`} set={widgets} theme={pageTheme}>
-                <DemoControls settings={settings} onChange={changeSettings} />
-            </WidgetTheme>
+            <DemoControls key={`controls-${widgets}`} settings={settings} onChange={changeSettings} />
         </div>
     );
 

@@ -16,7 +16,7 @@ import { DefaultView } from './views/DefaultView.js';
 import { PROJECTS, ProjectsView } from './views/ProjectsView.js';
 import { WizardView } from './views/WizardView.js';
 import { DEMO_THEMES } from './themes.js';
-import { useWidgetSet, WidgetStage } from './widget-sets.js';
+import { useWidgetSet, WidgetStage, WidgetTheme } from './widget-sets.js';
 
 vi.mock('@loyc/hydral-html-3d', () => {
     throw new Error('Stage download failed');
@@ -114,7 +114,11 @@ describe('Homepage demo', () => {
     it('loads and installs the MUI widget set on demand', async () => {
         function Widgets() {
             const { set } = useWidgetSet('mui');
-            return <div key={set}><m.Button>Example</m.Button></div>;
+            return (
+                <WidgetTheme key={set} set={set} theme={DEMO_THEMES.default.light}>
+                    <m.Button>Example</m.Button>
+                </WidgetTheme>
+            );
         }
         render(<Widgets />);
         expect(screen.getByRole('button')).not.toHaveClass('MuiButton-root');
@@ -184,6 +188,22 @@ describe('Homepage demo', () => {
         fireEvent.click(screen.getByRole('radio', { name: 'HTML' }));
         expect(container.querySelector('.demo-terminal')).toBeNull();
         expect(container.querySelector('.fake-co')).toBeInTheDocument();
+    }, 20000);
+
+    it('Bug_2026_12_MuiControls keeps the controls in HTML while MUI draws the window', async () => {
+        stubLayoutApis();
+        vi.stubGlobal('IntersectionObserver', class {
+            observe() {}
+            disconnect() {}
+        });
+        const { container } = render(<LiveDemo />);
+        fireEvent.click(screen.getByRole('radio', { name: 'MUI' }));
+        await waitFor(() => expect(container.querySelector('.demo-menubar .MuiButton-root')).not.toBeNull(),
+            { timeout: 15000 });
+        expect(container.querySelector('.demo-body .MuiButton-root')).not.toBeNull();
+        expect(screen.getByRole('radio', { name: 'MUI' })).toBeChecked();
+        expect(screen.getByRole('radio', { name: 'MUI' })).toHaveClass('h-option');
+        expect(container.querySelector('.demo-controls [class*=Mui]')).toBeNull();
     }, 20000);
 
     it('groups the widget sets by platform, with only the chosen one checked', () => {
