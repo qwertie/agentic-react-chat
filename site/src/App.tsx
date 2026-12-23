@@ -4,9 +4,9 @@ import chatScreenshot from '../../docs/images/chat-screenshot.png';
 import collapsibleShot from './assets/collapsible-details.png';
 import marginNotesShot from './assets/margin-notes.png';
 import { LiveDemo } from './demo/LiveDemo.js';
+import { HYDRAL_URL } from './links.js';
 
 const REPO_URL = 'https://github.com/qwertie/agentic-react-chat';
-const HYDRAL_URL = 'https://hydral.loyc.net';
 const HYDRAL_REPO_URL = 'https://github.com/loycnet/hydral';
 const NPM_URL = 'https://www.npmjs.com/package/agentic-react-chat';
 const INSTALL_COMMAND = 'npm i agentic-react-chat';

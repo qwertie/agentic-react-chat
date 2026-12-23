@@ -884,7 +884,7 @@ circle.demo-arrow-bulb {
     gap: 12px 40px;
 }
 
-.demo-controls-title {
+.demo-controls-heading {
     display: none;
 }
 
@@ -921,14 +921,23 @@ circle.demo-arrow-bulb {
 }
 
 @container demo (min-width: 700px) {
-    .demo-controls-title {
+    .demo-controls-heading {
         display: block;
         flex: none;
-        max-width: 6.5em;
+        width: min-content; /* One phrase per line */
+        text-align: right;
+    }
+
+    .demo-controls-heading h2 {
         margin: 0;
         font-size: clamp(1.8rem, 4vw, 2.6rem);
         line-height: 1.12;
-        text-align: right;
+    }
+
+    .demo-controls-heading p {
+        margin: 10px 0 0;
+        color: var(--site-muted);
+        font-size: 0.85rem;
     }
 }
 

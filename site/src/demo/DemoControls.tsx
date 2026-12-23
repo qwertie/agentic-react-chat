@@ -2,6 +2,7 @@ import { e, type LabelPlacement } from '@loyc/hydral/react';
 import { reactive } from 'agentic-react-chat';
 import { Fragment } from 'react';
 
+import { HYDRAL_URL } from '../links.js';
 import {
     FEATURES, MODES, PLATFORMS, THEMES, VIEWS, WIDGET_SETS, type DemoSettings, type FeatureId,
 } from './demo-settings.js';
@@ -13,7 +14,10 @@ export const DemoControls = reactive(function DemoControls(p: {
 }) {
     return (
         <div className="demo-controls">
-            <h2 className="demo-controls-title">Same chat, any screen</h2>
+            <div className="demo-controls-heading">
+                <h2>Same&nbsp;chat, any&nbsp;platform, any&nbsp;layout</h2>
+                <p>Multiplatform powered by <a href={HYDRAL_URL}>Hydral</a></p>
+            </div>
             <div className="demo-controls-widgets">
                 <div className="demo-controls-row demo-platforms" role="group" aria-label="Widget set">
                     {PLATFORMS.map(({ id, label }) => (
