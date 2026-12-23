@@ -1,4 +1,4 @@
-import { c, m, s } from '@loyc/hydra/react';
+import { c, m, s } from '@loyc/hydral/react';
 import type {
     ChatConfigValue, ChatTurn, SlotContexts, Slots, TextDecoration, TranscriptDecorator,
 } from 'agentic-react-chat';
@@ -52,7 +52,7 @@ export function makeEasterEggConfig(asText = false): ChatConfigValue {
     }
 }
 
-/** A small decorated egg, drawn with Hydra's SVG registry so that it renders on any head. Its
+/** A small decorated egg, drawn with Hydral's SVG registry so that it renders on any head. Its
  *  pattern and colors come from `name`, so each extension point has its own egg. */
 export function Egg(p: { name: string; purpose: string; size?: number; asText?: boolean }) {
     const clipId = `egg${useId().replace(/[^a-zA-Z0-9]/g, '')}`;

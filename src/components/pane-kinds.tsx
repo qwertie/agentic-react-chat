@@ -1,4 +1,4 @@
-import { c } from '@loyc/hydra/react';
+import { c } from '@loyc/hydral/react';
 import React from 'react';
 
 import type { FileEditorRenderProps } from '../config.js';

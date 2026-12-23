@@ -1,5 +1,5 @@
-import type { StyleSheet } from '@loyc/hydra/css';
-import type { Head } from '@loyc/hydra/react';
+import type { StyleSheet } from '@loyc/hydral/css';
+import type { Head } from '@loyc/hydral/react';
 import { makeChatStyleSheet } from 'agentic-react-chat';
 
 /** Styles ARC and the demo's own views on a head that can't read chat.css and demo.css. The colors

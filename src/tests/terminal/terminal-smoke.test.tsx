@@ -1,5 +1,5 @@
-import { m } from '@loyc/hydra/react';
-import { renderForTest, type TestTerminal } from '@loyc/hydra-tui';
+import { m } from '@loyc/hydral/react';
+import { renderForTest, type TestTerminal } from '@loyc/hydral-tui';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { makeChatStyleSheet } from '../../chat-sheet.js';
@@ -10,7 +10,7 @@ import { makeMemoryStore } from '../../store/memory-store.js';
 import { makeMemorySettingsStorage } from '../../store/settings-store.js';
 import { darkTheme } from '../../theme.js';
 
-// AgentChat on @loyc/hydra-tui's head, drawn in an in-memory terminal
+// AgentChat on @loyc/hydral-tui's head, drawn in an in-memory terminal
 
 describe('AgentChat on the terminal head', () => {
     let removeTheme: () => void;

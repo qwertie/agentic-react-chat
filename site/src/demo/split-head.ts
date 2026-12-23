@@ -1,4 +1,4 @@
-import type { Head } from '@loyc/hydra/react';
+import type { Head } from '@loyc/hydral/react';
 import { createContext, createElement, useContext, type ComponentType } from 'react';
 
 /** True for widgets that should come from the inner head of a `makeSplitHead`. */

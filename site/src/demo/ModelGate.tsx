@@ -1,4 +1,4 @@
-import { c, m } from '@loyc/hydra/react';
+import { c, m } from '@loyc/hydral/react';
 
 import type { ModelStatus } from './transformers-provider.js';
 

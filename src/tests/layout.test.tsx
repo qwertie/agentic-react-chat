@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { initUi } from '@loyc/hydra/react';
+import { initUi } from '@loyc/hydral/react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

@@ -19,11 +19,11 @@ storage and translation.
   Node, SSR, and vitest can load the library without a CSS bundler.
 - **Explicit `.js` extensions** on all relative imports (enforced by `tsconfig.build.json` with
   `moduleResolution: "nodenext"`).
-- **Built on [Hydra](https://github.com/loycnet/hydra)** (`@loyc/hydra` and its heads, from npm;
-  the user's checkout is `D:\hydra`): components render widgets from
+- **Built on [Hydral](https://github.com/loycnet/hydral)** (`@loyc/hydral` and its heads, from npm;
+  the user's checkout is `D:\hydral`): components render widgets from
   its registries (`c.Div`, `m.Span`, `m.Button`, `e.TextArea`...) so that ARC runs on every head,
   React Native included; HTML elements appear only inside `<c.Html>` (enforced by
-  `src/tests/head-neutral.test.ts`). See `docs/hydra-port.md`. Apps insert their own elements
+  `src/tests/head-neutral.test.ts`). See `docs/hydral-port.md`. Apps insert their own elements
   through slots (`ChatConfig`'s `slots`, `components/slot-names.ts`).
 - **Pluggable reactivity** via `ReactivityAdapter` + `reactive()` + `makeReactiveState`/`box` +
   `holders`, with zero hard state-library dependencies and optional `./legend` and `./mobx`

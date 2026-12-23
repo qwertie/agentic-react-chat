@@ -1,11 +1,11 @@
-import { tuiHead } from '@loyc/hydra-tui';
-import { TuiBrowserHost } from '@loyc/hydra-tui/browser';
+import { tuiHead } from '@loyc/hydral-tui';
+import { TuiBrowserHost } from '@loyc/hydral-tui/browser';
 import type { ChatTheme } from 'agentic-react-chat';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { installChatStyles } from './chat-styles.js';
 
-// The "Terminal" widget set: Hydra's terminal head, drawn in the page by TuiBrowserHost. It is
+// The "Terminal" widget set: Hydral's terminal head, drawn in the page by TuiBrowserHost. It is
 // loaded on demand (widget-sets.tsx).
 
 export const head = tuiHead;

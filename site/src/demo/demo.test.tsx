@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
-import { initUi, m, useClipboard } from '@loyc/hydra/react';
-import { htmlHead } from '@loyc/hydra-html';
+import { initUi, m, useClipboard } from '@loyc/hydral/react';
+import { htmlHead } from '@loyc/hydral-html';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,7 +18,7 @@ import { WizardView } from './views/WizardView.js';
 import { DEMO_THEMES } from './themes.js';
 import { useWidgetSet, WidgetStage } from './widget-sets.js';
 
-vi.mock('@loyc/hydra-html-3d', () => {
+vi.mock('@loyc/hydral-html-3d', () => {
     throw new Error('Stage download failed');
 });
 

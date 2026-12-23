@@ -1,4 +1,4 @@
-import type { StyleProperties } from '@loyc/hydra/css';
+import type { StyleProperties } from '@loyc/hydral/css';
 import type { CSSProperties } from 'react';
 
 /** Style & class override for a named component part (appends `className` by default). */
@@ -18,7 +18,7 @@ export function cx(...names: (string | false | null | undefined)[]): string | un
 /** Builds `{ className, style }` for a component or sub-part. Appends `part.className` to
  *  `defaultClass` by default so callers do not accidentally strip structural classes; set
  *  `part.replaceClass = true` to override the default class completely. The style suits both HTML
- *  elements and Hydra widgets, whose style language takes React's CSS properties. */
+ *  elements and Hydral widgets, whose style language takes React's CSS properties. */
 export function makePartProps(part?: PartStyle, defaultClass?: string, defaultStyle?: CSSProperties): {
     className?: string;
     style?: CSSProperties & StyleProperties;

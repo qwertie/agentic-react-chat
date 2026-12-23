@@ -10,7 +10,7 @@ export default defineConfig({
         include: ['src/**/*.test.{ts,tsx}'],
         setupFiles: ['../src/tests/setup.ts'],
         // Vite must resolve these packages' own imports of react-native with the aliases below
-        server: { deps: { inline: ['@loyc/hydra-native', 'react-native-svg'] } },
+        server: { deps: { inline: ['@loyc/hydral-native', 'react-native-svg'] } },
     },
     resolve: {
         alias: [

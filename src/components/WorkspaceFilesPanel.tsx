@@ -1,6 +1,6 @@
-import type { StyleProperties } from '@loyc/hydra/css';
-import type {} from '@loyc/hydra-html';
-import { c, isHtmlHead, m } from '@loyc/hydra/react';
+import type { StyleProperties } from '@loyc/hydral/css';
+import type {} from '@loyc/hydral-html';
+import { c, isHtmlHead, m } from '@loyc/hydral/react';
 import React, { useEffect, useRef, useState } from 'react';
 
 import { reactive } from '../reactivity.js';

@@ -6,8 +6,8 @@ import marginNotesShot from './assets/margin-notes.png';
 import { LiveDemo } from './demo/LiveDemo.js';
 
 const REPO_URL = 'https://github.com/qwertie/agentic-react-chat';
-const HYDRA_URL = 'https://hydra.loyc.net';
-const HYDRA_REPO_URL = 'https://github.com/loycnet/hydra';
+const HYDRAL_URL = 'https://hydral.loyc.net';
+const HYDRAL_REPO_URL = 'https://github.com/loycnet/hydral';
 const NPM_URL = 'https://www.npmjs.com/package/agentic-react-chat';
 const INSTALL_COMMAND = 'npm i agentic-react-chat';
 
@@ -71,7 +71,7 @@ const FEATURES: Feature[] = [
     {
         title: 'Your widgets, state library and theme',
         body: <>
-            Components render through <a href={HYDRA_URL}>Hydra</a> (<a href={HYDRA_REPO_URL}>GitHub</a>), so the
+            Components render through <a href={HYDRAL_URL}>Hydral</a> (<a href={HYDRAL_REPO_URL}>GitHub</a>), so the
             same chat runs as plain HTML, Material UI, React Native, a text terminal or a 3D stage, and replacing
             one widget restyles every component that uses it. Plain React, MobX or Legend-State; CSS-variable
             themes, className and typed parts overrides, and pluggable storage and translation.
@@ -136,7 +136,7 @@ export function App() {
                         <p>
                             The controls under the window assemble the same library, and the same conversations,
                             four ways, and swap its theme and its widgets: HTML, Material UI, React Native or even
-                            a text terminal, all through <a href={HYDRA_URL}>Hydra</a>. Turn on Easter eggs to see
+                            a text terminal, all through <a href={HYDRAL_URL}>Hydral</a>. Turn on Easter eggs to see
                             the places where an app can insert its own elements.
                         </p>
                     </div>

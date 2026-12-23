@@ -1,4 +1,4 @@
-import { c, m } from '@loyc/hydra/react';
+import { c, m } from '@loyc/hydral/react';
 import React from 'react';
 
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';

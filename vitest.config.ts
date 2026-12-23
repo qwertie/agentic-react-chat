@@ -36,11 +36,11 @@ export default defineConfig({
     resolve: { alias },
 });
 
-/** The React Native head's tests, which run with react-native-web in jsdom, as in Hydra. They
- *  need the devDependencies `@loyc/hydra-native` and `react-native-web`, which `npm run testpack`
+/** The React Native head's tests, which run with react-native-web in jsdom, as in Hydral. They
+ *  need the devDependencies `@loyc/hydral-native` and `react-native-web`, which `npm run testpack`
  *  leaves out, so the project exists only where they are installed. */
 function makeNativeProjectIfInstalled(): TestProjectInlineConfiguration[] {
-    if (!areInstalled('@loyc/hydra-native', 'react-native-web')) {
+    if (!areInstalled('@loyc/hydral-native', 'react-native-web')) {
         return [];
     }
     return [{
@@ -59,14 +59,14 @@ function makeNativeProjectIfInstalled(): TestProjectInlineConfiguration[] {
             include: [nativeTests],
             setupFiles: ['src/tests/native/setup.ts'],
             // Vite must resolve these packages' own imports of react-native with the aliases above.
-            server: { deps: { inline: ['@loyc/hydra-native', 'react-native-svg'] } },
+            server: { deps: { inline: ['@loyc/hydral-native', 'react-native-svg'] } },
         },
     }];
 }
 
-/** The terminal head's tests, which need the devDependency `@loyc/hydra-tui`. */
+/** The terminal head's tests, which need the devDependency `@loyc/hydral-tui`. */
 function makeTerminalProjectIfInstalled(): TestProjectInlineConfiguration[] {
-    return areInstalled('@loyc/hydra-tui') ? [{
+    return areInstalled('@loyc/hydral-tui') ? [{
         extends: true,
         test: {
             name: 'terminal',

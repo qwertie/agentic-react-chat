@@ -1,15 +1,15 @@
-import type { StyleProperties, StyleSheet } from '@loyc/hydra/css';
+import type { StyleProperties, StyleSheet } from '@loyc/hydral/css';
 
 import { lightTheme, themeToCssVars, type ChatTheme } from './theme.js';
 
-/** Makes a style sheet in Hydra's style language that lays out and colors ARC's components on
- *  heads that cannot read `chat.css`, such as React Native's (`@loyc/hydra-native`) and the
- *  terminal's (`@loyc/hydra-tui`):
+/** Makes a style sheet in Hydral's style language that lays out and colors ARC's components on
+ *  heads that cannot read `chat.css`, such as React Native's (`@loyc/hydral-native`) and the
+ *  terminal's (`@loyc/hydral-tui`):
  *  `m.installTheme(makeChatStyleSheet())` once at startup, after `initUi({ heads: nativeHead })`.
  *  It translates the parts of `chat.css` that matter for layout and legibility, selecting ARC's
- *  widgets by their `arc-*` classes, and leaves out what those heads lack (hover effects,
- *  floats, grids, pseudo-elements, animations). `theme` supplies the default `--arc-*`
- *  properties; a `ChatTheme` passed to `AgentChat` or `ChatConfig` still overrides them, but
+ *  widgets by their `arc-*` classes, and leaves out floats, pseudo-elements and animations.
+ *  `theme` supplies the default `--arc-*` properties; a `ChatTheme` passed to `AgentChat` or
+ *  `ChatConfig` still overrides them, but
  *  `autoTheme` doesn't work there, since these heads have no `light-dark()`. It styles only
  *  what is inside an `arc-shell` (e.g. `AgentChat`): its rules are nested in the shell's.
  *  `isTerminal` fits it to a terminal, whose smallest length is a character. */
@@ -19,7 +19,7 @@ export function makeChatStyleSheet(theme: ChatTheme = lightTheme, { isTerminal =
         '.arc-shell': {
             ...vars,
             '--arc-right-gutter-width': '40px',
-            // Hydra's own widgets (text boxes, menus, pop-ups...) in ARC's colors
+            // Hydral's own widgets (text boxes, menus, pop-ups...) in ARC's colors
             '--h-text': v('text'), '--h-muted': v('text-muted'), '--h-line': v('border-strong'),
             '--h-field': v('surface'), '--h-accent': v('accent'), '--h-accent-text': v('accent-text'),
             '--h-error': v('danger'), '--h-warning': v('warning'), '--h-background': v('bg'),
@@ -363,7 +363,6 @@ function getTerminalRules(): StyleSheet {
         },
         '.arc-btn-primary': { backgroundColor: v('accent') },
         '.arc-btn-danger': { backgroundColor: v('danger') },
-        // A terminal has no opacity
         '.arc-btn:disabled': { backgroundColor: v('surface-subtle'), color: v('text-muted') },
         'Button:focus': { backgroundColor: v('accent'), color: v('accent-text') },
         '.arc-btn-primary:focus': { backgroundColor: v('text'), color: v('bg') },
@@ -385,7 +384,7 @@ function getTerminalRules(): StyleSheet {
 const row: StyleProperties = { display: 'flex', flexDirection: 'row', alignItems: 'center' };
 const column: StyleProperties = { display: 'flex', flexDirection: 'column' };
 /** Removes the head's look from ARC's buttons, which `chat.css` styles by their classes alone.
- *  These heads have no hover, so a pressed button is tinted instead. */
+ *  A pressed button is tinted to give feedback on touch screens too. */
 const plainButton: StyleProperties = {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 0, padding: 0, borderWidth: 0,
     borderRadius: 0, backgroundColor: 'transparent', boxShadow: 'none', color: 'inherit', fontSize: 'inherit',

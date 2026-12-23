@@ -1,4 +1,4 @@
-import { m } from '@loyc/hydra/react';
+import { m } from '@loyc/hydral/react';
 import React from 'react';
 
 import { Slot, useChatConfig } from '../config.js';

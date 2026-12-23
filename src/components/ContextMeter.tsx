@@ -1,5 +1,5 @@
-import { c, m, s } from '@loyc/hydra/react';
-import type { HtmlDivProps } from '@loyc/hydra-html';
+import { c, m, s } from '@loyc/hydral/react';
+import type { HtmlDivProps } from '@loyc/hydral-html';
 import React from 'react';
 
 import { reactive } from '../reactivity.js';

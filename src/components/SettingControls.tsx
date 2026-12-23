@@ -1,5 +1,5 @@
-import type {} from '@loyc/hydra-html';
-import { c, e, getNodeText, m } from '@loyc/hydra/react';
+import type {} from '@loyc/hydral-html';
+import { c, e, getNodeText, m } from '@loyc/hydral/react';
 import React, { useEffect, useId, useState, type ReactNode } from 'react';
 
 import { cx } from '../styles.js';

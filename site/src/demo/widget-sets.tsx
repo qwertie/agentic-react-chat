@@ -1,15 +1,15 @@
 import {
     initUi, m, type FullButtonProps, type FullInfoTipProps, type FullModalProps, type FullPopupProps, type Head,
     type SwitchProps, type TextAreaProps, type TextBoxProps,
-} from '@loyc/hydra/react';
-import { Button, CheckBox, htmlHead, InfoTip, Modal, Popup, TextArea, TextBox } from '@loyc/hydra-html';
+} from '@loyc/hydral/react';
+import { Button, CheckBox, htmlHead, InfoTip, Modal, Popup, TextArea, TextBox } from '@loyc/hydral-html';
 import type { ChatTheme } from 'agentic-react-chat';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { WidgetSetId } from './demo-settings.js';
 import { InnerHeadContext, makeSplitHead } from './split-head.js';
 
-/** Installs the widgets of set `wanted` in Hydra's registries, which every ARC component
+/** Installs the widgets of set `wanted` in Hydral's registries, which every ARC component
  *  renders through, as soon as they're loaded (all but HTML and Retro 95 load on demand), and returns
  *  the set installed and any loading error. It installs them while rendering, so components
  *  rendered next use them. The view must remount when the set changes (e.g. by its `key`), since React
@@ -48,8 +48,8 @@ export function isHtmlSet(id: WidgetSetId): boolean {
     return id !== 'native' && id !== 'terminal';
 }
 
-/** What set `id` needs around the chat: a 3D stage for `@loyc/hydra-html-3d`, a terminal for
- *  `@loyc/hydra-tui`, and for the sets that aren't HTML, `InnerHeadContext`. */
+/** What set `id` needs around the chat: a 3D stage for `@loyc/hydral-html-3d`, a terminal for
+ *  `@loyc/hydral-tui`, and for the sets that aren't HTML, `InnerHeadContext`. */
 export function WidgetStage(p: { set: WidgetSetId; theme: ChatTheme; children: ReactNode }) {
     const Stage3d = html3d?.Stage3d;
     const Terminal = terminal?.Terminal;
@@ -77,7 +77,7 @@ export function WidgetTheme(p: { set: WidgetSetId; theme: ChatTheme; children: R
 // of the HTML head's widgets. Every widget that renders one of these entries changes too: e.g.
 // `m.MenuButton` renders `m.Button`, and `m.Menu` and ARC's drop-downs render `c.Popup`. ARC's
 // chat.css resets the HTML head's own look of ARC's buttons, so these add class names (styled in
-// demo.css) rather than a Hydra theme.
+// demo.css) rather than a Hydral theme.
 
 function RetroButton(p: FullButtonProps) {
     return <Button {...p} className={joinClasses(p.className, 'w95-btn')} />;
@@ -116,7 +116,7 @@ const retroHead: Head = {
 };
 
 // The sets loaded on demand
-let html3d: typeof import('@loyc/hydra-html-3d') | undefined;
+let html3d: typeof import('@loyc/hydral-html-3d') | undefined;
 let mui: typeof import('./mui-widgets.js') | undefined;
 let native: typeof import('./native-widgets.js') | undefined;
 let terminal: typeof import('./terminal-widgets.js') | undefined;
@@ -132,7 +132,7 @@ function isLoaded(id: WidgetSetId): boolean {
 
 async function load(id: WidgetSetId) {
     if (id === '3d') {
-        html3d = await import('@loyc/hydra-html-3d');
+        html3d = await import('@loyc/hydral-html-3d');
     } else if (id === 'mui') {
         mui = await import('./mui-widgets.js');
     } else if (id === 'native') {

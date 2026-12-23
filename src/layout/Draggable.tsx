@@ -1,5 +1,5 @@
-import { m, type FullDraggableProps } from '@loyc/hydra/react';
-import type {} from '@loyc/hydra-html';
+import { m, type FullDraggableProps } from '@loyc/hydral/react';
+import type {} from '@loyc/hydral-html';
 import React from 'react';
 
 /** Props for `Draggable`: those of `m.Draggable`, plus `tabIndex`. */
@@ -10,7 +10,7 @@ export type DraggableProps = FullDraggableProps & {
 };
 
 /** A handle that the pointer drags to adjust an `xValue` and/or `yValue` `Holder`; Escape cancels
- *  a drag and restores the values. ARC's name for `m.Draggable` from `@loyc/hydra/react`. */
+ *  a drag and restores the values. ARC's name for `m.Draggable` from `@loyc/hydral/react`. */
 export function Draggable(p: DraggableProps) {
     return <m.Draggable {...getDraggableProps(p)} />;
 }

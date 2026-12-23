@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 /** The ways the homepage's demo can assemble ARC. */
 export type ViewId = 'default' | 'wizard' | 'service' | 'projects';
-/** The Hydra widget sets that the demo can render ARC with (see `widget-sets.tsx`). */
+/** The Hydral widget sets that the demo can render ARC with (see `widget-sets.tsx`). */
 export type WidgetSetId = 'html' | 'retro' | 'mui' | '3d' | 'native' | 'terminal';
 /** The ARC themes that the demo offers, each in a light and a dark version (see `themes.ts`). */
 export type ThemeId = 'default' | 'paper' | 'synthwave' | 'christmas';

@@ -25,7 +25,7 @@ const SYSTEM_PROMPT = { native: '', user: 'You are a friendly, concise assistant
 /**
  * A real ARC chat backed by Falcon-H1 Tiny running in the browser, assembled in one of several
  * ways (`VIEWS`) from one shared `ArcViewModel`, with controls underneath that switch the view,
- * the Hydra widget set, the theme and a few features. The UI shows at once; the ONNX runtime
+ * the Hydral widget set, the theme and a few features. The UI shows at once; the ONNX runtime
  * is prefetched when the demo scrolls into view, and the model loads when the user clicks Load in
  * an empty conversation or sends a message.
  */

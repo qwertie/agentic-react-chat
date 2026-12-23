@@ -1,4 +1,4 @@
-import { c, m } from '@loyc/hydra/react';
+import { c, m } from '@loyc/hydral/react';
 import React, { useMemo } from 'react';
 
 import { useChatConfig } from '../config.js';

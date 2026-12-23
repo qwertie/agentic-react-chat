@@ -1,9 +1,9 @@
-import { c, m, useHeldState, type MenuItem } from '@loyc/hydra/react';
+import { c, m, useHeldState, type MenuItem } from '@loyc/hydral/react';
 import { reactive, type ArcViewModel } from 'agentic-react-chat';
 
 import { MODES, THEMES, VIEWS, WIDGET_SETS, type DemoSettings } from './demo-settings.js';
 
-/** A menu bar for the demo's window, made of Hydra's `m.MenuButton`s, so that it changes with
+/** A menu bar for the demo's window, made of Hydral's `m.MenuButton`s, so that it changes with
  *  the widget set too (demo.css flattens their buttons in each set's own way). */
 export const DemoMenuBar = reactive(function DemoMenuBar(p: {
     vm: ArcViewModel;
@@ -54,7 +54,7 @@ export const DemoMenuBar = reactive(function DemoMenuBar(p: {
                 <c.Div className="demo-about">
                     One agentic-react-chat view model, rendered four ways: the stock AgentChat, a wizard,
                     a support chat on a shop's homepage, and a project dashboard with a custom thread
-                    list. Every view is made of the library's parts and renders through Hydra widgets,
+                    list. Every view is made of the library's parts and renders through Hydral widgets,
                     so swapping the widget set changes all of them at once, even into React Native
                     components or a text terminal.
                 </c.Div>

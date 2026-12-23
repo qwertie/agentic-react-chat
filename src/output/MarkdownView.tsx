@@ -1,5 +1,5 @@
-import { c, isHtmlHead, m, type WidgetMouseEvent } from '@loyc/hydra/react';
-import type {} from '@loyc/hydra-html';
+import { c, isHtmlHead, m, type WidgetMouseEvent } from '@loyc/hydral/react';
+import type {} from '@loyc/hydral-html';
 import { Marked, type MarkedToken, type Token, type Tokens } from 'marked';
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 

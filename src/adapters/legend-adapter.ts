@@ -1,6 +1,6 @@
 import { batch, observable } from '@legendapp/state';
 import { observer } from '@legendapp/state/react';
-import type { AnyComponent, ReactivityAdapter } from '@loyc/hydra/react';
+import type { AnyComponent, ReactivityAdapter } from '@loyc/hydral/react';
 
 /** A `ReactivityAdapter` backed by `@legendapp/state`. Install once at app startup:
  *

@@ -7,7 +7,7 @@
     container: demo / inline-size;
 }
 
-/* Hydra's own widgets in the window's title bar and its menus, in the demo theme's colors, as
+/* Hydral's own widgets in the window's title bar and its menus, in the demo theme's colors, as
    ARC's chat.css sets them in an arc-shell */
 .demo-window {
     --h-text: var(--arc-text);
@@ -26,7 +26,7 @@
     min-width: 0;
 }
 
-/* ---- Menu bar (Hydra MenuButtons, flattened in each widget set's own way) ---- */
+/* ---- Menu bar (Hydral MenuButtons, flattened in each widget set's own way) ---- */
 
 .demo-menubar {
     display: flex;

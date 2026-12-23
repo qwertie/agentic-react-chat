@@ -1,5 +1,5 @@
-import { c, isHtmlHead, type FullDivProps } from '@loyc/hydra/react';
-import type {} from '@loyc/hydra-html';
+import { c, isHtmlHead, type FullDivProps } from '@loyc/hydral/react';
+import type {} from '@loyc/hydral-html';
 
 /** A `c.Div` that a style sheet makes scroll (with `overflow: auto`) on heads that render HTML,
  *  and a vertical `c.Scroller` on other heads, where a Div can't scroll. There, its children are

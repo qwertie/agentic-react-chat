@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
-import { initUi, m, wrapBareText, type FullHtmlProps } from '@loyc/hydra/react';
-import { htmlHead } from '@loyc/hydra-html';
+import { initUi, m, wrapBareText, type FullHtmlProps } from '@loyc/hydral/react';
+import { htmlHead } from '@loyc/hydral-html';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Lexer } from 'marked';
 import React from 'react';

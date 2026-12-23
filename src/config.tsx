@@ -1,4 +1,4 @@
-import { isHtmlHead, m, s } from '@loyc/hydra/react';
+import { isHtmlHead, m, s } from '@loyc/hydral/react';
 import React, {
     createContext, Fragment, useContext, useMemo, type CSSProperties, type ReactNode,
 } from 'react';
@@ -167,7 +167,7 @@ export function useShellProps(p: { theme?: ChatTheme | string; className?: strin
     return makePartProps(themeProps(theme, cx('arc-shell', p.className), p.style));
 }
 
-/** Icons made of text, for a head that cannot draw SVG, such as Hydra's terminal head:
+/** Icons made of text, for a head that cannot draw SVG, such as Hydral's terminal head:
  *  `<ChatConfig icons={textIcons}>`. */
 export const textIcons: Required<ChatIcons> = {
     sidebarToggle: '☰', bottomTray: '⊥', rightSidebar: '⊣', newChat: '+', picture: '▣', folder: '▤', send: '➤', stop: '■',

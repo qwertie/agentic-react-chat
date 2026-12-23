@@ -1,6 +1,6 @@
-import type { Holder } from '@loyc/hydra';
-import { c, computeOverlapSplit, isHtmlHead, type SplitPaneSide } from '@loyc/hydra/react';
-import type {} from '@loyc/hydra-html';
+import type { Holder } from '@loyc/hydral';
+import { c, computeOverlapSplit, isHtmlHead, type SplitPaneSide } from '@loyc/hydral/react';
+import type {} from '@loyc/hydral-html';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { reactive } from '../reactivity.js';
@@ -65,7 +65,7 @@ export interface OverhangSplitPaneProps extends PartStyle {
 
 /** Focus-aware horizontal split pane where either side has a preferred quasi-minimum width and
  *  overhangs the other when the container is too narrow to hold both side by side: `c.SplitPane`
- *  from `@loyc/hydra/react` with settings for both panes, and a zero-width right pane while it
+ *  from `@loyc/hydral/react` with settings for both panes, and a zero-width right pane while it
  *  is closed. */
 export const OverhangSplitPane = reactive(function OverhangSplitPane(p: OverhangSplitPaneProps) {
     const [localLeft, setLocalLeft] = useState(typeof p.leftPreferred === 'number' ? p.leftPreferred : 600);
@@ -130,8 +130,8 @@ export const OverhangSplitPane = reactive(function OverhangSplitPane(p: Overhang
         ...makePartProps(p.parts?.left, overhanging('left')), id: paneIds[0], size: leftHolder, minSize: leftMin,
     };
     // While the right pane is closed, only it has settings, a width of 0, so the left one fills the space.
-    // So `parts.left` (and the arc-overhang-left class) apply only while the right pane is open: Hydra's
-    // SplitPane styles a pane only through its settings, which need a size. TODO: let Hydra take
+    // So `parts.left` (and the arc-overhang-left class) apply only while the right pane is open: Hydral's
+    // SplitPane styles a pane only through its settings, which need a size. TODO: let Hydral take
     // a side's settings without a size, as the pane that fills the rest.
     const right: SplitPaneSide = {
         ...makePartProps(p.parts?.right, overhanging('right')), id: paneIds[1],

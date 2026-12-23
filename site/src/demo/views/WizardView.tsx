@@ -1,4 +1,4 @@
-import { c, m } from '@loyc/hydra/react';
+import { c, m } from '@loyc/hydral/react';
 import { reactive, type ThreadViewModel } from 'agentic-react-chat';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 

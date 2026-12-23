@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { initUi } from '@loyc/hydra/react';
-import { htmlHead } from '@loyc/hydra-html';
+import { initUi } from '@loyc/hydral/react';
+import { htmlHead } from '@loyc/hydral-html';
 
 const { AgentChat, darkTheme, themeToCssVars, makeMemoryStore, makeOpenAIProvider } = await import('agentic-react-chat');
 const { mobxReactivityAdapter } = await import('agentic-react-chat/mobx');

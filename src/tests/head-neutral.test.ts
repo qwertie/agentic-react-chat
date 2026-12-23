@@ -6,13 +6,13 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-// ARC must render on every Hydra head, including React Native, which cannot render HTML
+// ARC must render on every Hydral head, including React Native, which cannot render HTML
 // elements such as <div>. So components render widgets from the registries (c.Div, m.Span,
 // m.Button...), and HTML elements may appear only where they are rendered on HTML heads alone:
 // inside <c.Html> (whose `fallback` other heads show), or inside a function or component whose
 // name ends with `Html`, which by convention is rendered only inside <c.Html>.
 
-/** Files that still render HTML elements outside <c.Html>, while ARC moves onto Hydra. Remove a
+/** Files that still render HTML elements outside <c.Html>, while ARC moves onto Hydral. Remove a
  *  file from this list once it is head-neutral; the list must end up empty. */
 const NOT_YET_HEAD_NEUTRAL = new Set<string>([
 ]);

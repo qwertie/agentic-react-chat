@@ -61,7 +61,7 @@
     box-sizing: border-box;
 }
 
-/* ARC's elements are Hydra widgets (h-Button, h-Div, h-Span...), styled by the HTML head's
+/* ARC's elements are Hydral widgets (h-Button, h-Div, h-Span...), styled by the HTML head's
  * default style sheet in CSS layers. ARC's rules are unlayered, so they win wherever both set a
  * property; these resets (with no specificity, thanks to :where) remove the rest of the head's look
  * from ARC's own widgets, those with an arc- class, so that only ARC's rules style them. */
@@ -1608,7 +1608,7 @@
     font-family: inherit;
 }
 
-/* Markdown Typography & Plugins. MarkdownView draws Hydra widgets (h-Div, h-Span) rather than
+/* Markdown Typography & Plugins. MarkdownView draws Hydral widgets (h-Div, h-Span) rather than
  * HTML's elements, so these rules give them the browser's look of <h1>, <ul>, <blockquote>... */
 .arc-markdown :where(p, .arc-md-p) {
     margin: 0 0 0.55em;

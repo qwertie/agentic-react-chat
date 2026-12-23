@@ -1,4 +1,4 @@
-import { c, isHtmlHead } from '@loyc/hydra/react';
+import { c, isHtmlHead } from '@loyc/hydral/react';
 import React, { useEffect, useRef, useState } from 'react';
 
 import { cx } from '../styles.js';

@@ -1,4 +1,4 @@
-import { c } from '@loyc/hydra/react';
+import { c } from '@loyc/hydral/react';
 import {
     FollowupQueue, PromptArea, ThreadTranscript, useShellProps, type ArcViewModel,
     type PromptAreaProps, type ThreadTranscriptProps, type ThreadViewModel,

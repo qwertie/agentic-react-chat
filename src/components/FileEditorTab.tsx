@@ -1,6 +1,6 @@
-import type { StyleProperties } from '@loyc/hydra/css';
-import type {} from '@loyc/hydra-html';
-import { c, e, m, type MenuItem, type WidgetKeyEvent } from '@loyc/hydra/react';
+import type { StyleProperties } from '@loyc/hydral/css';
+import type {} from '@loyc/hydral-html';
+import { c, e, m, type MenuItem, type WidgetKeyEvent } from '@loyc/hydral/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useChatConfig, type FileEditorRenderProps } from '../config.js';

@@ -1,4 +1,4 @@
-import { c, m, type WidgetPointerEvent } from '@loyc/hydra/react';
+import { c, m, type WidgetPointerEvent } from '@loyc/hydral/react';
 import { reactive, ScrollArea, type ArcViewModel, type ThreadMeta } from 'agentic-react-chat';
 import { useRef } from 'react';
 

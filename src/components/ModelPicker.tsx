@@ -1,5 +1,5 @@
-import type {} from '@loyc/hydra-html';
-import { c, m, type WidgetKeyEvent } from '@loyc/hydra/react';
+import type {} from '@loyc/hydral-html';
+import { c, m, type WidgetKeyEvent } from '@loyc/hydral/react';
 import React, { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 
 import { Slot } from '../config.js';

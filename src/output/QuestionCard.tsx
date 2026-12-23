@@ -1,5 +1,5 @@
-import { c, e, m, useHeldState } from '@loyc/hydra/react';
-import type {} from '@loyc/hydra-html';
+import { c, e, m, useHeldState } from '@loyc/hydral/react';
+import type {} from '@loyc/hydral-html';
 import React, { useEffect, useState } from 'react';
 
 import { Slot } from '../config.js';

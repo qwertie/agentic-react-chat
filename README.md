@@ -72,29 +72,29 @@ model that runs entirely in your browser.
   swatches), right-margin notes-to-self (`⛛` -> `✓`), and whole-thread repeated-phrase detection.
 - **Focus-aware `OverhangSplitPane`:** Middle chat and right tabbed panel each keep a preferred
   quasi-minimum width, overhanging on narrow windows and surfacing on click without resizing.
-- **Any Hydra head:** components render Hydra widgets (`c.Div`, `m.Button`, `e.TextArea`...)
+- **Any Hydral head:** components render Hydral widgets (`c.Div`, `m.Button`, `e.TextArea`...)
   rather than HTML elements, and HTML-only features (iframes, terminals, floats) sit in `c.Html`
   with fallbacks for other heads. Slots (`ChatConfig`'s `slots`, `<Slot>`) let apps insert their
   own elements in about two dozen places, in `AgentChat` or in views assembled from its parts.
 - **Pluggable reactivity, theming, storage, tab bars, and translation:** Works with plain React,
   Legend-State (`agentic-react-chat/legend`), or MobX (`agentic-react-chat/mobx`), through
-  Hydra's reactivity adapter (`installReactivityAdapter`); CSS-variable
+  Hydral's reactivity adapter (`installReactivityAdapter`); CSS-variable
   themes (`lightTheme`, `darkTheme`, `autoTheme`); windowed `ThreadStore` with search and rewind;
   `t()` asks the translators you install with `setTranslators()` (any translation system, such as
-  Strataq's `t` or `makeTranslator()` over a `TranslationMap`; shared with Hydra), and `setLanguage()` tells plugins
+  Strataq's `t` or `makeTranslator()` over a `TranslationMap`; shared with Hydral), and `setLanguage()` tells plugins
   the user's language.
 
 ## Quick start
 
-ARC renders through the widgets of [Hydra](https://github.com/loycnet/hydra), so that it can
+ARC renders through the widgets of [Hydral](https://github.com/loycnet/hydral), so that it can
 run on any of its heads (HTML in browsers, React Native, a text terminal...): install a head once at
-startup with `initUi`. ARC installs Hydra's `simpleReactivityAdapter` unless the app installs another
+startup with `initUi`. ARC installs Hydral's `simpleReactivityAdapter` unless the app installs another
 adapter, such as MobX's.
 
 ```tsx
 import 'agentic-react-chat/chat.css';
-import { initUi } from '@loyc/hydra/react';
-import { htmlHead } from '@loyc/hydra-html';
+import { initUi } from '@loyc/hydral/react';
+import { htmlHead } from '@loyc/hydral-html';
 import {
     AgentChat, autoTheme, makeOpenAIProvider, makeQuestionPlugin, makeHtmlPreviewPlugin,
 } from 'agentic-react-chat';
@@ -126,12 +126,12 @@ export function App() {
 
 ### React Native and terminals
 
-React Native can't read `chat.css`, so on `@loyc/hydra-native`'s head, install
-`makeChatStyleSheet()`, the same layout and colors in Hydra's style language, as a theme:
+React Native can't read `chat.css`, so on `@loyc/hydral-native`'s head, install
+`makeChatStyleSheet()`, the same layout and colors in Hydral's style language, as a theme:
 
 ```tsx
-import { initUi, m } from '@loyc/hydra/react';
-import { nativeHead } from '@loyc/hydra-native';
+import { initUi, m } from '@loyc/hydral/react';
+import { nativeHead } from '@loyc/hydral-native';
 import { AgentChat, darkTheme, makeChatStyleSheet } from 'agentic-react-chat';
 
 initUi({ heads: nativeHead });
@@ -142,7 +142,7 @@ export function App() {
 }
 ```
 
-For a terminal, use `tuiHead` from `@loyc/hydra-tui` in the same way, with
+For a terminal, use `tuiHead` from `@loyc/hydral-tui` in the same way, with
 `makeChatStyleSheet(darkTheme, { isTerminal: true })`, and give the chat icons made of text, since
 terminals can't draw SVG: `<ChatConfig icons={textIcons}>`.
 
@@ -150,6 +150,9 @@ Pass `lightTheme`, `darkTheme` or your own `ChatTheme`, not `autoTheme`, whose `
 need CSS. HTML-only features (previews in iframes, terminals, text selection notes) show fallbacks,
 margin notes go under their paragraph, a tap stands in for hovering (e.g. to show a block's
 buttons), and a long press opens the thread list's context menu.
+
+Custom themes on native and terminal heads can use # codes, `rgb()` and `hsl()`. To use named CSS
+colors other than `black`, `white` and `transparent`, import `'@loyc/hydral/css/namedColors'` once.
 
 ## Claude Code and Codex
 

@@ -1,4 +1,4 @@
-import { c, e, m, type WidgetKeyEvent } from '@loyc/hydra/react';
+import { c, e, m, type WidgetKeyEvent } from '@loyc/hydral/react';
 import { ChatConfig, isSendKey, reactive, ThreadTranscript, type ThreadViewModel } from 'agentic-react-chat';
 import { useState, type CSSProperties } from 'react';
 

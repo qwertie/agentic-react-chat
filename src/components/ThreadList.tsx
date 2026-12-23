@@ -1,5 +1,5 @@
-import type {} from '@loyc/hydra-html';
-import { c, e, m, type MenuItem } from '@loyc/hydra/react';
+import type {} from '@loyc/hydral-html';
+import { c, e, m, type MenuItem } from '@loyc/hydral/react';
 import React, { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { Slot, useChatConfig } from '../config.js';

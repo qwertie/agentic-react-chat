@@ -1,6 +1,6 @@
-import type { StyleProperties } from '@loyc/hydra/css';
-import { c, isHtmlHead, m, type WidgetEvents, type WidgetFocusEvent } from '@loyc/hydra/react';
-import type {} from '@loyc/hydra-html';
+import type { StyleProperties } from '@loyc/hydral/css';
+import { c, isHtmlHead, m, type WidgetEvents, type WidgetFocusEvent } from '@loyc/hydral/react';
+import type {} from '@loyc/hydral-html';
 import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Slot, useChatConfig } from '../config.js';

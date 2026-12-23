@@ -1,4 +1,4 @@
-import { c, e } from '@loyc/hydra/react';
+import { c, e } from '@loyc/hydral/react';
 import React, { useId } from 'react';
 
 import type { HarnessModel, ModelCatalog } from '../core/ModelCatalog.js';

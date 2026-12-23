@@ -1,4 +1,4 @@
-import { c, e, m } from '@loyc/hydra/react';
+import { c, e, m } from '@loyc/hydral/react';
 import { Marked } from 'marked';
 import React, { type ReactNode } from 'react';
 
