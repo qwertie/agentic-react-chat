@@ -386,9 +386,10 @@
 
 .demo-marquee-text {
     color: #fff6d5;
-    font: 900 1.2rem/1.1 Impact, 'Arial Black', sans-serif;
-    letter-spacing: 0.06em;
-    text-shadow: 0 0 4px #ffd84a, 0 0 12px #ff8a00, 0 0 22px #ff3d00;
+    font: 400 1.4rem/1.1 Impact, 'Arial Black', sans-serif;
+    letter-spacing: 0.08em;
+    /* A dark edge keeps the glow from filling the gaps in and between the letters */
+    text-shadow: 0 0 2px #2a0800, 0 0 3px #2a0800, 0 1px 3px #2a0800, 0 0 14px rgba(255, 138, 0, 0.75);
     text-transform: uppercase;
     white-space: nowrap;
     animation: demo-flicker 2.6s steps(1, end) infinite;
