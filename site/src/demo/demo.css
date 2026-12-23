@@ -111,10 +111,51 @@
 }
 
 .demo-hint {
+    min-height: 1.5em;
     margin: 0;
     color: var(--site-muted);
     font-size: 0.9rem;
     text-align: center;
+}
+
+/* ---- Frames: a phone and a terminal, where the browser's window is in site.css ---- */
+
+.demo-on-phone .demo-window {
+    box-sizing: border-box;
+    align-self: center;
+    width: min(100%, 432px);
+    border: 10px solid #17181d;
+    border-radius: 44px;
+    box-shadow: 0 0 0 2px #4a4c57, var(--site-shadow);
+}
+
+/* The status bar, as wide as the menu and the model's status */
+.demo-on-phone .demo-titlebar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 18px;
+}
+
+.demo-on-phone :is(.demo-dots, .demo-title),
+.demo-on-terminal .demo-dots {
+    display: none;
+}
+
+.demo-on-terminal .demo-window {
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.demo-on-terminal .demo-titlebar {
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+.demo-on-terminal .demo-status {
+    border-radius: 0;
+}
+
+/* The lights of the Christmas theme would cover the terminal's first row */
+#arc-demo.demo-on-terminal .demo-titlebar::after {
+    content: none;
 }
 
 /* The 3D stage's lit backdrop shows through ARC's backgrounds */
@@ -861,6 +902,17 @@ circle.demo-arrow-bulb {
     align-items: center;
     justify-content: center;
     gap: 4px 10px;
+}
+
+.demo-platforms {
+    gap: 10px 14px;
+}
+
+.demo-platforms .h-label {
+    color: var(--site-muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-align: center;
 }
 
 .demo-controls-dot {

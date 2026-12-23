@@ -135,7 +135,7 @@ export function App() {
                         </p>
                         <p>
                             The controls under the window assemble the same library, and the same conversations,
-                            four ways, and swap its theme and its widgets: HTML, Material UI, React Native or even
+                            four ways, swap its theme, and move it from the browser to a phone (React Native) or even
                             a text terminal, all through <a href={HYDRAL_URL}>Hydral</a>. Turn on Easter eggs to see
                             the places where an app can insert its own elements.
                         </p>

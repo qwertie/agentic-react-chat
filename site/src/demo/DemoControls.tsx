@@ -1,7 +1,10 @@
-import { e } from '@loyc/hydral/react';
+import { e, type LabelPlacement } from '@loyc/hydral/react';
 import { reactive } from 'agentic-react-chat';
+import { Fragment } from 'react';
 
-import { FEATURES, MODES, THEMES, VIEWS, WIDGET_SETS, type DemoSettings, type FeatureId } from './demo-settings.js';
+import {
+    FEATURES, MODES, PLATFORMS, THEMES, VIEWS, WIDGET_SETS, type DemoSettings, type FeatureId,
+} from './demo-settings.js';
 
 /** The controls under the demo's window, which choose how ARC is assembled and styled. */
 export const DemoControls = reactive(function DemoControls(p: {
@@ -10,10 +13,16 @@ export const DemoControls = reactive(function DemoControls(p: {
 }) {
     return (
         <div className="demo-controls">
-            <h2 className="demo-controls-title">Customize Look &amp; Feel</h2>
+            <h2 className="demo-controls-title">Same chat, any screen</h2>
             <div className="demo-controls-widgets">
+                <div className="demo-controls-row demo-platforms" role="group" aria-label="Widget set">
+                    {PLATFORMS.map(({ id, label }) => (
+                        <Fragment key={id}>
+                            {choice(label, WIDGET_SETS.filter(set => set.platform === id), 'widgets', 'top')}
+                        </Fragment>
+                    ))}
+                </div>
                 {choice('View', VIEWS, 'view')}
-                {choice('Widget set', WIDGET_SETS, 'widgets')}
                 <div className="demo-controls-row">
                     {choice('Color mode', MODES, 'mode')}
                     <span className="demo-controls-dot" aria-hidden="true">•</span>
@@ -33,12 +42,13 @@ export const DemoControls = reactive(function DemoControls(p: {
 
     function choice<K extends 'view' | 'widgets' | 'mode' | 'theme'>(
         label: string, options: readonly { id: DemoSettings[K]; label: string }[], key: K,
+        labelPlacement: LabelPlacement = 'none',
     ) {
         return (
             <e.SegmentedControl
                 className="demo-segments"
                 label={label}
-                labelPlacement="none"
+                labelPlacement={labelPlacement}
                 options={options.map(option => option.id)}
                 optionLabel={id => options.find(option => option.id === id)?.label}
                 value={{ get: () => p.settings[key], set: value => p.onChange({ [key]: value }) }}

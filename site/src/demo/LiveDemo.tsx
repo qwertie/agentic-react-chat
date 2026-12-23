@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 
 import { DemoControls } from './DemoControls.js';
 import { DemoMenuBar } from './DemoMenuBar.js';
-import { useDemoSettings, WIDGET_SETS, type ViewId, type WidgetSetId } from './demo-settings.js';
+import { getWidgetSet, useDemoSettings, type ViewId, type WidgetSetId } from './demo-settings.js';
 import { makeEasterEggConfig } from './easter-eggs.js';
 import { makeFakeTerminals } from './fake-terminals.js';
 import { getBackendName, getPercent, ModelGate } from './ModelGate.js';
@@ -50,6 +50,7 @@ export const LiveDemo = reactive(function LiveDemo() {
     }));
     const [settings, changeSettings] = useDemoSettings();
     const { set: widgets, error: widgetError } = useWidgetSet(settings.widgets);
+    const { platform, about } = getWidgetSet(widgets);
     const active = vm.active;
     useEffect(() => {
         if (settings.view !== 'default' && active?.type === 'settings') {
@@ -71,7 +72,7 @@ export const LiveDemo = reactive(function LiveDemo() {
     // The controls are on the page, so they follow its color scheme rather than the demo's
     const pageTheme = matchMedia('(prefers-color-scheme: dark)').matches ? darkTheme : lightTheme;
     return (
-        <div className={`demo demo-widgets-${widgets}`} id="arc-demo" ref={demoRef}>
+        <div className={`demo demo-widgets-${widgets} demo-on-${platform}`} id="arc-demo" ref={demoRef}>
             <WidgetTheme key={`window-${widgets}`} set={widgets} theme={theme}>
                 <div {...themeProps(theme, cx('demo-window', `demo-theme-${settings.theme}`))}>
                     <div className="demo-titlebar">
@@ -82,7 +83,7 @@ export const LiveDemo = reactive(function LiveDemo() {
                                     onLoadModel={loadModel} />
                             )}
                         </span>
-                        <span className="demo-title">{MODEL_NAME}</span>
+                        <span className="demo-title">{platform === 'terminal' ? '$ my-agent' : MODEL_NAME}</span>
                         <StatusPill status={status} />
                     </div>
                     <div className="demo-body">
@@ -90,6 +91,7 @@ export const LiveDemo = reactive(function LiveDemo() {
                             <ChatConfig theme={chatTheme} allowNotes={settings.allowNotes} {...config}>
                                 <View
                                     vm={vm}
+                                    isPhone={platform === 'phone'}
                                     placeholder="Ask Falcon-H1 Tiny something…"
                                     gate={<ModelGate status={status} modelName={MODEL_NAME} onLoad={loadModel} />}
                                 />
@@ -98,14 +100,10 @@ export const LiveDemo = reactive(function LiveDemo() {
                     </div>
                 </div>
             </WidgetTheme>
-            {widgets === 'terminal' && (
-                <p className="demo-hint">
-                    This terminal takes the mouse and the keyboard, Tab included. Press Ctrl+M to leave it.
-                </p>
-            )}
+            <p className="demo-hint">{about}</p>
             {widgetError && (
                 <p className="demo-error" role="alert">
-                    Could not load the {getLabel(settings.widgets)} widgets; using HTML widgets. {widgetError}
+                    Could not load the {getWidgetSet(settings.widgets).label} widgets; using HTML widgets. {widgetError}
                 </p>
             )}
             <WidgetTheme key={`controls-${widgets}`} set={widgets} theme={pageTheme}>
@@ -164,8 +162,4 @@ function prefetchWhenVisible(element: Element, provider: TransformersProvider) {
     }, { rootMargin: '100px' });
     observer.observe(element);
     return () => observer.disconnect();
-}
-
-function getLabel(id: WidgetSetId): string {
-    return WIDGET_SETS.find(set => set.id === id)?.label ?? id;
 }

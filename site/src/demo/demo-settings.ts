@@ -4,6 +4,8 @@ import { useState } from 'react';
 export type ViewId = 'default' | 'wizard' | 'service' | 'projects';
 /** The Hydral widget sets that the demo can render ARC with (see `widget-sets.tsx`). */
 export type WidgetSetId = 'html' | 'retro' | 'mui' | '3d' | 'native' | 'terminal';
+/** How the demo frames a widget set and groups its controls. */
+export type PlatformId = 'browser' | 'phone' | 'terminal';
 /** The ARC themes that the demo offers, each in a light and a dark version (see `themes.ts`). */
 export type ThemeId = 'default' | 'paper' | 'synthwave' | 'christmas';
 /** Chooses the light or dark version of a demo theme. */
@@ -26,13 +28,49 @@ export const VIEWS: readonly { id: ViewId; label: string }[] = [
     { id: 'projects', label: 'Projects' },
 ];
 
-export const WIDGET_SETS: readonly { id: WidgetSetId; label: string }[] = [
-    { id: 'html', label: 'HTML widgets' },
-    { id: 'retro', label: 'Retro 95' },
-    { id: 'mui', label: 'MUI' },
-    { id: '3d', label: '3D stage' },
-    { id: 'native', label: 'Native' },
+/** Platform groups shown by the demo controls and widget menu. */
+export const PLATFORMS: readonly { id: PlatformId; label: string }[] = [
+    { id: 'browser', label: 'Browser' },
+    { id: 'phone', label: 'Phone' },
     { id: 'terminal', label: 'Terminal' },
+];
+
+/** A widget set, with a line about it to show under the demo's window. */
+export interface WidgetSetInfo {
+    id: WidgetSetId;
+    platform: PlatformId;
+    label: string;
+    about: string;
+}
+
+/** Widget choices and captions used by the homepage demo. */
+export const WIDGET_SETS: readonly WidgetSetInfo[] = [
+    {
+        id: 'html', platform: 'browser', label: 'HTML',
+        about: 'Rendered as HTML by @loyc/hydral-html.',
+    },
+    {
+        id: 'mui', platform: 'browser', label: 'MUI',
+        about: 'Rendered with Material UI by @loyc/hydral-html-mui.',
+    },
+    {
+        id: '3d', platform: 'browser', label: '3D',
+        about: 'HTML on a lit 3D stage, by @loyc/hydral-html-3d.',
+    },
+    {
+        id: 'retro', platform: 'browser', label: 'Retro 95',
+        about: 'Seven HTML widgets restyled just for this site. '
+            + 'Menus and other components inherit their Windows 95 look.',
+    },
+    {
+        id: 'native', platform: 'phone', label: 'React Native',
+        about: 'React Native components, shown here through react-native-web. The same code runs on Android.',
+    },
+    {
+        id: 'terminal', platform: 'terminal', label: 'Text UI',
+        about: 'Drawn as text, not HTML. The same code runs in a real terminal. '
+            + 'This one takes the mouse and the keyboard, Tab included; press Ctrl+M to leave it.',
+    },
 ];
 
 export const MODES: readonly { id: ColorMode; label: string }[] = [
@@ -52,6 +90,11 @@ export const FEATURES: readonly { id: FeatureId; label: string }[] = [
     { id: 'showMenu', label: 'Show menu' },
     { id: 'easterEggs', label: 'Easter eggs' },
 ];
+
+/** Gets a widget set's platform, label and caption. */
+export function getWidgetSet(id: WidgetSetId): WidgetSetInfo {
+    return WIDGET_SETS.find(set => set.id === id)!;
+}
 
 const STORAGE_KEY = 'arc-site-demo-settings';
 

@@ -1,7 +1,7 @@
 import { c, m, useHeldState, type MenuItem } from '@loyc/hydral/react';
 import { reactive, type ArcViewModel } from 'agentic-react-chat';
 
-import { MODES, THEMES, VIEWS, WIDGET_SETS, type DemoSettings } from './demo-settings.js';
+import { MODES, PLATFORMS, THEMES, VIEWS, WIDGET_SETS, type DemoSettings } from './demo-settings.js';
 
 /** A menu bar for the demo's window, made of Hydral's `m.MenuButton`s, so that it changes with
  *  the widget set too (demo.css flattens their buttons in each set's own way). */
@@ -29,7 +29,11 @@ export const DemoMenuBar = reactive(function DemoMenuBar(p: {
         },
         {
             label: 'Widgets',
-            items: WIDGET_SETS.map(set => chooser(set.label, p.settings.widgets === set.id, { widgets: set.id })),
+            items: PLATFORMS.flatMap(({ id }, i) => [
+                ...i > 0 ? ['-' as const] : [],
+                ...WIDGET_SETS.filter(set => set.platform === id)
+                    .map(set => chooser(set.label, p.settings.widgets === set.id, { widgets: set.id })),
+            ]),
         },
         {
             label: 'Theme',

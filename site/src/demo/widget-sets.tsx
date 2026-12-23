@@ -6,7 +6,7 @@ import { Button, CheckBox, htmlHead, InfoTip, Modal, Popup, TextArea, TextBox } 
 import type { ChatTheme } from 'agentic-react-chat';
 import { useEffect, useState, type ReactNode } from 'react';
 
-import type { WidgetSetId } from './demo-settings.js';
+import { getWidgetSet, type WidgetSetId } from './demo-settings.js';
 import { InnerHeadContext, makeSplitHead } from './split-head.js';
 
 /** Installs the widgets of set `wanted` in Hydral's registries, which every ARC component
@@ -45,7 +45,7 @@ export function useWidgetSet(wanted: WidgetSetId): { set: WidgetSetId; error?: s
 
 /** Whether set `id` renders ARC as HTML, which chat.css and demo.css can style. */
 export function isHtmlSet(id: WidgetSetId): boolean {
-    return id !== 'native' && id !== 'terminal';
+    return getWidgetSet(id).platform === 'browser';
 }
 
 /** What set `id` needs around the chat: a 3D stage for `@loyc/hydral-html-3d`, a terminal for

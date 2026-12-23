@@ -7,7 +7,7 @@ export function DefaultView(p: DemoViewProps) {
     return (
         <AgentChat
             vm={p.vm}
-            initialSidebarOpen={!matchMedia('(max-width: 720px)').matches}
+            initialSidebarOpen={!p.isPhone && !matchMedia('(max-width: 720px)').matches}
             placeholder={p.placeholder}
             emptyState={p.gate}
         />

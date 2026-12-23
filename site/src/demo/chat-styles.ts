@@ -64,18 +64,24 @@ function makeDemoSheet(isTerminal = false): StyleSheet {
         '.arc-shell .demo-simple-prompt > TextBox': { flex: '1 1 0' },
 
         '.arc-shell .demo-project-bar': {
-            ...row, columnGap: 10, padding: barPadding, borderBottom: '1px solid var(--arc-border)',
+            ...row, flexWrap: 'wrap', gap: isTerminal ? '0 10px' : 10, padding: barPadding,
+            borderBottom: '1px solid var(--arc-border)',
             backgroundColor: 'var(--arc-surface)',
         },
         '.arc-shell .demo-project, .arc-shell .demo-dock-item': { ...button, borderColor: 'var(--arc-border)' },
         '.arc-shell .demo-project.is-current, .arc-shell .demo-dock-item.is-current': {
             borderColor: 'var(--project-color)', backgroundColor: 'var(--arc-accent-soft)', color: 'var(--arc-accent)',
         },
-        '.arc-shell .demo-projects-main': { ...row, alignItems: 'stretch', flex: '1 1 0', minHeight: 0 },
+        // The phone frame is too narrow for conversations beside the chat
+        '.arc-shell .demo-projects-main': {
+            ...row, ...!isTerminal && { flexDirection: 'column-reverse' }, alignItems: 'stretch', flex: '1 1 0',
+            minHeight: 0,
+        },
         '.arc-shell .demo-projects-chat': { ...column, flex: '1 1 0', minWidth: 0 },
         '.arc-shell .demo-dock': {
-            flex: '0 0 250px', borderLeft: '1px solid var(--arc-border)',
             padding: 10,
+            ...isTerminal ? { flex: '0 0 250px', borderLeft: '1px solid var(--arc-border)' }
+                : { flex: '0 0 150px', borderBottom: '1px solid var(--arc-border)' },
         },
         '.arc-shell .demo-dock content': { rowGap: isTerminal ? 20 : 6 },
         '.arc-shell .demo-dock-item': {

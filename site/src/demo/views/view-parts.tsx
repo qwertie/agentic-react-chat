@@ -12,6 +12,8 @@ export interface DemoViewProps {
     /** Shown in an empty conversation: the model's Load button and download progress. */
     gate: ReactNode;
     placeholder: string;
+    /** Whether the view is in a phone's frame, which is narrow even if the page is wide. */
+    isPhone?: boolean;
 }
 
 /** The root of a view assembled from ARC's parts: an `arc-shell` in the ambient `ChatConfig`'s

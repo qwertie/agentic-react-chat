@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
 import { initUi, m, useClipboard } from '@loyc/hydral/react';
 import { htmlHead } from '@loyc/hydral-html';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ArcViewModel, ChatConfig, makeMemorySettingsStorage, makeMemoryStore, Slot } from 'agentic-react-chat';
@@ -181,10 +181,30 @@ describe('Homepage demo', () => {
             const text = { Wizard: 'Start over', Projects: 'Project Barbarosa' }[view] ?? 'Chat with us!';
             await waitFor(() => expect(container.querySelector('.demo-terminal')).toHaveTextContent(text));
         }
-        fireEvent.click(screen.getByRole('radio', { name: 'HTML widgets' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'HTML' }));
         expect(container.querySelector('.demo-terminal')).toBeNull();
         expect(container.querySelector('.fake-co')).toBeInTheDocument();
     }, 20000);
+
+    it('groups the widget sets by platform, with only the chosen one checked', () => {
+        const onChange = vi.fn();
+        render(<DemoControls settings={{ ...getDefaultSettings(), widgets: 'native' }} onChange={onChange} />);
+        const sets = within(screen.getByRole('group', { name: 'Widget set' }));
+        const labels = ['Browser', 'Phone', 'Terminal'].map(name =>
+            within(sets.getByRole('radiogroup', { name })).getAllByRole('radio').map(radio => radio.textContent));
+        expect(labels).toEqual([['HTML', 'MUI', '3D', 'Retro 95'], ['React Native'], ['Text UI']]);
+        expect(sets.getByRole('radio', { checked: true })).toHaveTextContent('React Native');
+        fireEvent.click(sets.getByRole('radio', { name: 'Text UI' }));
+        expect(onChange).toHaveBeenCalledWith({ widgets: 'terminal' });
+    });
+
+    it('starts with the sidebar closed on a phone', async () => {
+        vi.stubGlobal('matchMedia', () => ({ matches: false }));
+        const vm = await startVm();
+        render(<DefaultView vm={vm} gate="Model gate" placeholder="Message" isPhone />);
+        expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeInTheDocument();
+        await vm.dispose();
+    });
 
     it('explains the extension point in the tooltip of its Easter egg', () => {
         render(<ChatConfig {...makeEasterEggConfig()}><Slot name="question.footer" /></ChatConfig>);
