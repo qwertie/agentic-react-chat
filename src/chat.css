@@ -1990,6 +1990,12 @@
     font-family: var(--arc-mono);
 }
 
+.arc-tool-note {
+    margin-top: 4px;
+    font-style: italic;
+    color: var(--arc-text-muted);
+}
+
 .arc-tool-section-label {
     margin-top: 6px;
     font-style: italic;

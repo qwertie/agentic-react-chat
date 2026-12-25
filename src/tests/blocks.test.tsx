@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     decomposeTurns, makeTurnsDecomposer, type TurnBlock, type TurnDecompositionContext,
 } from '../output/turn-blocks.js';
-import { makeEmptyAnnotations } from '../store/memory-store.js';
+import { makeEmptyAnnotations } from '../store/thread-data.js';
 import type { ChatTurn, TurnPart } from '../types.js';
 import { BlockList, type Block, type BlockListHandle, type BlockPlugins } from '../widgets/BlockList.js';
 

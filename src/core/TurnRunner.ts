@@ -1,5 +1,5 @@
 import { getContextTokens } from '../harnesses/tool-result-limit.js';
-import { derivePreviewFromTurns } from '../store/memory-store.js';
+import { derivePreviewFromTurns } from '../store/thread-data.js';
 import { t } from '../translation.js';
 import { getToolCalls, mapToolCalls } from '../turns.js';
 import type {

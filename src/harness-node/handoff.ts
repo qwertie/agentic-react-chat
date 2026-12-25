@@ -1,4 +1,4 @@
-import { getToolCalls, getTurnText } from '../turns.js';
+import { getToolCalls, getTurnsSinceSummary, getTurnText } from '../turns.js';
 import type { ChatTurn, ImageAttachment } from '../types.js';
 
 const MAX_TRANSCRIPT_FIELD = 2000;
@@ -31,8 +31,9 @@ export function planHarnessInput(seenTurnIds: readonly string[], history: readon
     return { fresh, text, pictures: messages.flatMap(turn => turn.pictures ?? []) };
 }
 
-function formatTranscript(turns: readonly ChatTurn[]): string {
-    return turns.map(turn => {
+function formatTranscript(history: readonly ChatTurn[]): string {
+    const { summary, turns } = getTurnsSinceSummary(history);
+    return [...summary ? [`Summary of the first part: ${summary}`] : [], ...turns.map(turn => {
         if (turn.role === 'user') {
             const pictures = turn.pictures?.length ? ` [${turn.pictures.length} picture(s)]` : '';
             return `${turn.sender === 'harness' ? 'Harness' : 'User'}: ${getTurnText(turn)}${pictures}`;
@@ -40,9 +41,10 @@ function formatTranscript(turns: readonly ChatTurn[]): string {
         const calls = getToolCalls(turn).map(call => (
             `[Tool ${call.name}(${truncate(JSON.stringify(call.arguments))}) returned: `
                 + `${truncate(call.result?.text ?? '(no result)')}]`
+                + (call.result?.note ? `\n✂ ${call.result.note}` : '')
         ));
         return [...calls, `Assistant: ${getTurnText(turn)}`].join('\n');
-    }).join('\n\n');
+    })].join('\n\n');
 }
 
 function truncate(text: string): string {

@@ -212,7 +212,9 @@ import '@xterm/xterm/css/xterm.css';
 
 Conversations are kept in the browser's IndexedDB by default. To keep them on a server instead,
 give `AgentChat` a `makeRemoteStore`, and serve its requests from any `ThreadStore` on the server,
-such as `makeFileStore`, which keeps one folder of JSON files per conversation:
+such as `makeFileStore`, which keeps a folder for each project with a folder for each of its
+conversations. To free disk space, you can delete their `work.*.gz` files (tool output and
+reasoning); the conversations still work, and the agent is told what it lost:
 
 ```ts
 // Node server (here with Express)

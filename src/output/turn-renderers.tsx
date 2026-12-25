@@ -83,6 +83,21 @@ export function makeTurnPlugins(): BlockPlugins<TurnBlock, TurnRenderContext> {
                     </BlockGutter>
                 );
             },
+            compaction: ({ turn, summary, annotationKey }, ctx) => {
+                const collapsed = getAnnotation(ctx, turn, annotationKey)?.collapsed ?? true;
+                const label = t('Compacted: the agent now has only a summary of what came before');
+                return summary ? (
+                    <BlockGutter
+                        collapsed={collapsed}
+                        collapsedPreview={label}
+                        header={label}
+                        hiddenSize={collapsed ? measureTextSize(summary) : undefined}
+                        onChangeAnnotation={patch => ctx.thread.setBlockAnnotation(turn.id, annotationKey, patch)}
+                    >
+                        <c.Div className="arc-reasoning">{summary}</c.Div>
+                    </BlockGutter>
+                ) : <c.FlexRow className="arc-handoff" gap={8} role="separator">{label}</c.FlexRow>;
+            },
             markdown: (block, ctx) => {
                 const thread = ctx.thread;
                 const turnId = block.turn.id;

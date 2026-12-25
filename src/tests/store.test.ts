@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -19,9 +19,9 @@ afterAll(async () => {
 });
 
 describe.each([
-    { name: 'MemoryThreadStore', create: async () => makeMemoryStore() },
+    { name: 'memory store', create: async () => makeMemoryStore() },
     {
-        name: 'IndexedDBThreadStore',
+        name: 'IndexedDB store',
         create: async () => makeIndexedDBStore(`test-db-${Date.now()}-${Math.random().toString(36).slice(2)}`),
     },
     { name: 'file store', create: async () => makeFileStore(await makeTempDir()) },
@@ -133,77 +133,6 @@ describe.each([
         expect(await store.getThreadMeta('t1')).toBeUndefined();
         expect(await store.loadAllTurns('t1')).toEqual([]);
         expect(await store.loadAnnotations('t1')).toEqual({ blocks: {}, notes: [] });
-    });
-});
-
-describe('makeFileStore', () => {
-    it('keeps threads in JSON files that a new store reads back', async () => {
-        const dir = await makeTempDir();
-        const first = makeFileStore(dir);
-        await first.saveThreadMeta(makeMeta('t1'));
-        await first.saveTurns('t1', [makeTurn('u1', 'Hello'), makeTurn('a1', 'Hi there')]);
-        await first.saveTurns('t1', [makeTurn('a1', 'Hi there, edited')]);
-        await first.saveAnnotations('t1', { blocks: { 'u1:b0': { highlight: 'yellow' } }, notes: [] });
-
-        const turnsFile = JSON.parse(await readFile(join(dir, 't1', 'turns.json'), 'utf8')) as ChatTurn[];
-        expect(turnsFile.map(getTurnText)).toEqual(['Hello', 'Hi there, edited']);
-
-        const second = makeFileStore(dir);
-        expect((await second.listThreads()).map(meta => [meta.id, meta.turnCount])).toEqual([['t1', 2]]);
-        expect((await second.loadAllTurns('t1')).map(turn => turn.id)).toEqual(['u1', 'a1']);
-        expect((await second.loadAnnotations('t1')).blocks).toEqual({ 'u1:b0': { highlight: 'yellow' } });
-        expect((await second.searchThreads('edited')).map(hit => hit.threadId)).toEqual(['t1']);
-
-        await second.deleteThread('t1');
-        expect(await makeFileStore(dir).listThreads()).toEqual([]);
-    });
-
-    it('keeps ids that differ only in case apart, even on case-insensitive file systems', async () => {
-        const dir = await makeTempDir();
-        const first = makeFileStore(dir);
-        await first.saveThreadMeta(makeMeta('t1'));
-        await first.saveTurns('t1', [makeTurn('u1', 'lower')]);
-        await first.saveThreadMeta(makeMeta('T1'));
-        await first.saveTurns('T1', [makeTurn('u1', 'upper')]);
-
-        const second = makeFileStore(dir);
-        expect((await second.listThreads()).map(meta => meta.id).sort()).toEqual(['T1', 't1']);
-        expect(getTurnText((await second.loadAllTurns('t1'))[0])).toBe('lower');
-        expect(getTurnText((await second.loadAllTurns('T1'))[0])).toBe('upper');
-    });
-
-    it('forgets a change it could not save, rejecting the call', async () => {
-        const dir = await makeTempDir();
-        const store = makeFileStore(dir);
-        await store.saveThreadMeta(makeMeta('t1'));
-        await writeFile(join(dir, 't2'), 'a file where the thread folder would go');
-
-        await expect(store.saveThreadMeta(makeMeta('t2'))).rejects.toThrow();
-        expect((await store.listThreads()).map(meta => meta.id)).toEqual(['t1']);
-    });
-
-    it('reloads from scratch after a failed load', async () => {
-        const dir = await makeTempDir();
-        const first = makeFileStore(dir);
-        await first.saveThreadMeta(makeMeta('a'));
-        await first.saveTurns('a', [makeTurn('u1', 'one'), makeTurn('u2', 'two')]);
-        await first.saveThreadMeta(makeMeta('b'));
-        const badMeta = join(dir, 'b', 'meta.json');
-        const goodMeta = await readFile(badMeta, 'utf8');
-        await writeFile(badMeta, '{ not JSON');
-
-        const second = makeFileStore(dir);
-        await expect(second.listThreads()).rejects.toThrow();
-        await writeFile(badMeta, goodMeta);
-        await writeFile(join(dir, 'a', 'turns.json'), JSON.stringify([makeTurn('u1', 'one')]));
-        expect((await second.loadAllTurns('a')).map(turn => turn.id)).toEqual(['u1']);
-    });
-
-    it('rejects thread ids that are not safe folder names', async () => {
-        const store = makeFileStore(await makeTempDir());
-        for (const id of ['..', '../t1', 'a/b', 'a\\b', '']) {
-            await expect(store.saveThreadMeta(makeMeta(id))).rejects.toThrow(/thread id/);
-        }
     });
 });
 

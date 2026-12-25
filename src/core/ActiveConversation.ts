@@ -1,6 +1,6 @@
 import { FollowupInterrupt } from '../harnesses/api-harness.js';
 import { makeReactiveState } from '../reactivity.js';
-import { derivePreviewFromTurns } from '../store/memory-store.js';
+import { derivePreviewFromTurns } from '../store/thread-data.js';
 import { getToolCalls } from '../turns.js';
 import type {
     AgentWake, ChatTurn, ImageAttachment, QueuedFollowup, QuestionRecord, RunSettings, ThreadMeta,

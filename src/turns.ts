@@ -59,6 +59,20 @@ export function mapToolCalls(
     return changed ? mapped : parts;
 }
 
+/** Gets the turns that an agent new to a conversation needs: those since the last compaction that
+ *  has a summary, starting with the rest of its turn, and that summary. */
+export function getTurnsSinceSummary(turns: readonly ChatTurn[]): { summary?: string; turns: readonly ChatTurn[] } {
+    for (let i = turns.length - 1; i >= 0; i--) {
+        const { parts } = turns[i];
+        const index = parts.findLastIndex(part => part.kind === 'compaction' && part.summary);
+        const part = parts[index];
+        if (part?.kind === 'compaction') {
+            return { summary: part.summary, turns: [{ ...turns[i], parts: parts.slice(index + 1) }, ...turns.slice(i + 1)] };
+        }
+    }
+    return { turns };
+}
+
 function joinParts(turn: Pick<ChatTurn, 'parts'>, kind: 'text' | 'reasoning'): string {
     return turn.parts.flatMap(part => (part.kind === kind ? part.text : [])).join(TEXT_SEPARATOR);
 }

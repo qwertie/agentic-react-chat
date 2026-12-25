@@ -1,6 +1,6 @@
 import { t } from '../translation.js';
 import { makeReactiveState } from '../reactivity.js';
-import { makeEmptyAnnotations } from '../store/memory-store.js';
+import { makeEmptyAnnotations } from '../store/thread-data.js';
 import type {
     AgentHarness, BlockAnnotation, ChatTurn, ContextUsage, EffortLevel, ImageAttachment, MarginNote, Pane,
     ProviderCapabilities, QueuedFollowup, RunSettings, ThreadAnnotations, ThreadMeta, ThreadStatus,

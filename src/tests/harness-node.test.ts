@@ -54,6 +54,15 @@ describe('planHarnessInput', () => {
         expect(planHarnessInput(['u1', 'a1'], history)).toEqual({ fresh: false, text: 'More\n\nPlease', pictures: [] });
     });
 
+    it('Regression_2026_12_handoffLoss keeps deletion notices apart from tool output', () => {
+        const reply: ChatTurn = { ...assistant('a1', ''), parts: [{ kind: 'tool', call: {
+            id: 'c1', name: 'read', arguments: {}, running: false,
+            result: { ok: true, text: 'Kept prefix', note: '14 KB was deleted from your context.' },
+        } }] };
+        const { text } = planHarnessInput([], [user('u1', 'Hi'), reply, user('u2', 'Continue')]);
+        expect(text).toContain('[Tool read({}) returned: Kept prefix]\n✂ 14 KB was deleted from your context.');
+    });
+
     it('catches the session up on turns another harness did, and starts over after a rewind', () => {
         const history = [user('u1', 'Hi'), assistant('a1', 'Hello'), user('u2', 'Next'), assistant('a2', 'Sure'),
             user('u3', 'Go')];

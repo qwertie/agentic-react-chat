@@ -29,6 +29,8 @@ export function recordAgentEvent(turn: ChatTurn, event: AgentEvent, isNewStep = 
         ));
     } else if (event.kind === 'tool_discard') {
         turn.parts = turn.parts.filter(part => part.kind !== 'tool' || part.call.id !== event.id);
+    } else if (event.kind === 'compaction') {
+        recordPart(turn, { kind: 'compaction', summary: event.summary });
     } else if (event.kind === 'metrics') {
         turn.metrics = addResponseMetrics(turn.metrics, event.metrics);
     } else if (event.kind === 'notice') {

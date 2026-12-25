@@ -260,6 +260,7 @@ function getComponentRules(): StyleSheet {
             color: v('text-muted'),
         },
         '.arc-tool-snippet': { extends: [ellipsis], flexShrink: 1, minWidth: 0 },
+        '.arc-tool-note': { marginTop: 4, fontStyle: 'italic', color: v('text-muted') },
         '.arc-tool-section-label': { marginTop: 6, fontStyle: 'italic', color: v('text-muted') },
         '.arc-question-card': {
             gap: 8, marginLeft: v('gutter-width'), padding: '12px 14px', border: `1px solid ${v('border-strong')}`,

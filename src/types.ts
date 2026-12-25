@@ -18,6 +18,9 @@ export interface ToolCallResult {
     ok: boolean;
     /** Text representation sent back to the model and shown in the tool card. */
     text: string;
+    /** Tells the agent something about the result that isn't the tool's output, e.g. that part of it
+     *  was deleted. */
+    note?: string;
     /** Optional images returned by the tool. */
     pictures?: ImageAttachment[];
     /** Execution duration in milliseconds. */
@@ -123,6 +126,9 @@ export type TurnPart = (
     | { kind: 'question'; question: QuestionRecord }
     | { kind: 'html-link'; link: HtmlFileLink }
     | { kind: 'inline-html'; html: InlineHtmlBlock }
+    /** Here the agent replaced what it had in context by a summary, which some harnesses don't
+     *  reveal. */
+    | { kind: 'compaction'; summary?: string }
 ) & {
     /** Unix ms when the part began. */
     at?: number;
@@ -338,6 +344,8 @@ export interface ProviderMessage {
     reasoning?: string;
     toolCalls?: { id: string; name: string; arguments: Record<string, unknown> }[];
     toolCallId?: string;
+    /** `ToolCallResult.note`, which providers keep apart from `content` if they can. */
+    note?: string;
 }
 
 /** Tool schema passed to an `InferenceProvider`. */
@@ -472,6 +480,8 @@ type AgentEventBody =
     /** Withdraws a started tool call that will never run because its response broke off. */
     | { kind: 'tool_discard'; id: string }
     | { kind: 'metrics'; metrics: TurnMetrics }
+    /** The harness replaced what the agent had in context by a summary (absent if it is secret). */
+    | { kind: 'compaction'; summary?: string }
     /** Ends a step of the turn (a model call and its tool calls), a safe point to interrupt. */
     | { kind: 'step_end' }
     /** Non-fatal notice shown on the turn. */

@@ -1,4 +1,4 @@
-import { getTurnReasoning, getTurnText } from '../turns.js';
+import { getTurnReasoning, getTurnsSinceSummary, getTurnText } from '../turns.js';
 import type {
     AgentEvent,
     AgentHarness,
@@ -282,7 +282,11 @@ function makeApiSession(
             messages.push({ role: 'system', content: options.systemPrompt });
         }
         const kept = new Map<string, ProviderMessage[]>();
-        for (const turn of history) {
+        const { summary, turns } = getTurnsSinceSummary(history);
+        if (summary) {
+            messages.push({ role: 'user', content: `Summary of the conversation so far:\n\n${summary}` });
+        }
+        for (const turn of turns) {
             const cached = turnWireMessages.get(turn.id);
             if (cached && cached.length > 0) {
                 kept.set(turn.id, cached);
@@ -328,8 +332,8 @@ function convertTurn(turn: ChatTurn, harnessId: string): ProviderMessage[] {
                 calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }))));
         }
         for (const call of calls) {
-            const { text = '', pictures } = call.result ?? {};
-            messages.push({ role: 'tool', toolCallId: call.id, content: text, pictures });
+            const { text = '', note, pictures } = call.result ?? {};
+            messages.push({ role: 'tool', toolCallId: call.id, content: text, pictures, ...note && { note } });
         }
         said = [];
         calls = [];

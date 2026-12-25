@@ -40,6 +40,9 @@ export * from './harnesses/tool-result-limit.js';
 export type { HarnessSocket } from './harnesses/remote-protocol.js';
 
 export * from './store/memory-store.js';
+export * from './store/folder-store.js';
+export * from './store/store-files.js';
+export * from './store/thread-data.js';
 export * from './store/thread-search.js';
 export * from './store/indexeddb-store.js';
 export * from './store/remote-store.js';

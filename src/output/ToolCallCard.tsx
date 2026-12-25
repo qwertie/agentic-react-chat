@@ -124,6 +124,7 @@ function renderDefaultToolBody(record: ToolCallRecord): ReactNode {
                 <c.Div className="arc-tool-section">
                     <c.Div className="arc-tool-section-label">{t('Result')}</c.Div>
                     {record.result.text && <Preformatted className="arc-tool-result">{record.result.text}</Preformatted>}
+                    {record.result.note && <c.Div className="arc-tool-note">{record.result.note}</c.Div>}
                     {record.result.pictures && record.result.pictures.length > 0 && (
                         <c.Div className="arc-tool-pictures">
                             {record.result.pictures.map((pic, idx) => {

@@ -48,6 +48,8 @@ export interface TurnBlockKinds {
     };
     tool: { call: ToolCallRecord };
     question: { question: QuestionRecord };
+    /** Marks where the agent's context was replaced by a summary. */
+    compaction: { summary?: string; annotationKey: string };
     'html-link': { link: HtmlFileLink };
     'inline-html': { html: InlineHtmlBlock };
     /** A "Worked for..." group of reasoning, tool calls and short paragraphs (its children). */
@@ -227,6 +229,8 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
                 }
                 case 'html-link':
                     return { ...base, key: `${turn.id}:link:${part.link.id}`, kind: 'html-link', link: part.link };
+                case 'compaction':
+                    return { ...base, key, kind: 'compaction', summary: part.summary, annotationKey: `compaction:${i}` };
                 case 'inline-html':
                     return { ...base, key: `${turn.id}:html:${part.html.id}`, kind: 'inline-html', html: part.html };
             }
@@ -240,7 +244,7 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
 
 /** Gets the annotation key of a block made by `decomposeTurn`, if it has one of its own. */
 export function getTurnBlockAnnotationKey(block: TurnBlock): string | undefined {
-    if (block.kind === 'reasoning' || block.kind === 'work') {
+    if (block.kind === 'reasoning' || block.kind === 'work' || block.kind === 'compaction') {
         return block.annotationKey;
     }
     return block.kind === 'tool' ? `tool:${block.call.id}` : undefined;
