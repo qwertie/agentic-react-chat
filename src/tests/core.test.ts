@@ -439,7 +439,7 @@ describe('buildSystemPrompt', () => {
             },
         ];
 
-        const defaultPrompt = buildSystemPrompt(undefined, plugins, fakeWorkspace);
+        const defaultPrompt = buildSystemPrompt(undefined, plugins, { workspace: fakeWorkspace });
         expect(defaultPrompt).toContain(DEFAULT_CALLOUT_GUIDANCE);
         expect(defaultPrompt).toContain('[!TIP]');
         expect(defaultPrompt).toContain('[!WARNING]');
@@ -450,7 +450,7 @@ describe('buildSystemPrompt', () => {
         expect(defaultPrompt).toContain('Use search wisely.');
         expect(defaultPrompt).toContain('Workspace mode: browser.');
 
-        const withUser = buildSystemPrompt({ user: 'Speak concisely.' }, plugins, fakeWorkspace);
+        const withUser = buildSystemPrompt({ user: 'Speak concisely.' }, plugins, { workspace: fakeWorkspace });
         expect(withUser.endsWith('\n\nSpeak concisely.')).toBe(true);
 
         const customString = buildSystemPrompt({ native: 'Custom native.', user: 'User part.' }, plugins);

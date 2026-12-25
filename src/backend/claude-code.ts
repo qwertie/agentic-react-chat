@@ -30,7 +30,8 @@ import type {
 } from '../types.js';
 import { findSeenTurnIds, planHarnessInput } from './handoff.js';
 import {
-    askPermission, assertSubscription, formatPlanName, getEnvWithout, NOTHING_TO_COMPACT, toRecord,
+    askPermission, assertSubscription, formatPlanName, getEnvWithout, getLocalFolder, NOTHING_TO_COMPACT,
+    toRecord,
 } from './harness-utils.js';
 
 const TOOL_SERVER = 'arc';
@@ -152,7 +153,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
 
         async function* run(request: AgentRunRequest): AsyncGenerator<AgentEvent> {
             context = request.context;
-            const cwd = request.context.workingFolder ?? options.cwd ?? process.cwd();
+            const cwd = getLocalFolder(request.context.workingFolder) ?? options.cwd ?? process.cwd();
             const resumed = live ? undefined : findSeenTurnIds(saved, request.history);
             const resume = resumed && saved;
             seen = live ? seen : resumed ?? [];
@@ -175,7 +176,8 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
                     ? makeUserMessage('/compact', [])
                     : makeUserMessage(input.text, input.pictures));
                 save();
-                for await (const event of readTurn(turn, request.context.signal, () => void current.query.interrupt())) {
+                const events = readTurn(turn, request.context.signal, () => void current.query.interrupt());
+                for await (const event of events) {
                     hasOutput = true;
                     yield event;
                 }

@@ -1,16 +1,18 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
-    ArcViewModel, connectEngine, getTurnText, makeMemorySettingsStorage, type AgentHarness,
+    ArcViewModel, connectEngine, getTurnText, makeMemorySettingsStorage, pairDevice, type AgentHarness,
+    type RemoteEngine,
 } from 'agentic-react-chat';
+import { isFileServingAllowed, normalizePath, resolveConfig } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WebSocket } from 'ws';
+import { WebSocket, type ClientOptions } from 'ws';
 
-import { API_PATHS, CLI_HARNESSES, DEFAULT_SETTINGS } from '../shared/api.js';
+import { CLI_HARNESSES, DEFAULT_SETTINGS, ENGINE_PATH, type DemoSettings } from '../shared/api.js';
 import { makeDemoServer, type DemoServer } from './demo-server.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -33,18 +35,16 @@ describe('demo server', () => {
         expect(vm.active!.turns.map(getTurnText)).toEqual(['Hello', 'Hi from a']);
     });
 
-    it('saves settings, offers their agents to open pages, and refuses other data', async () => {
+    it('saves settings and offers their agents to open pages', async () => {
         const dataDir = await makeTempDir();
         const server = await startServer({ dataDir });
         const vm = await openApp(server);
-        expect(await server.send('GET', API_PATHS.settings)).toEqual({ status: 200, body: DEFAULT_SETTINGS });
+        expect(await getSettings(vm)).toEqual(DEFAULT_SETTINGS);
         const next = { ...DEFAULT_SETTINGS, harnesses: ['openai'] };
-        expect((await server.send('PUT', API_PATHS.settings, { body: next })).status).toBe(200);
+        await (vm.engine as RemoteEngine).call('demo.setSettings', [next]);
         await vi.waitFor(() => expect(vm.models.harnesses.map(harness => harness.id)).toEqual(['openai']));
-        expect((await server.send('PUT', API_PATHS.settings, { body: [1] })).status).toBe(400);
         await server.demo.close();
-        const restarted = await startServer({ dataDir });
-        expect((await restarted.send('GET', API_PATHS.settings)).body).toEqual(next);
+        expect(await getSettings(await openApp(await startServer({ dataDir })))).toEqual(next);
     });
 
     it('Bug_2026_12_demoSettingsMigration retains the API and harnesses saved in the flat format', async () => {
@@ -53,47 +53,55 @@ describe('demo server', () => {
             apiKind: 'openai', apiBaseUrl: 'http://localhost:8080/v1', apiKey: 'test-key', apiModel: 'local-model',
             apiSubagents: false, hostedHarnesses: ['codex'],
         }));
-        const server = await startServer({ dataDir });
-        expect((await server.send('GET', API_PATHS.settings)).body).toEqual({
+        expect(await getSettings(await openApp(await startServer({ dataDir })))).toEqual({
             harnesses: ['codex', 'openai'],
             openai: { baseUrl: 'http://localhost:8080/v1', apiKey: 'test-key', model: 'local-model', subagents: false },
             anthropic: DEFAULT_SETTINGS.anthropic,
         });
     });
 
-    it('refuses API requests from other sites and other host names', async () => {
+    it('trusts only its own pages; others must be paired', async () => {
         const server = await startServer();
-        const settings = (headers: Record<string, string>) => server.send('GET', API_PATHS.settings, { headers });
-        expect((await settings({ origin: 'https://evil.example' })).status).toBe(403);
-        expect((await settings({ host: 'evil.example' })).status).toBe(403);
-        expect((await settings({ origin: `http://127.0.0.1:${server.port}` })).status).toBe(200);
-    });
-
-    it('Regression_2026_12_2: completes overlapping settings saves', async () => {
-        const server = await startServer();
-        const replies = await Promise.all(Array.from({ length: 8 }, (_, revision) =>
-            server.send('PUT', API_PATHS.settings, { body: { ...DEFAULT_SETTINGS, revision } })));
-        expect(replies.map(reply => reply.status)).toEqual(Array(8).fill(200));
-        expect((await server.send('GET', API_PATHS.settings)).body).toMatchObject({ revision: 7 });
-    });
-
-    it('serves its own pages only', async () => {
-        const server = await startServer();
-        const foreign = new WebSocket(server.socketUrl, { origin: 'https://evil.example' });
-        await expect(new Promise((resolve, reject) => {
-            foreign.on('open', resolve);
-            foreign.on('error', reject);
-        })).rejects.toThrow();
+        const refused = 'Pair this device';
+        await expect(connect(server, { origin: 'https://evil.example' })).rejects.toThrow(refused);
+        await expect(connect(server, { headers: { host: 'evil.example' } })).rejects.toThrow(refused);
+        const token = await pairDevice({ url: server.socketUrl }, server.demo.backend.makePairingCode(), 'Phone');
+        await connect(server, { headers: { host: 'desktop.lan' } }, token);
+        await connect(server, { origin: `http://127.0.0.1:${server.port}` });
     });
 });
+
+it('lets Vite serve the page\'s source, but not the data folder', async () => {
+    const demoDir = fileURLToPath(new URL('..', import.meta.url));
+    const config = await resolveConfig({ configFile: path.join(demoDir, 'vite.config.ts') }, 'serve');
+    const isAllowed = (file: string) => (
+        isFileServingAllowed(config, `/@fs/${normalizePath(path.join(demoDir, file))}`));
+    expect(['web/main.tsx', 'shared/api.ts', '../src/index.ts'].map(isAllowed)).toEqual([true, true, true]);
+    expect(['data/machines.json', 'data/settings.json', '../package.json'].map(isAllowed))
+        .toEqual([false, false, false]);
+});
+
+/** Connects with headers that a browser wouldn't let a page set. */
+async function connect(server: TestServer, options: ClientOptions, token?: string): Promise<void> {
+    const engine = await connectEngine({
+        token,
+        connect: () => new Promise((resolve, reject) => {
+            const socket = new WebSocket(server.socketUrl, options);
+            socket.on('open', () => resolve(socket));
+            socket.on('error', reject);
+        }),
+    });
+    await engine.dispose();
+}
+
+function getSettings(vm: ArcViewModel): Promise<DemoSettings> {
+    return (vm.engine as RemoteEngine).call<DemoSettings>('demo.getSettings');
+}
 
 interface TestServer {
     demo: DemoServer;
     port: number;
     socketUrl: string;
-    /** Sends a request with exact headers (which `fetch` won't let us set) and parses JSON replies. */
-    send(method: string, pathname: string, options?: { body?: unknown; headers?: Record<string, string> })
-        : Promise<{ status: number; body: unknown }>;
 }
 
 async function startServer(options: { dataDir?: string } = {}): Promise<TestServer> {
@@ -104,26 +112,8 @@ async function startServer(options: { dataDir?: string } = {}): Promise<TestServ
     });
     await new Promise<void>(resolve => demo.server.listen(0, '127.0.0.1', resolve));
     cleanups.push(() => demo.server.listening ? demo.close() : Promise.resolve());
-    const port = (demo.server.address() as AddressInfo).port;
-    return { demo, port, socketUrl: `ws://127.0.0.1:${port}${API_PATHS.engine}`, send };
-
-    function send(method: string, pathname: string, sendOptions: { body?: unknown; headers?: Record<string, string> } = {})
-        : Promise<{ status: number; body: unknown }> {
-        return new Promise((resolve, reject) => {
-            const req = httpRequest({ host: '127.0.0.1', port, method, path: pathname, headers: sendOptions.headers },
-                res => {
-                    const chunks: Buffer[] = [];
-                    res.on('data', chunk => chunks.push(chunk));
-                    res.on('end', () => {
-                        const text = Buffer.concat(chunks).toString('utf8');
-                        const isJson = res.headers['content-type']?.startsWith('application/json');
-                        resolve({ status: res.statusCode ?? 0, body: isJson ? JSON.parse(text) : text });
-                    });
-                });
-            req.on('error', reject);
-            req.end(sendOptions.body === undefined ? undefined : JSON.stringify(sendOptions.body));
-        });
-    }
+    const { port } = demo.server.address() as AddressInfo;
+    return { demo, port, socketUrl: `ws://127.0.0.1:${port}${ENGINE_PATH}` };
 }
 
 /** Opens an app as the page does. */

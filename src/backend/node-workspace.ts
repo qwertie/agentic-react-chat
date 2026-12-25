@@ -1,10 +1,12 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+    chmod, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, unlink, writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import type { RemoteScriptResult, RemoteWorkspaceTransport } from '../plugins/remote-workspace.js';
+import type { FileStat, RemoteScriptResult, RemoteWorkspaceTransport } from '../plugins/remote-workspace.js';
 import type { WorkspaceFileEntry, WorkspaceSearchHit } from '../types.js';
 
 /** Folders that listings and searches skip. */
@@ -14,6 +16,8 @@ const MAX_SEARCH_HITS = 200;
 const MAX_SEARCH_FILE_BYTES = 512 * 1024;
 const MAX_READ_FILE_BYTES = 16 * 1024 * 1024;
 const MAX_SCRIPT_OUTPUT_BYTES = 2 * 1024 * 1024;
+/** Ends the name of a file while it is being copied. */
+const PARTIAL_SUFFIX = '.arc-partial';
 const DEFAULT_SCRIPT_TIMEOUT_MS = 30_000;
 const MAX_SCRIPT_TIMEOUT_MS = 300_000;
 
@@ -64,6 +68,52 @@ export function makeNodeWorkspace(options: { defaultFolder: string }): RemoteWor
             return query.trim() ? searchFolder(getFolder(workingFolder), query.trim()) : [];
         },
         getBranch: workingFolder => getGitBranch(getFolder(workingFolder)),
+        async stat(file, workingFolder) {
+            const info = await stat(path.resolve(getFolder(workingFolder), file)).catch(() => undefined);
+            return info && { isFolder: info.isDirectory(), size: info.size, mode: getMode(info.mode) };
+        },
+        listTree: (folder, workingFolder) => listTree(path.resolve(getFolder(workingFolder), folder)),
+        async readChunk(file, offset, length, workingFolder) {
+            const handle = await open(path.resolve(getFolder(workingFolder), file));
+            try {
+                const buffer = Buffer.alloc(length);
+                let size = 0;
+                // Fewer bytes than asked for mean the end of the file, so don't stop early
+                for (let count = 1; count > 0 && size < length; size += count) {
+                    count = (await handle.read(buffer, size, length - size, offset + size)).bytesRead;
+                }
+                return buffer.toString('base64', 0, size);
+            } finally {
+                await handle.close();
+            }
+        },
+        async writeChunk(file, offset, data, options, workingFolder) {
+            const full = path.resolve(getFolder(workingFolder), file);
+            const partial = `${full}.${options.id}${PARTIAL_SUFFIX}`;
+            if (options.cancel) {
+                await rm(partial, { force: true });
+                return;
+            }
+            if (offset === 0) {
+                await mkdir(path.dirname(full), { recursive: true });
+            }
+            const handle = await open(partial, offset === 0 ? 'w' : 'r+');
+            try {
+                const buffer = Buffer.from(data, 'base64');
+                for (let written = 0; written < buffer.length;) {
+                    const result = await handle.write(buffer, written, buffer.length - written, offset + written);
+                    written += result.bytesWritten;
+                }
+            } finally {
+                await handle.close();
+            }
+            if (options.finish) {
+                if (options.mode !== undefined) {
+                    await chmod(partial, options.mode);
+                }
+                await rename(partial, full);
+            }
+        },
         runScript({ code, language, workingFolder, timeoutMs = DEFAULT_SCRIPT_TIMEOUT_MS, signal }) {
             const timeout = Math.min(Math.max(1000, timeoutMs), MAX_SCRIPT_TIMEOUT_MS);
             return runNodeScript(code, language === 'ts' ? 'mts' : 'mjs', getFolder(workingFolder), timeout, signal);
@@ -74,6 +124,29 @@ export function makeNodeWorkspace(options: { defaultFolder: string }): RemoteWor
     function getFolder(folder: string | undefined): string {
         return path.resolve(folder?.trim() ? folder : options.defaultFolder);
     }
+}
+
+/** Lists all files below `root`, following links to files but not to folders. */
+async function listTree(root: string, folder = root): Promise<(FileStat & { path: string })[]> {
+    const files: (FileStat & { path: string })[] = [];
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+        const full = path.join(folder, entry.name);
+        if (entry.isDirectory()) {
+            files.push(...await listTree(root, full));
+        } else {
+            const info = await stat(full).catch(() => undefined);
+            if (info?.isFile() && !entry.name.endsWith(PARTIAL_SUFFIX)) {
+                files.push({ path: path.relative(root, full).replace(/\\/g, '/'), size: info.size,
+                    mode: getMode(info.mode) });
+            }
+        }
+    }
+    return files;
+}
+
+/** Gets a file's permissions from its `mode`, unless this is Windows, which has none. */
+function getMode(mode: number): number | undefined {
+    return process.platform === 'win32' ? undefined : mode & 0o777;
 }
 
 /** Gets the git branch checked out in `folder`, or `undefined` if it isn't in a repository or has

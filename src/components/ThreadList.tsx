@@ -434,7 +434,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                     setMenu({ threadId: thread.id, x: event.clientX, y: event.clientY });
                 }}
             >
-                {folder && renderFolderPath(folder, catalog.getFolderIconUrl(folder))}
+                {folder && renderFolderPath(folder, catalog.getFolderIconUrl(folder), thread.openFolders?.length)}
                 {isRenaming ? (
                     <e.TextBox className="arc-thread-search" label={t('Rename chat')} labelPlacement="none"
                         value={{ get: () => renameDraft, set: setRenameDraft }}
@@ -572,6 +572,9 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
                 ref={bubble => placePopover(bubble, tip!.anchor, { beside: true })}>
                 <div className="arc-thread-tip-title">{thread.title}</div>
                 {renderTipLineHtml(t('in'), thread.workingFolder)}
+                {thread.openFolders?.map(({ name, folder }) => (
+                    <React.Fragment key={name}>{renderTipLineHtml(t('+ {name}', { name }), folder)}</React.Fragment>
+                ))}
                 {renderTipLineHtml(t('Branch'), thread.lastKnownBranch)}
                 {(runSettings || thread.contextTokens !== undefined) && (
                     <div className="arc-thread-tip-row">
@@ -769,7 +772,7 @@ function getBaseName(path: string): string {
 /** Renders `path` on one line after its folder's icon, eliding the middle if needed so its last
  *  folder stays visible (CSS can only elide the end of a text, so the head is elided before the
  *  last folder). */
-function renderFolderPath(path: string, iconUrl: string | undefined) {
+function renderFolderPath(path: string, iconUrl: string | undefined, openCount = 0) {
     const trimmed = path.replace(/(?<=[^\\/:])[\\/]+$/, '');
     const [, head, tail] = /^(.*?)([\\/]?[^\\/]*)$/.exec(trimmed)!;
     return (
@@ -779,6 +782,11 @@ function renderFolderPath(path: string, iconUrl: string | undefined) {
                 <m.Span className="arc-thread-path-head">{head}</m.Span>
                 <m.Span className="arc-thread-path-tail">{tail}</m.Span>
             </m.Span>
+            {openCount > 0 && (
+                <m.Span className="arc-thread-path-more" title={t('Other folders that the agent opened')}>
+                    {`+${openCount}`}
+                </m.Span>
+            )}
         </c.Div>
     );
 }

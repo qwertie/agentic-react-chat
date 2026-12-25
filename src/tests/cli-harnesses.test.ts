@@ -192,7 +192,7 @@ describe('makeClaudeCodeHarness', () => {
         ]);
         expect(fake.received.map(message => message.message.content)).toEqual([
             [{ type: 'text', text: 'one' }],
-            [{ type: 'text', text: 'Please start working in this folder instead: /b\n\ntwo' }],
+            [{ type: 'text', text: expect.stringMatching(/^Your working folder changed to \/b;.*\n\ntwo$/) }],
             [{ type: 'text', text: 'three' }],
         ]);
     });
@@ -724,7 +724,9 @@ describe('makeCodexHarness', () => {
         expect(codex.requests.filter(request => request.method === 'turn/start').map(request => request.params))
             .toMatchObject([
                 { cwd: '/repo', input: [{ text: 'one' }] },
-                { cwd: '/other', input: [{ text: 'Please start working in this folder instead: /other\n\ntwo' }] },
+                { cwd: '/other', input: [
+                    { text: expect.stringMatching(/^Your working folder changed to \/other;.*\n\ntwo$/) },
+                ] },
             ]);
     });
 });
@@ -918,7 +920,7 @@ describe('Codex subagents', () => {
 
 function makeRunRequest(): AgentRunRequest {
     const context: ToolExecutionContext = {
-        threadId: 't', turnId: 'a1', signal: new AbortController().signal,
+        threadId: 't', turnId: 'a1', folders: [], setOpenFolders() {}, signal: new AbortController().signal,
         askUser: async () => { throw new Error('unused'); },
         openPane() {}, emitHtmlLink: () => { throw new Error('unused'); },
         emitInlineHtml: () => { throw new Error('unused'); },

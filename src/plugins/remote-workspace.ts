@@ -10,7 +10,10 @@ import type {
     WorkspaceSearchHit,
 } from '../types.js';
 import { makeFileTools, makeRunTool, type RunCodeOptions, type RunLanguage } from './run-tools.js';
-import { makeHelperScript, WORKSPACE_HELPERS_PROMPT } from './workspace-helpers.js';
+import { describeWorkingFolder } from '../core/folders.js';
+import { parseFolder } from '../folder-ref.js';
+import { makeFolderTools } from './folder-tools.js';
+import { makeHelperScript, makeHelpersPrompt } from './workspace-helpers.js';
 
 /** Result returned by a remote Node/desktop script execution endpoint. */
 export interface RemoteScriptResult {
@@ -48,6 +51,28 @@ export interface RemoteWorkspaceTransport {
     resolveHtmlPreview?(path: string, workingFolder?: string): Promise<{ html?: string; url?: string; error?: string }>;
     getBranch?(workingFolder?: string): Promise<string | undefined>;
     runScript?(input: RemoteScriptInput): Promise<RemoteScriptResult>;
+
+    // For the `copy` tool:
+    /** Tells what is at `path`, or `undefined` if nothing is. */
+    stat?(path: string, workingFolder?: string): Promise<FileStat | undefined>;
+    /** Lists all files below the folder `path`, with paths relative to it. */
+    listTree?(path: string, workingFolder?: string): Promise<(FileStat & { path: string })[]>;
+    /** Reads up to `length` bytes, as base64. */
+    readChunk?(path: string, offset: number, length: number, workingFolder?: string): Promise<string>;
+    /** Writes bytes as base64 to a transfer's staging file. Reuse `id` for its chunks; `finish`
+     *  replaces the destination, while `cancel` removes the staging file. */
+    writeChunk?(
+        path: string, offset: number, data: string,
+        options: { id: string; finish?: boolean; cancel?: boolean; mode?: number }, workingFolder?: string,
+    ): Promise<void>;
+}
+
+/** Properties of a file or folder. */
+export interface FileStat {
+    isFolder?: boolean;
+    size: number;
+    /** Its Unix permissions, on systems that have them. */
+    mode?: number;
 }
 
 /** Configuration options for `makeRemoteWorkspacePlugin`. */
@@ -60,6 +85,8 @@ export interface RemoteWorkspaceOptions {
     fetch?: typeof fetch;
     /** Optional per-operation callbacks that take precedence over `baseUrl` HTTP calls. */
     transport?: Partial<RemoteWorkspaceTransport>;
+    /** Tells which machines a folder may be on (`parseFolder`), if the transport can use others. */
+    machines?: { ownName: string; list(): readonly string[] };
     /** Optional OS folder picker callback (e.g. Tauri dialog) for choosing a working folder. */
     pickFolder?: (current?: string) => Promise<string | undefined>;
     /** Host-provided context menu actions for workspace files. */
@@ -72,6 +99,11 @@ export interface RemoteWorkspaceOptions {
     /** More languages for the `run` tool (e.g. `py`), replacing built-in ones of the same name. */
     runLanguages?: Readonly<Record<string, RunLanguage>>;
 }
+
+const FOLDERS_PROMPT = [
+    'Tools take the name of an open folder first, and reach only files in it. To use another folder (e.g. a',
+    'worktree or another repository), open it with `openFolder`, and close it when you no longer need it.',
+].join('\n');
 
 /** Creates a folder-backed workspace `ToolPlugin` delegating to custom callbacks or HTTP routes. */
 export function makeRemoteWorkspacePlugin(options: RemoteWorkspaceOptions): ToolPlugin {
@@ -86,19 +118,24 @@ export function makeRemoteWorkspacePlugin(options: RemoteWorkspaceOptions): Tool
     }
     const helperLanguages = Object.keys(languages).filter(name => !Object.hasOwn(options.runLanguages ?? {}, name));
     Object.assign(languages, options.runLanguages);
-    const tools: ToolDefinition[] = makeFileTools(workspace);
+    const tools: ToolDefinition[] = [...makeFileTools(workspace, true), ...makeFolderTools(options)];
     if (Object.keys(languages).length > 0) {
-        tools.push(makeRunTool(languages));
+        tools.push(makeRunTool(languages, options.machines));
     }
     return {
         id: 'remote-workspace',
         tools,
         workspace,
-        systemPromptFragment: helperLanguages.length > 0
-            ? `For \`run\` with ${helperLanguages.map(name => `\`${name}\``).join(' or ')}:\n`
-                + `${WORKSPACE_HELPERS_PROMPT}\nIn Node, \`fs\` is node:fs, and \`import\` works as in a `
-                + 'module in the working folder (also for its .ts files).'
-            : 'Use the `write` and `edit` tools to change files in the working folder.',
+        systemPromptFragment: ({ folders = [] }) => [
+            folders.length > 0 ? describeWorkingFolder(folders[0]) : '',
+            FOLDERS_PROMPT,
+            describeMachines(options.machines),
+            helperLanguages.length > 0
+                ? `For \`run\` with ${helperLanguages.map(name => `\`${name}\``).join(' or ')}:\n`
+                    + `${makeHelpersPrompt(true)}\nIn Node, \`fs\` is node:fs, and \`import\` works as in a `
+                    + 'module in the working folder (also for its .ts files).'
+                : 'Use the `write` and `edit` tools to change files.',
+        ].filter(Boolean).join('\n'),
     };
 }
 
@@ -209,9 +246,19 @@ function makeNodeLanguage(options: RemoteWorkspaceOptions, typescript: boolean):
     const name = typescript ? 'TypeScript' : 'JavaScript';
     return {
         description: `${name} to run in Node in the working folder, with the workspace helpers.`,
-        run: (code, runOptions, ctx) => executeRemoteScript(
-            makeHelperScript(code, 'node', typescript), runOptions, ctx, options,
-        ),
+        run(code, runOptions, ctx) {
+            // A script can only reach the folders on its own machine
+            const { machine } = runOptions;
+            const folders = ctx.folders.map(({ name: key, folder }) => ({ key, folder, ...parseFolder(folder) }))
+                .filter(item => item.machine === machine);
+            if (folders.length === 0) {
+                const text = `No folder on ${machine ?? 'that machine'} is open. Open one first with openFolder.`;
+                return Promise.resolve({ ok: false, text });
+            }
+            const paths = Object.fromEntries(folders.map(({ key, path }) => [key, path || '.']));
+            const script = makeHelperScript(code, 'node', typescript, paths);
+            return executeRemoteScript(script, runOptions, { ...ctx, workingFolder: folders[0].folder }, options);
+        },
     };
 }
 
@@ -334,4 +381,14 @@ function formatError(err: unknown): string {
         return err.message;
     }
     return String(err);
+}
+
+function describeMachines(machines: RemoteWorkspaceOptions['machines']): string {
+    const others = machines?.list() ?? [];
+    return others.length === 0 ? '' : [
+        `You run on the machine ${machines?.ownName}, and can also use folders on: ${others.join(', ')}.`,
+        '`run` runs code on the working folder\'s machine unless you pass `machine`, and reaches only the folders',
+        `there. If you have other tools for files and commands, they only reach ${machines?.ownName}.`,
+        'To copy files between machines, use `copy`.',
+    ].join('\n');
 }

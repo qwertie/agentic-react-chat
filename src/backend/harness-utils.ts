@@ -1,3 +1,4 @@
+import { parseFolder } from '../folder-ref.js';
 import type { AgentEvent, HarnessBilling, ToolExecutionContext } from '../types.js';
 
 const ALLOW = 'Allow';
@@ -59,4 +60,10 @@ export function formatPlanName(plan: string, ignoredWords: readonly string[] = [
         .filter(word => word && !ignoredWords.includes(word.toLowerCase()))
         .map(word => word[0].toUpperCase() + word.slice(1))
         .join(' ');
+}
+
+/** Gets `folder` if it is on this machine, where the harness's own tools can use it. */
+export function getLocalFolder(folder: string | undefined): string | undefined {
+    const { path, machine } = parseFolder(folder ?? '');
+    return machine ? undefined : path || undefined;
 }

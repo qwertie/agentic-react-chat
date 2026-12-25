@@ -98,7 +98,7 @@ export function serveEngine(engine: LocalEngine, socket: MessageSocket, options:
     const all: RpcMethods = { ...options.methods, ...methods };
     const server = serveRpc(makeChannel(socket, ENGINE_CHANNEL), name => {
         if (options.isAllowed?.(name) === false) {
-            throw new Error('This device must be paired first.');
+            throw new Error('Pair this device with the backend first.');
         }
         return Object.hasOwn(all, name) ? all[name] : undefined;
     });

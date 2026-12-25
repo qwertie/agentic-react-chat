@@ -14,6 +14,7 @@ import {
     type RemoteScriptInput,
     type RemoteWorkspaceTransport,
 } from '../plugins/remote-workspace.js';
+import { getFolders } from '../core/folders.js';
 import type {
     HtmlFileLink,
     InlineHtmlBlock,
@@ -393,7 +394,8 @@ describe('makeRemoteWorkspacePlugin', () => {
         expect(adapter.supportsFolders).toBe(true);
 
         const ctx = makeToolContext({ workingFolder: '/repo/app', workspace: adapter });
-        const editRes = await findTool(plugin.tools, 'edit').execute({ path: 'index.ts', old: '1', new: '2' }, ctx);
+        const editRes = await findTool(plugin.tools, 'edit').execute(
+            { folder: 'app', path: 'index.ts', old: '1', new: '2' }, ctx);
         const listRes = await adapter.listFiles('src', '/repo/app');
         const runRes = await findTool(plugin.tools, 'run').execute({
             ts: 'const n: number = 42; console.log(n);',
@@ -455,7 +457,8 @@ describe('makeRemoteWorkspacePlugin', () => {
         const adapter = plugin.workspace!;
         const ctx = makeToolContext({ workingFolder: '/work/proj', workspace: adapter });
 
-        await findTool(plugin.tools, 'edit').execute({ path: 'a.txt', old: 'hi', new: 'ho' }, ctx);
+        await findTool(plugin.tools, 'edit').execute(
+            { folder: 'proj', path: 'a.txt', old: 'hi', new: 'ho' }, ctx);
         await adapter.searchWorkspace?.('hi', '/work/proj');
         const runRes = await findTool(plugin.tools, 'run').execute({ js: 'console.log("hello")' }, ctx);
         const preview = await adapter.resolveHtmlPreview?.('dist/index.html', '/work/proj');
@@ -559,6 +562,8 @@ function makeToolContext(overrides: Partial<ToolExecutionContext> = {}): ToolExe
     return {
         threadId: 'thread-1',
         turnId: 'turn-1',
+        folders: getFolders(undefined, overrides.workingFolder),
+        setOpenFolders: () => undefined,
         signal: new AbortController().signal,
         openPane: () => undefined,
         emitHtmlLink: (link) => ({ ...link, id: 'link-1' }),

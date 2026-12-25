@@ -121,24 +121,36 @@ export class ConnectionLostError extends Error {
 }
 
 /** Makes a socket that shares `socket` with others: it receives only what the other side sends to
- *  the channel of the same `name`. */
+ *  the channel of the same `name`. Closing it leaves the others open. */
 export function makeChannel(socket: MessageSocket, name: string): MessageSocket {
     return {
         send: data => socket.send(JSON.stringify({ channel: name, data })),
-        close: () => socket.close(),
+        close: () => socket.send(JSON.stringify({ channel: name, isClosed: true })),
         addEventListener(type: 'message' | 'close', listener: ((event: { data: unknown }) => void) & (() => void)) {
             if (type === 'close') {
                 socket.addEventListener('close', listener);
-                return;
             }
             socket.addEventListener('message', event => {
-                const message = tryParse(event.data) as { channel?: unknown; data?: unknown } | undefined;
-                if (message?.channel === name) {
+                const message = parseChannelMessage(event.data);
+                if (message?.channel === name && !!message.isClosed === (type === 'close')) {
                     listener({ data: message.data });
                 }
             });
         },
     };
+}
+
+/** What `makeChannel` sends: something for the other side of a channel, or that it is closed. */
+export interface ChannelMessage {
+    channel: string;
+    data?: unknown;
+    isClosed?: boolean;
+}
+
+/** Parses a message of `makeChannel`, giving `undefined` for anything else. */
+export function parseChannelMessage(data: unknown): ChannelMessage | undefined {
+    const message = tryParse(data) as Partial<ChannelMessage> | undefined;
+    return typeof message?.channel === 'string' ? { ...message, channel: message.channel } : undefined;
 }
 
 function post(socket: MessageSocket, message: RpcMessage): void {

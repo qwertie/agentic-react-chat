@@ -6,6 +6,7 @@ import type {
     AgentWake, ChatTurn, ImageAttachment, QueuedFollowup, QuestionRecord, RunSettings, ThreadMeta,
 } from '../types.js';
 import type { FollowupMode } from './ArcEngine.js';
+import { getFolders, makeFolderNote } from './folders.js';
 import type { LocalEngine } from './LocalEngine.js';
 import { getRunSettings } from './run-settings.js';
 import { findContextTokens, finishRunningParts, makeId, recordPart } from './turn-recording.js';
@@ -422,7 +423,8 @@ export class ActiveConversation {
     private async appendUserTurns(inputs: readonly UserInput[], settings: RunSettings): Promise<ChatTurn[]> {
         const store = this.engine.catalog.store;
         const existingTurns = await this.loadHistory();
-        const folderNote = inputs[0].sender ? undefined : makeFolderNote(existingTurns, settings.workingFolder);
+        const folderNote = inputs[0].sender ? undefined : makeFolderNote(
+            existingTurns, getFolders(this.engine.catalog.getMeta(this.threadId), settings.workingFolder)[0]);
         const userTurns = inputs.map((input, index): ChatTurn => ({
             id: makeId('turn'),
             role: 'user',
@@ -474,17 +476,6 @@ function isCompactCommand({ text }: Pick<UserInput, 'text'>): boolean {
 
 function makeFollowupInput(followup: QueuedFollowup): UserInput {
     return { text: followup.text, pictures: followup.pictures, followupId: followup.id };
-}
-
-/** Tells the agent that the user's message is for another folder than the user's previous one,
- *  since harnesses keep their sessions when the folder changes. Clearing the folder sends no note,
- *  though the harness then uses its own default folder, because the chat doesn't know which one
- *  that is. */
-function makeFolderNote(turns: readonly ChatTurn[], folder: string | undefined): string | undefined {
-    const previous = turns.findLast(turn => turn.role === 'user' && !turn.sender);
-    return previous && folder && previous.workingFolder !== folder
-        ? `Please start working in this folder instead: ${folder}`
-        : undefined;
 }
 
 /** The user turn that says what woke the agent for `wake`, if anything. */

@@ -14,7 +14,9 @@ Arguments go to the server:
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `--port N` | `8787` | Port, on `127.0.0.1` only |
+| `--port N` | `8787` | Port |
+| `--host ADDRESS` | `127.0.0.1` | Address to listen on; `0.0.0.0` lets other devices connect once paired |
+| `--name NAME` | the host name | What this machine is called on others |
 | `--data DIR` | `demo/data` | Where conversations (`conversations/`) and settings (`settings.json`, `chat-settings.json`) are kept |
 | `--folder DIR` | `<data>/workspace` | Working folder of conversations that don't choose one |
 | `--open` | (the launchers pass it) | Opens the page in the browser |
@@ -31,8 +33,10 @@ save them, the page says so. The server calls the APIs, so they needn't allow re
 page.
 
 > [!WARNING]
-> The agents can run any command on this computer, and so can the page (e.g. in a terminal). The server listens only on `127.0.0.1` and answers only requests that name
-> `localhost` or `127.0.0.1` as their host and come from its own page.
+> The agents can run any command on this computer, and so can the page (e.g. in a
+> terminal). The server trusts only its own page on this computer. With `--host`, other devices can load
+> the page, but must be paired with a code (Settings, Machines) before they can do anything. The
+> connection isn't encrypted, so use this on a private network such as a VPN.
 
 ## How it is built
 

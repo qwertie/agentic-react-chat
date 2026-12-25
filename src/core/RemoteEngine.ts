@@ -11,6 +11,7 @@ import type {
     AgentHarness, ChatTurn, QueuedFollowup, RunSettings, ThreadMeta, ThreadStore, ThreadWindow, WorkspaceTools,
 } from '../types.js';
 import type { ArcEngine, EngineEvent, FollowupMode, ThreadActivity, UserMessage } from './ArcEngine.js';
+import { getMachineChannel, type BackendMethods, type PairingResult } from './backend-protocol.js';
 import {
     applyTurnChange, type EngineMethods, type EngineSnapshot, type HarnessInfo, type ServedEvent,
 } from './engine-protocol.js';
@@ -27,14 +28,28 @@ export interface RemoteEngineOptions {
     /** Opens a socket to the backend, resolving once it's open (default: a `WebSocket` to `url`).
      *  Called again when it closes. */
     connect?(): Promise<MessageSocket>;
-    /** Runs before anything else on a new connection, e.g. to sign in. */
-    prepare?(call: RpcClient['call']): Promise<void>;
+    /** Signs this device in; `pairDevice` gets it. The backend may trust e.g. its own page without. */
+    token?: string;
 }
 
 /** Connects to an engine that a backend serves (`serveEngine`). */
 export async function connectEngine(options: RemoteEngineOptions): Promise<RemoteEngine> {
     const connection = await openConnection(options);
     return new RemoteEngine(options, connection);
+}
+
+/** Pairs this device, called `name`, with a backend that shows `code`, and returns the token for
+ *  `connectEngine`. */
+export async function pairDevice(
+    { url = '', connect }: Pick<RemoteEngineOptions, 'url' | 'connect'>, code: string, name: string,
+): Promise<string> {
+    const socket = await (connect?.() ?? openWebSocket(url, 'backend'));
+    try {
+        const { call } = makeRpcClient(makeChannel(socket, ENGINE_CHANNEL), () => {});
+        return (await call<PairingResult>('pair', [code, name])).token;
+    } finally {
+        socket.close();
+    }
 }
 
 /** An open connection to a backend. */
@@ -116,10 +131,27 @@ export class RemoteEngine implements ArcEngine {
         return () => this.listeners.delete(listener);
     }
 
+    /** Manages the backend's devices and machines. */
+    callBackend<K extends keyof BackendMethods>(
+        method: K, ...args: Parameters<BackendMethods[K]>
+    ): Promise<Awaited<ReturnType<BackendMethods[K]>>> {
+        return this.call(method, args);
+    }
+
     /** Calls a method that the backend serves besides the engine's. */
     async call<T = void>(method: string, args?: readonly unknown[], signal?: AbortSignal): Promise<T> {
         await this.reconnecting;
         return this.connection.client.call<T>(method, args, signal);
+    }
+
+    /** Connects to the backend of another machine, by its name in `listMachines`, through this one. */
+    async connectMachine(name: string): Promise<RemoteEngine> {
+        return connectEngine({
+            connect: async () => {
+                await this.reconnecting;
+                return makeChannel(this.connection.socket, getMachineChannel(name));
+            },
+        });
     }
 
     getActivity(threadId: string): ThreadActivity | undefined {
@@ -216,6 +248,9 @@ export class RemoteEngine implements ArcEngine {
             }
         }
         socket.addEventListener('close', () => {
+            if (this.connection !== connection || !this.state.isConnected) {
+                return;
+            }
             this.state.isConnected = false;
             if (!this.isDisposed) {
                 this.reconnecting = this.reconnect();
@@ -420,13 +455,15 @@ class RemoteCatalog extends ThreadCatalog {
 }
 
 /** Opens a socket, makes a client for it and gets the engine's state. */
-async function openConnection({ url = '', connect, prepare }: RemoteEngineOptions): Promise<Connection> {
+async function openConnection({ url = '', connect, token }: RemoteEngineOptions): Promise<Connection> {
     const socket = await (connect?.() ?? openWebSocket(url, 'backend'));
     let events: ServedEvent[] = [];
     let receive: (event: ServedEvent) => void = event => events.push(event);
     const client = makeRpcClient(makeChannel(socket, ENGINE_CHANNEL), event => receive(event as ServedEvent));
     try {
-        await prepare?.(client.call);
+        if (token !== undefined) {
+            await client.call('signIn', [token]);
+        }
         const snapshot = await client.call<EngineSnapshot>('init');
         return {
             socket, client, snapshot,

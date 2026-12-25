@@ -3,18 +3,24 @@
 // file operations (`__io`) that each runtime supplies. Their output is small by default, so that a
 // careless call can't flood the agent's context window.
 
-/** What the agent learns about the helpers; each workspace adds a sentence about its runtime. */
-export const WORKSPACE_HELPERS_PROMPT = [
+/** Makes what the agent learns about the helpers; each workspace adds a sentence about its runtime.
+ *  With `hasFolders`, they take the name of an open folder first (see `makeHelperScript`). */
+export function makeHelpersPrompt(hasFolders: boolean): string {
+    const f = hasFolders ? 'folder, ' : '';
+    return HELPERS_PROMPT.replaceAll('FOLDER, ', f);
+}
+
+const HELPERS_PROMPT = [
     'Read and search files with code, using the `run` tool; these helpers are predefined:',
-    '- `ls(folder?, {maxLength?})`: one folder\'s entries with sizes.',
-    '  `lsRec(folder?, {skip?, maxDepth?, maxLength?})`: the tree,',
+    '- `ls(FOLDER, path?, {maxLength?})`: the entries of a directory with sizes.',
+    '  `lsRec(FOLDER, path?, {skip?, maxDepth?, maxLength?})`: the tree,',
     '  skipping node_modules and names starting with "." unless `skip` says otherwise.',
-    '- `read(path, from?, to?, {maxLength?})`: lines as "<number><tab><text>";',
+    '- `read(FOLDER, path, from?, to?, {maxLength?})`: lines as "<number><tab><text>";',
     '  a negative `from` gives the last lines.',
-    '  `text(path)`: the raw content, for code to process.',
-    '- `find(pattern, where?, context?, {skip?, maxMatches?, maxLength?})`: matching lines',
+    '  `text(FOLDER, path)`: the raw content, for code to process.',
+    '- `find(FOLDER, pattern, where?, context?, {skip?, maxMatches?, maxLength?})`: matching lines',
     '  (a string matches literally), at most 50 by default; `.paths` lists all the files that match.',
-    '- `write(path, content)`, `edit(path, old, new, {all?})`: changes made by code.',
+    '- `write(FOLDER, path, content)`, `edit(FOLDER, path, old, new, {all?})`: changes made by code.',
     'Listings, numbered reads and search results stop at 32768 characters; a line starting with ✂ says what was',
     'left out and how to see it. A program that is one expression shows its value; otherwise',
     '`return` a value or use `console.log`. Prefer single quotes in code. To write literal file',
@@ -30,16 +36,22 @@ export type HelperRuntime = 'node' | 'quickjs';
  *
  *  In Node, `code` runs as an ES module whose imports resolve as if it were a file in the working
  *  folder (which needs Node 22.15 or later), and a missing local `.js` file falls back to the
- *  `.ts` one, as TypeScript's NodeNext resolution allows. */
-export function makeHelperScript(code: string, runtime: HelperRuntime, typescript = false): string {
+ *  `.ts` one, as TypeScript's NodeNext resolution allows.
+ *
+ *  With `folders`, the paths of the open folders by name, the helpers take a name first, and refuse
+ *  paths outside that folder. */
+export function makeHelperScript(
+    code: string, runtime: HelperRuntime, typescript = false, folders?: Readonly<Record<string, string>>,
+): string {
     const source = JSON.stringify(code);
+    const setup = `const __arcFolders = ${JSON.stringify(folders)};`;
     return runtime === 'node'
-        ? `${NODE_IO}\n${NODE_IMPORT}\n${PRELUDE}\n`
+        ? `${NODE_IO}\n${NODE_IMPORT}\n${setup}\n${PRELUDE}\n`
             + `try {\n    await __arcRun(${source}, (imports, body) => __arcImport(imports, body, ${typescript}));\n`
             + '} catch (error) {\n'
             + '    console.error(error instanceof Error ? error.name + \': \' + error.message : String(error));\n'
             + '    process.exitCode = 1;\n}\n'
-        : `${QUICKJS_IO}\n${PRELUDE}\n__arcRun(${source}, __arcImport);\n`;
+        : `${QUICKJS_IO}\n${setup}\n${PRELUDE}\n__arcRun(${source}, __arcImport);\n`;
 }
 
 /** Replaces `old` with `replacement` in `content`, which must hold `old` exactly once unless
@@ -70,6 +82,12 @@ import * as nodeModule from 'node:module';
 import * as nodePath from 'node:path';
 import { pathToFileURL } from 'node:url';
 const __io = {
+    // Gives undefined for a path outside the folder
+    resolve(folder, path) {
+        const full = nodePath.resolve(folder, path);
+        const relative = nodePath.relative(folder, full);
+        return /^\.\.($|[\\/])/.test(relative) || nodePath.isAbsolute(relative) ? undefined : full;
+    },
     stat(path) {
         try {
             const stats = fs.statSync(path);
@@ -184,7 +202,13 @@ const PRELUDE = String.raw`const __arcRun = (() => {
         const original = console[name];
         console[name] = (...args) => original.apply(console, args.map(showArg));
     }
-    Object.assign(globalThis, { ls, lsRec, read, text, find, write, edit });
+    /** The open folder that the running helper works in, if there are several. */
+    let current;
+    for (const [name, helper] of Object.entries({ ls, lsRec, read, text, find, write, edit })) {
+        globalThis[name] = __arcFolders
+            ? (folder, ...args) => runInFolder(findFolder(folder), () => helper(...args))
+            : helper;
+    }
     // The import declarations at the start of code, with the comments around them; not import(...),
     // whose "(" can't come before the specifier
     const FILLER = /(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/.source;
@@ -205,6 +229,36 @@ const PRELUDE = String.raw`const __arcRun = (() => {
             console.log(show(value));
         }
     };
+
+    function findFolder(given) {
+        const wanted = Array.isArray(given) ? given[0] : given;
+        const match = Object.entries(__arcFolders)
+            .find(([name, path]) => name === wanted || cleanPath(path) === cleanPath(wanted));
+        if (!match) {
+            throw new Error(quote(given) + ' is not an open folder. Give the name of one first: '
+                + Object.keys(__arcFolders).map(quote).join(', ') + '. The openFolder tool opens others.');
+        }
+        return { name: match[0], path: match[1] };
+    }
+
+    function runInFolder(folder, action) {
+        const previous = current;
+        current = folder;
+        try {
+            return action();
+        } finally {
+            current = previous;
+        }
+    }
+
+    function locate(path) {
+        const full = current ? __io.resolve(current.path, path) : path;
+        if (full === undefined) {
+            throw new Error(path + ': outside the folder ' + quote(current.name)
+                + '. Open the folder it is in with the openFolder tool.');
+        }
+        return full;
+    }
 
     function ls(folder = '.', limits = {}) {
         const base = cleanPath(folder);
@@ -298,7 +352,7 @@ const PRELUDE = String.raw`const __arcRun = (() => {
     }
 
     function write(path, content) {
-        __io.write(cleanPath(path), String(content));
+        __io.write(locate(cleanPath(path)), String(content));
         return 'wrote ' + path;
     }
 
@@ -314,7 +368,7 @@ const PRELUDE = String.raw`const __arcRun = (() => {
         if (count > 1 && !options.all) {
             throw new Error(path + ': the old text occurs ' + count + ' times; add context or pass {all: true}');
         }
-        __io.write(cleanPath(path), content.split(old).join(replacement));
+        __io.write(locate(cleanPath(path)), content.split(old).join(replacement));
         return 'edited ' + path + ' (' + count + (count === 1 ? ' replacement)' : ' replacements)');
     }
 
@@ -351,18 +405,18 @@ const PRELUDE = String.raw`const __arcRun = (() => {
         if (statPath(clean).isFolder) {
             throw new Error(path + ': is a folder');
         }
-        return __io.read(clean);
+        return __io.read(locate(clean));
     }
 
     function listFolder(folder) {
         if (!statPath(folder).isFolder) {
             throw new Error(folder + ': not a folder');
         }
-        return __io.list(folder).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        return __io.list(locate(folder)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     }
 
     function statPath(path) {
-        const stats = __io.stat(path);
+        const stats = __io.stat(locate(path));
         if (!stats) {
             throw new Error(path + ': not found');
         }
@@ -375,8 +429,11 @@ const PRELUDE = String.raw`const __arcRun = (() => {
     }
 
     function makeShowable(value, format, maxLength, continueWith, note) {
+        const folder = current;
         Object.defineProperty(value, 'toString', {
-            value: () => limitText(format(value), maxLength || MAX_LENGTH, continueWith) + (note ? '\n' + note : ''),
+            value: () => runInFolder(folder, () => (
+                limitText(format(value), maxLength || MAX_LENGTH, continueWith) + (note ? '\n' + note : '')
+            )),
         });
         return value;
     }
@@ -466,7 +523,7 @@ const PRELUDE = String.raw`const __arcRun = (() => {
     }
 
     function makeCall(name, args) {
-        return name + '(' + args.map(quote).join(', ') + ')';
+        return name + '(' + (current ? [current.name, ...args] : args).map(quote).join(', ') + ')';
     }
 
     function show(value) {

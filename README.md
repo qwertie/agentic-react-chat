@@ -189,10 +189,24 @@ const plugins = [makeRemoteWorkspacePlugin({ transport: engine.workspace }), mak
 <AgentChat engine={engine} plugins={plugins} terminals={engine.terminals} />;
 ```
 
+A device can use the backend once it is paired: settings (Machines) show a code on a device that
+already can, or call `backend.makePairingCode()`. On the new device, `pairDevice({ url }, code, name)`
+gets a token to save and pass to `connectEngine({ url, token })`. To skip this for your app's own page
+on the same computer, use `backend.serve(socket, { isTrusted: true })`, after checking the request's
+address, `Host` and `Origin` (see `isFromLocalPage` in `demo/server/demo-server.ts`).
+
 > [!WARNING]
-> Whoever connects to a backend can run any command on its machine, and `serve` does no
-> authentication. Listen only on localhost, and check a token or the `Origin` header before passing a
-> connection to `serve`.
+> A paired or trusted device can run any command on the backend's machine. Codes and tokens cross the
+> network as they are, so use `wss://` or a private network such as a VPN beyond your own computer.
+
+### Several machines
+
+Backends can use each other. After you add a machine in the settings (or with `backend.machines.add`),
+
+- a working folder can be on it: type it as `C:\project @ Desktop`. Agents can also open folders there
+  themselves (`openFolder`), run code in them, and copy files between the machines (`copy`) without
+  passing them through the model's context;
+- `engine.connectMachine(name)` connects a page to its backend through this one.
 
 To free disk space, you can delete the `work.*.gz` files (tool output and reasoning) in the folders
 of old conversations; the conversations still work, and the agent is told what it lost.

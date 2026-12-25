@@ -433,6 +433,12 @@
     max-width: 100%;
 }
 
+/* The number of other folders that the agent opened */
+.arc-thread-path-more {
+    flex: none;
+    margin-inline-start: 2px;
+}
+
 /* The status or Ctrl+N hint at the top right of a thread */
 .arc-thread-corner {
     grid-column: 2;

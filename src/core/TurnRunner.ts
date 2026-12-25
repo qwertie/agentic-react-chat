@@ -9,6 +9,7 @@ import type {
 import {
     FOLLOWUP_INTERRUPT, makeMetaAfterTurns, type ActiveConversation, type AgentTurnOutcome,
 } from './ActiveConversation.js';
+import { getFolders } from './folders.js';
 import type { LocalEngine } from './LocalEngine.js';
 import { buildSystemPrompt } from './system-prompt.js';
 import { finishRunningParts, makeId, recordAgentEvent, recordPart } from './turn-recording.js';
@@ -92,7 +93,7 @@ export class TurnRunner {
             const notice = wake?.notice ? [priorTurns[priorTurns.length - 1].id] : [];
             const events = wake
                 ? wake.run(context, [...notice, turn.id])
-                : this.getSession(threadId, harnessId).run({
+                : this.getSession(threadId, harnessId, settings.workingFolder).run({
                     history: priorTurns,
                     maxContext: this.engine.models.getCapabilities(harnessId, settings.model).maxContext,
                     model: settings.model,
@@ -201,7 +202,7 @@ export class TurnRunner {
     }
 
     /** Gets the session of `threadId` in the harness `harnessId`, opening it on first use. */
-    protected getSession(threadId: string, harnessId: string): AgentSession {
+    protected getSession(threadId: string, harnessId: string, workingFolder: string | undefined): AgentSession {
         const { engine } = this;
         const harness = engine.models.findHarness(harnessId);
         const sessions = this.sessions.get(threadId) ?? new Map<string, OpenSession>();
@@ -216,7 +217,9 @@ export class TurnRunner {
                 onSave: saved => void engine.catalog.patch(threadId, meta => ({
                     sessions: { ...meta.sessions, [harnessId]: saved },
                 })).catch(() => undefined),
-                systemPrompt: buildSystemPrompt(engine.systemPrompt, engine.plugins, engine.workspace),
+                systemPrompt: buildSystemPrompt(engine.systemPrompt, engine.plugins, {
+                    workspace: engine.workspace, folders: getFolders(engine.catalog.getMeta(threadId), workingFolder),
+                }),
                 tools: engine.plugins.flatMap(plugin => plugin.tools),
                 onEvent: event => {
                     if (event.agentId !== undefined) {
@@ -239,10 +242,18 @@ export class TurnRunner {
         sync: () => void,
     ): ToolExecutionContext {
         const { threadId } = conversation;
+        const { catalog } = this.engine;
         return {
             threadId,
             turnId: turn.id,
             workingFolder: settings.workingFolder,
+            get folders() {
+                return getFolders(catalog.getMeta(threadId), settings.workingFolder);
+            },
+            setOpenFolders(folders) {
+                void catalog.update(threadId, { openFolders: folders.length ? [...folders] : undefined })
+                    .catch(() => undefined);
+            },
             signal,
             workspace: this.engine.workspace,
             openPane: pane => this.engine.emit({ kind: 'openPane', threadId, pane }),

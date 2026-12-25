@@ -1,56 +1,97 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-    AgentChat, autoTheme, makeHousekeepingPlugin, makeHtmlPreviewPlugin, makeQuestionPlugin, makeRemoteWorkspacePlugin,
-    type RemoteEngine,
+    AgentChat, autoTheme, ChatConfig, makeHousekeepingPlugin, makeHtmlPreviewPlugin, makeQuestionPlugin,
+    makeRemoteWorkspacePlugin, SettingSelect, type RemoteEngine,
 } from 'agentic-react-chat';
 
-import { API_PATHS, type DemoSettings } from '../shared/api.js';
+import type { DemoSettings } from '../shared/api.js';
 import { DemoSettingsNotes, makeDemoSettingsTabs } from './DemoSettingsTabs.js';
 
-/** The demo page: an `AgentChat` whose conversations, agents and working folders are on the demo
- *  server, plus settings of the agents that the server offers. */
-export function DemoApp(p: { engine: RemoteEngine; initialSettings: DemoSettings }) {
-    const [settings, setSettings] = useState(p.initialSettings);
+/** The demo page: a chat with the demo's server, or with another machine that it is connected to. */
+export function DemoApp(p: { engine: RemoteEngine }) {
+    const [machines, setMachines] = useState<readonly string[]>([]);
+    const [shown, setShown] = useState<{ name: string; engine: RemoteEngine }>({ name: '', engine: p.engine });
+    const [error, setError] = useState('');
+    useEffect(() => void loadMachines(), [shown]);
+    return (
+        <ChatConfig slots={{ 'sidebar.top': () => renderMachinePicker() }}>
+            <DemoChat key={shown.name} engine={shown.engine} />
+        </ChatConfig>
+    );
+
+    function renderMachinePicker() {
+        return machines.length > 0 && (
+            <SettingSelect className="demo-machine" label="Machine" hint={error} value={shown.name}
+                options={[{ value: '', label: 'This one' }, ...machines.map(name => ({ value: name, label: name }))]}
+                onChange={name => void show(name)} />
+        );
+    }
+
+    async function show(name: string) {
+        setError('');
+        try {
+            const engine = name ? await p.engine.connectMachine(name) : p.engine;
+            if (shown.name) {
+                void shown.engine.dispose();
+            }
+            setShown({ name, engine });
+        } catch (cause) {
+            setError(`${name} can't be reached. ${cause instanceof Error ? cause.message : ''}`);
+        }
+    }
+
+    async function loadMachines() {
+        setMachines((await p.engine.callBackend('listMachines')).map(machine => machine.name));
+    }
+}
+
+/** An `AgentChat` whose conversations, agents and working folders are on the machine of `engine`,
+ *  plus settings of the agents that the machine offers. */
+function DemoChat({ engine }: { engine: RemoteEngine }) {
+    const [settings, setSettings] = useState<DemoSettings>();
     // Edits apply when the user leaves Settings (`DemoSettingsNotes`)
-    const [draft, setDraft] = useState(settings);
+    const [draft, setDraft] = useState<DemoSettings>();
     const latestDraft = useRef(draft);
     // The agents have these plugins on the server; here they show what the plugins did
     const plugins = useMemo(() => [
-        makeRemoteWorkspacePlugin({ transport: p.engine.workspace }), makeQuestionPlugin(), makeHtmlPreviewPlugin(),
+        makeRemoteWorkspacePlugin({ transport: engine.workspace }), makeQuestionPlugin(), makeHtmlPreviewPlugin(),
         makeHousekeepingPlugin(),
-    ], [p.engine]);
+    ], [engine]);
+    useEffect(() => {
+        void engine.call<DemoSettings>('demo.getSettings').then(loaded => {
+            setSettings(loaded);
+            latestDraft.current = loaded;
+            setDraft(loaded);
+        });
+    }, [engine]);
     return (
         <AgentChat
-            engine={p.engine}
+            engine={engine}
             plugins={plugins}
-            terminals={p.engine.terminals}
+            terminals={engine.terminals}
             theme={autoTheme}
             renderSettings={items => (
                 <>
                     {items}
-                    <DemoSettingsNotes settings={draft} onExit={() => applySettings(latestDraft.current)} />
+                    {draft && <DemoSettingsNotes settings={draft} onExit={applySettings} />}
                 </>
             )}
-            renderSettingsTabs={tabs => makeDemoSettingsTabs(tabs, { settings: draft, change: changeDraft })}
+            renderSettingsTabs={tabs => (
+                draft ? makeDemoSettingsTabs(tabs, { settings: draft, change: changeDraft }) : tabs
+            )}
         />
     );
 
     function changeDraft(changes: Partial<DemoSettings>) {
-        latestDraft.current = { ...latestDraft.current, ...changes };
+        latestDraft.current = latestDraft.current && { ...latestDraft.current, ...changes };
         setDraft(latestDraft.current);
     }
 
-    function applySettings(next: DemoSettings) {
-        if (JSON.stringify(next) !== JSON.stringify(settings)) {
+    function applySettings() {
+        const next = latestDraft.current;
+        if (next && JSON.stringify(next) !== JSON.stringify(settings)) {
             setSettings(next);
-            // keepalive lets the request finish when the user leaves the page
-            void fetch(API_PATHS.settings, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(next),
-                keepalive: true,
-            })
-                .then(async res => res.ok || Promise.reject(new Error(await res.text())))
+            engine.call('demo.setSettings', [next])
                 .catch(error => alert(`Could not save the demo settings. ${error}`));
         }
     }

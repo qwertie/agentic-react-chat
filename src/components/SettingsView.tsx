@@ -5,6 +5,7 @@ import React, { useId, useState, type ReactNode } from 'react';
 import { Slot, useChatConfig } from '../config.js';
 import type { FollowupMode } from '../core/ArcEngine.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
+import { RemoteEngine } from '../core/RemoteEngine.js';
 import { ScrollArea } from '../layout/ScrollArea.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';
 import { reactive } from '../reactivity.js';
@@ -13,6 +14,7 @@ import { t } from '../translation.js';
 import type { PartStyle } from '../types.js';
 import { Tabs } from '../widgets/Tabs.js';
 import { getHarnessName } from './ModelPicker.js';
+import { MachineSettings } from './MachineSettings.js';
 import { ModelSettings } from './ModelSettings.js';
 import { SettingSelect, SettingToggle } from './SettingControls.js';
 import {
@@ -46,7 +48,8 @@ export interface SettingsViewProps extends PartStyle {
 
 /** Settings that `AgentChat` shows as an unlisted conversation, in tabs. The General tab has
  *  Generate titles, Group by working folder, Followup behavior and the settings of
- *  `threadListPlugins`, plus whatever `renderSettings` adds; each harness has a tab of its own. */
+ *  `threadListPlugins`, plus whatever `renderSettings` adds; each harness has a tab of its own, and so
+ *  do the devices and machines of a backend (`MachineSettings`). */
 export const SettingsView = reactive(function SettingsView(p: SettingsViewProps) {
     const vm = p.vm;
     const { icons } = useChatConfig();
@@ -92,6 +95,9 @@ export const SettingsView = reactive(function SettingsView(p: SettingsViewProps)
             label: getHarnessName(harness),
             content: <ModelSettings catalog={vm.models} harnessId={harness.id} />,
         })),
+        ...vm.engine instanceof RemoteEngine
+            ? [{ id: 'machines', label: t('Machines'), content: <MachineSettings engine={vm.engine} /> }]
+            : [],
     ];
     const tabs = p.renderTabs ? p.renderTabs(defaultTabs) : defaultTabs;
     const selected = tabs.some(tab => tab.id === selectedId) ? selectedId : (tabs[0]?.id ?? GENERAL_SETTINGS_TAB);

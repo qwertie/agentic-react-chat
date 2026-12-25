@@ -51,7 +51,7 @@ Code is split into four levels, from general to specific. Lower levels never imp
 
 1. **General-purpose** code that knows nothing about chat: `reactivity.ts`, `selection.ts`,
    `words.ts`, `adapters/`, `layout/`, `widgets/`, `styles.ts`, `translation*.ts`, `socket.ts`, `rpc.ts`,
-   `terminals/`, `harnesses/async-queue.ts`, `providers/sse.ts`.
+   `folder-ref.ts`, `terminals/`, `harnesses/async-queue.ts`, `providers/sse.ts`.
 2. **Chat foundations** that any chat app could use: `types.ts`, `theme.ts`, `config.tsx`,
    `store/`, `providers/`, `harnesses/` (the API harness).
 3. **Modules**: special-purpose but designed to be combined freely: `core/`, `plugins/`,

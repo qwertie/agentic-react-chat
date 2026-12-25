@@ -1,3 +1,4 @@
+import { parseFolder } from '../folder-ref.js';
 import { parseSocketMessage, type MessageSocket } from '../socket.js';
 import type {
     TerminalClientMessage,
@@ -162,6 +163,10 @@ export function makeTerminalHost(options: TerminalHostOptions = {}): TerminalHos
         const spawn = await spawnPty;
         if (closed) {
             throw new Error('The terminal host is closed.');
+        }
+        const machine = cwd && parseFolder(cwd).machine;
+        if (machine) {
+            throw new Error(`Terminals run on this machine only, and the folder is on ${machine}.`);
         }
         const isWindows = process.platform === 'win32';
         const shell = options.shell ?? (isWindows ? 'powershell.exe' : process.env.SHELL ?? '/bin/bash');

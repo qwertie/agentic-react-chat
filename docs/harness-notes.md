@@ -93,6 +93,32 @@ entries last within each step.
 - **New chats** stay in the client's memory until their prompt is started, as nothing should be left
   of ones that aren't used.
 
+## Several machines
+
+- **No named configurations.** Where a conversation runs and is stored is one machine: the backend it
+  was started on. Where its tools work is a property of each folder.
+  Every combination follows from these.
+- **A folder's name can include its machine** (`folder-ref.ts`): `C:\project @ Desktop`. So everything
+  that keeps or passes on a working folder works for other machines without a second field, and the
+  user can type it. Only `makeRoutedWorkspace` and the harnesses take it apart.
+- **Open folders.** Each tool call of a folder workspace names an open folder first, so an agent must
+  open a new tree (`openFolder`) before using it, and the sidebar can show where it works. The user
+  chooses the first folder. The scripts' helpers and the file tools enforce this; it is for clarity,
+  not safety, as scripts still have `fs`.
+- **`run` works on one machine per call**, by default the working folder's. Files get from one machine
+  to another with `copy`, a tool rather than a helper in scripts: a script is a process of its own on
+  one machine, so it would need a way to call the backend. The model sees only a count and size.
+- **Claude Code's and Codex's own tools** only reach the machine that they run on. If the working folder is
+  elsewhere, they start in the default folder and the system prompt sends them to the chat's tools.
+- **Trust.** A backend trusts devices that the user paired with a code (8 digits, one device, 5 minutes, 5
+  wrong tries). Only hashes of their tokens are stored. Another machine's backend is such a device.
+- **A machine has one name everywhere**, which it tells when it is paired, so folder names mean the same on
+  all machines.
+- **Reaching a machine through another.** A backend passes on a client's connection to a machine that it
+  is paired with, so a page needs only one address, and tokens stay with the backends.
+- **Not done:** one list with the conversations of several machines (the demo switches between them),
+  and terminals on other machines except through their own backends.
+
 ## Claude Code and Codex adapters
 
 - **Optional peers:** `@anthropic-ai/claude-agent-sdk` and `@modelcontextprotocol/sdk`, both

@@ -16,7 +16,7 @@ import type {
     WorkspaceSearchHit,
 } from '../types.js';
 import { makeFileTools, makeRunTool, type RunCodeOptions, type RunLanguage } from './run-tools.js';
-import { makeHelperScript, WORKSPACE_HELPERS_PROMPT } from './workspace-helpers.js';
+import { makeHelperScript, makeHelpersPrompt } from './workspace-helpers.js';
 
 /** Configuration options for `makeBrowserWorkspacePlugin` and `BrowserWorkspaceTools`. */
 export interface BrowserWorkspaceOptions {
@@ -308,7 +308,7 @@ export function makeBrowserWorkspacePlugin(options: BrowserWorkspaceOptions = {}
         tools,
         workspace,
         systemPromptFragment: hasHelperLanguage
-            ? `For \`run\` with \`js\`:\n${WORKSPACE_HELPERS_PROMPT}\n${BROWSER_JS_PROMPT}`
+            ? `For \`run\` with \`js\`:\n${makeHelpersPrompt(false)}\n${BROWSER_JS_PROMPT}`
             : 'Use the `write` and `edit` tools to change files in the workspace.',
         dispose: () => workspace.dispose(),
     };

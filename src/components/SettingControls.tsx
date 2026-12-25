@@ -72,6 +72,7 @@ export interface SettingSelectProps<T extends string> extends SettingRowBaseProp
     value: T;
     options: readonly { value: T; label: ReactNode }[];
     onChange(value: T): void;
+    className?: string;
 }
 
 /** A setting with a drop-down list. */

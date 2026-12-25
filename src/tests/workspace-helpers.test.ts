@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { getFolders } from '../core/folders.js';
+import { buildSystemPrompt } from '../core/system-prompt.js';
 import { makeBrowserWorkspacePlugin } from '../plugins/browser-workspace.js';
 import { makeRemoteWorkspacePlugin, type RemoteScriptInput } from '../plugins/remote-workspace.js';
 import { makeRunTool, type RunLanguage } from '../plugins/run-tools.js';
@@ -195,6 +197,33 @@ describe('workspace helpers in Node', () => {
     });
 });
 
+describe('workspace helpers with folders', () => {
+    const run = (code: string, files?: Record<string, string>) => runNode(code, files, false,
+        folder => ({ app: folder, src: path.join(folder, 'src') }));
+
+    it('takes the name or path of an open folder first', () => {
+        expect(run("ls('src')")).toBe('a.ts  75\ndeep/\n');
+        expect(run("read('src', 'a.ts', -1)")).toBe('a.ts: lines 5-5 of 5\n5\t}\n');
+        expect(run(`text(${JSON.stringify(path.join(folder!, 'src'))}, 'a.ts').length`)).toBe('75\n');
+        expect(run("find('src', 'makeA').paths")).toBe('["a.ts","deep/b.ts"]\n');
+        expect(run("write('src', 'n.txt', 'one'); edit('src', 'n.txt', 'one', 'two'); return text('app', 'src/n.txt')"))
+            .toBe('two\n');
+    });
+
+    it('names the folder in the call that continues', () => {
+        expect(run("const cut = read('src', 'long.txt', 1, undefined, {maxLength: 40}); ls('app'); return cut",
+            { 'src/long.txt': 'abcdefgh\n'.repeat(20) })).toContain("Continue: read('src', 'long.txt', 2)");
+        expect(run("const list = lsRec('src', '.', {maxLength: 10}); ls('app'); return list"))
+            .toContain("Continue: lsRec('src', '.',");
+    });
+
+    it('refuses folders that aren\'t open and paths outside them', () => {
+        expect(() => run("ls('other')")).toThrow("'other' is not an open folder");
+        expect(() => run("read('src', '../README.md')")).toThrow("../README.md: outside the folder 'src'");
+        expect(run("text('app', 'src/../README.md')")).toBe('# Demo\n\n');
+    });
+});
+
 describe('workspace helpers in the browser sandbox', () => {
     it('lists, reads, finds and edits like Node, and knows binary files', async () => {
         Object.defineProperty(globalThis, 'indexedDB', { value: undefined, configurable: true, writable: true });
@@ -234,8 +263,8 @@ describe('the run, write and edit tools', () => {
 
         expect(result).toMatchObject({ ok: true, text: 'ok' });
         expect(inputs[0]).toMatchObject({ language: 'js', timeoutMs: 5000, workingFolder: '/repo' });
-        expect(inputs[0].code).toBe(makeHelperScript('const n: number = 1', 'node', true));
-        expect(plugin.tools.map(tool => tool.name)).toEqual(['write', 'edit', 'run']);
+        expect(inputs[0].code).toBe(makeHelperScript('const n: number = 1', 'node', true, { repo: '/repo' }));
+        expect(plugin.tools.map(tool => tool.name)).toEqual(['write', 'edit', 'openFolder', 'closeFolder', 'run']);
     });
 
     it('takes more languages and asks for exactly one', async () => {
@@ -257,7 +286,7 @@ describe('the run, write and edit tools', () => {
         const browser = makeBrowserWorkspacePlugin({ runLanguages: { js } });
         const remote = makeRemoteWorkspacePlugin({ transport: {}, runLanguages: { js } });
         expect(browser.systemPromptFragment).not.toContain('helpers');
-        expect(remote.systemPromptFragment).toContain('For `run` with `ts`:');
+        expect(buildSystemPrompt(undefined, [remote])).toContain('For `run` with `ts`:');
     });
 
     it('writes and edits files through the workspace', async () => {
@@ -273,14 +302,16 @@ describe('the run, write and edit tools', () => {
         const ctx = makeContext(plugin.workspace!);
         const edit = findTool(plugin.tools, 'edit');
 
-        expect(await findTool(plugin.tools, 'write').execute({ path: 'b.ts', content: 'hi' }, ctx))
+        expect(await findTool(plugin.tools, 'write').execute({ folder: 'workspace', path: 'b.ts', content: 'hi' }, ctx))
             .toEqual({ ok: true, text: 'wrote b.ts' });
-        expect(await edit.execute({ path: 'a.ts', old: '= 1', new: '= 2' }, ctx)).toEqual({ ok: false,
+        const first = { folder: 'workspace', path: 'a.ts', old: '= 1', new: '= 2' };
+        expect(await edit.execute(first, ctx)).toEqual({ ok: false,
             text: 'a.ts: the old text occurs 2 times; add context or pass all: true' });
-        expect(await edit.execute({ path: 'a.ts', old: '= 1', new: '= 2', all: true }, ctx))
+        expect(await edit.execute(
+            { folder: 'workspace', path: 'a.ts', old: '= 1', new: '= 2', all: true }, ctx))
             .toEqual({ ok: true, text: 'edited a.ts (2 replacements)' });
         expect(files.get('a.ts')).toBe('let x = 2; let y = 2;');
-        expect(await edit.execute({ path: 'c.ts', old: 'a', new: 'b' }, ctx))
+        expect(await edit.execute({ folder: 'workspace', path: 'c.ts', old: 'a', new: 'b' }, ctx))
             .toEqual({ ok: false, text: 'c.ts: not found' });
     });
 
@@ -299,14 +330,17 @@ describe('the run, write and edit tools', () => {
 
 /** Runs `code` with the helpers in Node, in a folder holding `FILES` and `extraFiles`, returning
  *  its output or throwing its error output. */
-function runNode(code: string, extraFiles: Record<string, string> = {}, typescript = false): string {
+function runNode(
+    code: string, extraFiles: Record<string, string> = {}, typescript = false,
+    folders?: (folder: string) => Record<string, string>,
+): string {
     folder ??= mkdtempSync(path.join(tmpdir(), 'arc-helpers-'));
     for (const [file, content] of Object.entries({ ...FILES, ...extraFiles })) {
         mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
         writeFileSync(path.join(folder, file), content);
     }
     const script = `${folder}-script.mjs`;
-    writeFileSync(script, makeHelperScript(code, 'node', typescript));
+    writeFileSync(script, makeHelperScript(code, 'node', typescript, folders?.(folder)));
     const run = spawnSync(process.execPath, [script], { cwd: folder, encoding: 'utf8' });
     rmSync(script);
     if (run.status !== 0) {
@@ -317,7 +351,8 @@ function runNode(code: string, extraFiles: Record<string, string> = {}, typescri
 
 function makeContext(workspace: WorkspaceTools, workingFolder?: string): ToolExecutionContext {
     return {
-        threadId: 't', turnId: 'u', workingFolder, workspace, signal: new AbortController().signal,
+        threadId: 't', turnId: 'u', workingFolder, folders: getFolders(undefined, workingFolder),
+        setOpenFolders: () => {}, workspace, signal: new AbortController().signal,
         openPane: () => {},
         emitHtmlLink: link => ({ id: 'l', ...link }),
         emitInlineHtml: (html, title) => ({ id: 'h', html, title }),

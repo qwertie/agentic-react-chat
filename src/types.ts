@@ -211,8 +211,11 @@ export interface ThreadMeta {
     archived?: boolean;
     /** Folders used by submitted turns, when indexed by the recording client. */
     usedFolders?: string[];
-    /** Active working folder remembered for this thread. */
+    /** The folder that the agent works in, chosen by the user. It may be on another machine (see
+     *  `parseFolder`). */
     workingFolder?: string;
+    /** Other folders that the agent opened for its tools (see `ToolExecutionContext.folders`). */
+    openFolders?: OpenFolder[];
     /** The git branch checked out in `workingFolder` when it was last looked up (see
      *  `ThreadCatalog.refreshBranch`). */
     lastKnownBranch?: string;
@@ -256,6 +259,14 @@ export interface SavedSession {
      *  differs, e.g. as it was rewound, the session doesn't fit it anymore. */
     turnCount: number;
     lastTurnId: string;
+}
+
+/** A folder that an agent's tools may use. */
+export interface OpenFolder {
+    /** Its path, and its machine if that isn't the agent's (see `parseFolder`). */
+    folder: string;
+    /** What the agent calls it. */
+    name: string;
 }
 
 /** How a prompt runs: which harness, model and effort level, in which folder. */
@@ -553,6 +564,10 @@ export interface ToolExecutionContext {
     threadId: string;
     turnId: string;
     workingFolder?: string;
+    /** The folders that tools may use: the working folder, then those that the agent opened. */
+    readonly folders: readonly OpenFolder[];
+    /** Replaces the folders that the agent opened. */
+    setOpenFolders(folders: readonly OpenFolder[]): void;
     signal: AbortSignal;
     workspace?: WorkspaceTools;
     /** Opens or focuses a pane beside the conversation (e.g. an HTML preview or a file editor). */
@@ -577,12 +592,19 @@ export interface ToolDefinition {
     renderCard?(record: ToolCallRecord): ReactNode;
 }
 
+/** What the system prompt of a conversation may depend on. */
+export interface SystemPromptContext {
+    workspace?: WorkspaceTools;
+    /** `ToolExecutionContext.folders` as the session starts. */
+    folders?: readonly OpenFolder[];
+}
+
 /** Composable plugin providing tools, native system-prompt guidance, and optionally a workspace. */
 export interface ToolPlugin {
     readonly id: string;
     tools: readonly ToolDefinition[];
     /** Guidance merged into the library's native system prompt. */
-    systemPromptFragment?: string | ((ctx: { workspace?: WorkspaceTools }) => string);
+    systemPromptFragment?: string | ((ctx: SystemPromptContext) => string);
     workspace?: WorkspaceTools;
     /** Decorates the transcripts of conversations (see `TranscriptDecorator`). */
     decorateTranscript?: TranscriptDecorator['decorateTranscript'];

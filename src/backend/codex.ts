@@ -19,7 +19,8 @@ import type {
 } from '../types.js';
 import { findSeenTurnIds, planHarnessInput } from './handoff.js';
 import {
-    askPermission, assertSubscription, formatPlanName, getEnvWithout, NOTHING_TO_COMPACT, toRecord,
+    askPermission, assertSubscription, formatPlanName, getEnvWithout, getLocalFolder, NOTHING_TO_COMPACT,
+    toRecord,
 } from './harness-utils.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -230,7 +231,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
             if (options.requireSubscription) {
                 assertSubscription(await getBilling(), name, CODEX_SIGN_IN);
             }
-            const cwd = context.workingFolder ?? options.cwd ?? process.cwd();
+            const cwd = getLocalFolder(context.workingFolder) ?? options.cwd ?? process.cwd();
             const settings = {
                 cwd,
                 model: request.model,

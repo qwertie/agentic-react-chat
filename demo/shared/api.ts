@@ -1,12 +1,13 @@
 // Types and constants that both the demo server and the demo page use. Keep code out of here.
 
-/** Paths of the demo server's API. */
-export const API_PATHS = {
-    /** GET and PUT: the page's `DemoSettings`. */
-    settings: '/api/settings',
-    /** WebSocket of the backend (`connectEngine`). */
-    engine: '/api/engine',
-} as const;
+/** Path of the backend's WebSocket (`connectEngine`). */
+export const ENGINE_PATH = '/api/engine';
+
+/** The methods that the demo adds to its backend (`RemoteEngine.call`). */
+export interface DemoMethods {
+    'demo.getSettings'(): DemoSettings;
+    'demo.setSettings'(settings: DemoSettings): Promise<void>;
+}
 
 /** The agent CLIs that the demo offers, by the id of their harness. */
 export const CLI_HARNESSES = [
