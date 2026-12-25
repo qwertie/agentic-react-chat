@@ -2,6 +2,7 @@ import { c, m } from '@loyc/hydral/react';
 import React, { useEffect, useMemo, useState } from 'react';
 
 import { useChatConfig, useShellProps, type FileEditorRenderProps } from '../config.js';
+import type { ArcEngine } from '../core/ArcEngine.js';
 import { ArcViewModel } from '../core/ArcViewModel.js';
 import { makeFilePane, makeSearchPane, makeWorkspaceFilesPane } from '../core/panes.js';
 import { OverhangSplitPane } from '../layout/OverhangSplitPane.js';
@@ -41,7 +42,9 @@ import { ThreadTranscript } from './ThreadTranscript.js';
 /** Props for `AgentChat`. */
 export interface AgentChatProps {
     vm?: ArcViewModel;
-    /** Run the agent turns when there is no `vm` (see `ArcViewModelOptions`). */
+    /** Keeps the conversations and runs the agents when there is no `vm`, e.g. a `RemoteEngine`. */
+    engine?: ArcEngine;
+    /** Run the agent turns when there is no `vm` or `engine` (see `ArcViewModelOptions`). */
     harnesses?: readonly AgentHarness[];
     /** Shorthand for `harnesses: [makeApiHarness(provider)]`. */
     provider?: InferenceProvider;
@@ -96,8 +99,8 @@ const SETTINGS_ID = '__settings__';
 /** Top-level chat shell combining the `LeftSidebar`, the `ConversationArea` (with its
  *  `BottomTray`) and the `RightSidebar`. */
 export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
-    if (!p.vm && !p.harnesses && !p.provider) {
-        throw new Error('AgentChat requires a vm, harnesses or provider prop.');
+    if (!p.vm && !p.engine && !p.harnesses && !p.provider) {
+        throw new Error('AgentChat requires a vm, engine, harnesses or provider prop.');
     }
 
     const ownedVm = useMemo(() => {
@@ -105,6 +108,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
             return undefined;
         }
         return new ArcViewModel({
+            engine: p.engine,
             harnesses: p.harnesses,
             provider: p.provider,
             store: p.store,
@@ -113,7 +117,7 @@ export const AgentChat = reactive(function AgentChat(p: AgentChatProps) {
             autoTitle: p.autoTitle,
             terminals: p.terminals,
         });
-    }, [p.vm, p.harnesses, p.provider, p.store, p.terminals]);
+    }, [p.vm, p.engine, p.harnesses, p.provider, p.store, p.terminals]);
 
     const vm = p.vm ?? ownedVm!;
     const thread = vm.active;

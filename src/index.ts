@@ -24,6 +24,7 @@ export * from './widgets/place-popover.js';
 export * from './widgets/TerminalView.js';
 
 export * from './socket.js';
+export * from './rpc.js';
 export * from './words.js';
 export * from './terminals/terminal-types.js';
 export * from './terminals/terminal-protocol.js';
@@ -34,10 +35,9 @@ export { listProviderModels, type ProviderModels } from './providers/models.js';
 export * from './providers/openai.js';
 export * from './providers/anthropic.js';
 export * from './harnesses/api-harness.js';
+export * from './harnesses/compaction.js';
 export * from './harnesses/harness-icons.js';
-export * from './harnesses/remote-harness.js';
 export * from './harnesses/tool-result-limit.js';
-export type { HarnessSocket } from './harnesses/remote-protocol.js';
 
 export * from './store/memory-store.js';
 export * from './store/folder-store.js';
@@ -45,7 +45,6 @@ export * from './store/store-files.js';
 export * from './store/thread-data.js';
 export * from './store/thread-search.js';
 export * from './store/indexeddb-store.js';
-export * from './store/remote-store.js';
 export * from './store/settings-store.js';
 
 export * from './core/system-prompt.js';
@@ -54,6 +53,9 @@ export * from './turns.js';
 
 export * from './core/ArcEngine.js';
 export * from './core/LocalEngine.js';
+export * from './core/RemoteEngine.js';
+export * from './core/engine-protocol.js';
+export * from './core/serve-engine.js';
 export * from './core/run-settings.js';
 export * from './core/ActiveConversation.js';
 export * from './core/ThreadCatalog.js';
@@ -85,6 +87,7 @@ export * from './plugins/housekeeping-plugin.js';
 export * from './plugins/housekeeping-parser.js';
 export * from './plugins/housekeeping-triggers.js';
 export * from './plugins/remote-workspace.js';
+export * from './plugins/rpc-workspace.js';
 export * from './plugins/run-tools.js';
 export * from './plugins/workspace-helpers.js';
 export * from './plugins/mcp-plugin.js';

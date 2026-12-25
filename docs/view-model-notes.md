@@ -54,8 +54,8 @@ extend and replace pieces of it (`ArcViewModelOptions.make`, `hooks`, `protected
 - **Follow-ups survive Stop and restarts** (`ThreadMeta.followups`), and `ThreadMeta.running` is
   set during a run, so a run cut off by closing the app shows as resumable. With a blank prompt,
   the Send button becomes Resume. Automatic resumption after a restart is not implemented.
-  **Open question:** two browser tabs sharing a remote store see each other's `running` flags as
-  cut-off runs.
+  **Open question:** two browser tabs whose engines share one IndexedDB store see each other's
+  `running` flags as cut-off runs (tabs connected to a backend share its engine, so they don't).
 - **Panes are generic:** `Pane = { id, kind, title, placement?, data? }`; `placement` is
   `string | 'right' | 'bottom'`, kinds are drawn by `AgentChat.paneKinds`, and the bottom tray is
   just the `'bottom'` placement.

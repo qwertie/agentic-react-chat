@@ -687,7 +687,7 @@ describe('AgentChat end-to-end UI', () => {
         expect(soon).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(within(queued[1]).getByRole('button', { name: 'Edit' }));
-        expect(textarea).toHaveValue('third');
+        await waitFor(() => expect(textarea).toHaveValue('third'));
         expect(container.querySelectorAll('.arc-followup')).toHaveLength(1);
 
         fireEvent.click(within(queued[0]).getByRole('button', { name: 'Interrupt' }));

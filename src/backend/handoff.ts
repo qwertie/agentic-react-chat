@@ -1,5 +1,5 @@
 import { getToolCalls, getTurnsSinceSummary, getTurnText } from '../turns.js';
-import type { ChatTurn, ImageAttachment } from '../types.js';
+import type { ChatTurn, ImageAttachment, SavedSession } from '../types.js';
 
 const MAX_TRANSCRIPT_FIELD = 2000;
 
@@ -29,6 +29,14 @@ export function planHarnessInput(seenTurnIds: readonly string[], history: readon
         `The user's new message:\n\n${newText}`,
     ].join('\n\n');
     return { fresh, text, pictures: messages.flatMap(turn => turn.pictures ?? []) };
+}
+
+/** Gets the ids of the turns of `history` that a session saved before a restart has seen, or
+ *  `undefined` if there is none that fits the history. */
+export function findSeenTurnIds(saved: SavedSession | undefined, history: readonly ChatTurn[]): string[] | undefined {
+    return saved && history[saved.turnCount - 1]?.id === saved.lastTurnId
+        ? history.slice(0, saved.turnCount).map(turn => turn.id)
+        : undefined;
 }
 
 function formatTranscript(history: readonly ChatTurn[]): string {

@@ -5,10 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { makeClaudeCodeHarness, makeCodexHarness } from 'agentic-react-chat/harness-node';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
 
 import { makeDemoServer } from './demo-server.js';
+import { makeCliHarnesses } from './demo-settings.js';
 
 const demoDir = fileURLToPath(new URL('..', import.meta.url));
 const { values: args } = parseArgs({
@@ -24,10 +24,10 @@ const defaultFolder = path.resolve(args.folder ?? path.join(dataDir, 'workspace'
 await mkdir(defaultFolder, { recursive: true });
 
 let vite: ViteDevServer | undefined;
-const demo = makeDemoServer({
+const demo = await makeDemoServer({
     dataDir,
     defaultFolder,
-    harnesses: [makeClaudeCodeHarness({ cwd: defaultFolder }), makeCodexHarness({ cwd: defaultFolder })],
+    cliHarnesses: makeCliHarnesses(defaultFolder),
     servePage: (req, res) => vite?.middlewares(req, res),
 });
 vite = await createViteServer({

@@ -30,8 +30,12 @@ export async function gunzip(bytes: Uint8Array): Promise<string> {
 export function decodeDataUrl(url: string): { type: string; bytes: Uint8Array } | undefined {
     const match = /^data:([\w.+/-]+);base64,/.exec(url);
     return match
-        ? { type: match[1], bytes: Uint8Array.from(atob(url.slice(match[0].length)), c => c.charCodeAt(0)) }
+        ? { type: match[1], bytes: decodeBase64(url.slice(match[0].length)) }
         : undefined;
+}
+
+export function decodeBase64(text: string): Uint8Array<ArrayBuffer> {
+    return Uint8Array.from(atob(text), c => c.charCodeAt(0));
 }
 
 /** Makes a base64 data URL. */

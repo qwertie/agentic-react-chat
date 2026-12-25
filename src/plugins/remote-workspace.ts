@@ -1,3 +1,4 @@
+import { decodeBase64 } from '../store/encoding.js';
 import type {
     FileContextAction,
     ToolCallResult,
@@ -101,7 +102,8 @@ export function makeRemoteWorkspacePlugin(options: RemoteWorkspaceOptions): Tool
     };
 }
 
-function makeRemoteWorkspaceTools(options: RemoteWorkspaceOptions): WorkspaceTools {
+/** Makes the workspace of a `makeRemoteWorkspacePlugin` with the same options. */
+export function makeRemoteWorkspaceTools(options: RemoteWorkspaceOptions): WorkspaceTools {
     const transport = options.transport;
 
     return {
@@ -151,6 +153,10 @@ function makeRemoteWorkspaceTools(options: RemoteWorkspaceOptions): WorkspaceToo
             if (transport?.downloadFile) {
                 return transport.downloadFile(path, workingFolder);
             }
+            if (transport?.readFiles) {
+                const file = await readFile(path, workingFolder);
+                return new Blob([file.encoding === 'base64' ? decodeBase64(file.content) : file.content]);
+            }
             const url = buildFileRouteUrl(options.baseUrl, path, workingFolder);
             const fetchImpl = options.fetch ?? globalThis.fetch;
             const res = await fetchImpl(url, {
@@ -174,6 +180,9 @@ function makeRemoteWorkspaceTools(options: RemoteWorkspaceOptions): WorkspaceToo
             if (transport?.resolveHtmlPreview) {
                 return transport.resolveHtmlPreview(path, workingFolder);
             }
+            if (transport?.readFiles) {
+                return { html: (await readFile(path, workingFolder)).content };
+            }
             return { url: buildFileRouteUrl(options.baseUrl, path, workingFolder) };
         },
 
@@ -184,6 +193,14 @@ function makeRemoteWorkspaceTools(options: RemoteWorkspaceOptions): WorkspaceToo
             return (await postJson<{ branch?: string }>(options, '/branch', { workingFolder })).branch;
         },
     };
+
+    async function readFile(path: string, workingFolder?: string) {
+        const file = (await transport?.readFiles?.([path], workingFolder))?.[path];
+        if (!file || file.error) {
+            throw new Error(file?.error ?? `File not found: ${path}`);
+        }
+        return file;
+    }
 }
 
 /** Runs JavaScript, or TypeScript if `typescript`, in Node with the workspace helpers. The script

@@ -6,6 +6,7 @@ import type {
     ProviderCapabilities, QueuedFollowup, RunSettings, ThreadAnnotations, ThreadDamage, ThreadMeta, ThreadStatus,
     ThreadWindow,
 } from '../types.js';
+import { ConnectionLostError } from '../rpc.js';
 import { getTurnText } from '../turns.js';
 import type { ArcViewModel } from './ArcViewModel.js';
 import { getRunSettings } from './run-settings.js';
@@ -31,6 +32,7 @@ export class ThreadViewModel {
     private readonly terminalInputs = new Map<string, string>();
     private loading: Promise<void> | undefined;
     private isDraftEdited = false;
+    private removalVersion = 0;
 
     constructor(readonly vm: ArcViewModel, readonly id: string) {
         this.state = makeThreadState(vm.catalog.getMeta(id));
@@ -114,15 +116,47 @@ export class ThreadViewModel {
         return this.loading;
     }
 
+    /** Loads the window again if it was loaded, as changes to it may have been missed. */
+    async reload(): Promise<void> {
+        if (this.loading) {
+            const version = this.removalVersion;
+            const outdated = this.state.turns;
+            const limit = Math.max(this.vm.windowSize, outdated.length);
+            const [win, annotations] = await Promise.all([
+                this.vm.engine.loadWindow(this.id, { limit }),
+                this.vm.catalog.store.loadAnnotations(this.id),
+            ]);
+            if (version !== this.removalVersion) {
+                return this.reload();
+            }
+            this.receiveAnnotations(annotations);
+            const changed = this.state.turns.filter(turn => !outdated.includes(turn));
+            this.showWindow(win, changed.reduce(getWithTurn, win.turns));
+        }
+    }
+
+    /** Takes over annotations that another viewer changed, except for a prompt being written here. */
+    receiveAnnotations(annotations: ThreadAnnotations): void {
+        if (this.isDraftEdited) {
+            this.state.annotations = { ...annotations, draft: this.state.annotations.draft };
+        } else {
+            this.showAnnotations(annotations);
+        }
+    }
+
     /** Prepends the next earlier page of turns to the window. */
     async loadEarlierTurns(): Promise<void> {
         if (!this.state.hasEarlierTurns) {
             return;
         }
+        const version = this.removalVersion;
         const win = await this.vm.engine.loadWindow(this.id, {
             limit: this.vm.windowSize,
             beforeIndex: this.state.windowStart,
         });
+        if (version !== this.removalVersion) {
+            return;
+        }
         const existingIds = new Set(this.state.turns.map(turn => turn.id));
         this.showWindow(win, [...win.turns.filter(turn => !existingIds.has(turn.id)), ...this.state.turns]);
     }
@@ -139,6 +173,7 @@ export class ThreadViewModel {
 
     /** Removes the turn `turnId` and all later ones, which the engine removed, from the window. */
     removeTurns(turnId: string): void {
+        this.removalVersion += 1;
         const { turns, windowStart, hasEarlierTurns } = this.state;
         const index = turns.findIndex(turn => turn.id === turnId);
         const removed = new Set(turns.slice(Math.max(0, index)).map(turn => turn.id));
@@ -184,7 +219,15 @@ export class ThreadViewModel {
         }
         const settings = this.captureRunSettings(overrides);
         this.clearDraft();
-        await this.vm.engine.send(this.id, { text, pictures: pics }, settings, this.vm.followupMode);
+        try {
+            await this.vm.engine.send(this.id, { text, pictures: pics }, settings, this.vm.followupMode);
+        } catch (error) {
+            if (error instanceof ConnectionLostError && !this.hasDraft) {
+                // It may not have arrived
+                this.setDraft(text, pics ?? []);
+            }
+            throw error;
+        }
     }
 
     /** Delivers the queued follow-ups, or else continues the run that was cut off. */
@@ -239,8 +282,8 @@ export class ThreadViewModel {
     }
 
     /** Removes a queued follow-up and puts it back in the unsent prompt, before any text there. */
-    editFollowup(id: string): void {
-        const followup = this.vm.engine.removeFollowup(this.id, id);
+    async editFollowup(id: string): Promise<void> {
+        const followup = await this.vm.engine.removeFollowup(this.id, id);
         if (followup) {
             const text = this.state.draftText.trim().length > 0
                 ? `${followup.text}\n\n${this.state.draftText}`
@@ -457,23 +500,30 @@ export class ThreadViewModel {
     private async loadCore(): Promise<void> {
         const catalog = this.vm.catalog;
         await catalog.settleWrites(getAnnotationsKey(this.id));
+        const version = this.removalVersion;
         const [win, annotations] = await Promise.all([
             this.vm.engine.loadWindow(this.id, { limit: this.vm.windowSize }),
             catalog.store.loadAnnotations(this.id),
         ]);
+        if (version !== this.removalVersion) {
+            return this.loadCore();
+        }
         // Turns added while loading are newer than the window's
         const added = this.state.turns.filter(turn => !win.turns.some(item => item.id === turn.id));
         const loaded = win.turns.map(turn => this.state.turns.find(item => item.id === turn.id) ?? turn);
         this.showWindow(win, [...loaded, ...added]);
-        this.state.totalTurns += added.length;
         this.state.isLoaded = true;
         if (this.isDraftEdited) {
             this.saveAnnotations({ ...annotations, draft: this.state.annotations.draft });
         } else {
-            this.state.annotations = annotations;
-            this.state.draftText = annotations.draft?.text ?? '';
-            this.state.draftPictures = annotations.draft?.pictures ?? [];
+            this.showAnnotations(annotations);
         }
+    }
+
+    private showAnnotations(annotations: ThreadAnnotations): void {
+        this.state.annotations = annotations;
+        this.state.draftText = annotations.draft?.text ?? '';
+        this.state.draftPictures = annotations.draft?.pictures ?? [];
     }
 
     /** Shows `turns`, the first of which is the first of `win`. */
@@ -481,7 +531,7 @@ export class ThreadViewModel {
         this.state.turns = turns;
         this.state.windowStart = win.startIndex;
         this.state.hasEarlierTurns = win.hasEarlier;
-        this.state.totalTurns = win.totalTurns;
+        this.state.totalTurns = Math.max(win.totalTurns, win.startIndex + turns.length);
         this.state.damage = win.damage;
     }
 

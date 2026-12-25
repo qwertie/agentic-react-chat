@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentChat } from '../components/AgentChat.js';
 import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
-import { makeTerminalHost, type Pty, type SpawnPty } from '../harness-node/terminal-host.js';
+import { makeTerminalHost, type Pty, type SpawnPty } from '../backend/terminal-host.js';
 import type { MessageSocket } from '../socket.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeMemorySettingsStorage } from '../store/settings-store.js';

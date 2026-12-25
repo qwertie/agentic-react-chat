@@ -154,35 +154,48 @@ buttons), and a long press opens the thread list's context menu.
 Custom themes on native and terminal heads can use # codes, `rgb()` and `hsl()`. To use named CSS
 colors other than `black`, `white` and `transparent`, import `'@loyc/hydral/css/namedColors'` once.
 
-## Claude Code and Codex
+## A backend for conversations and agents
 
-`agentic-react-chat/harness-node` wraps the Claude Code and Codex agents (which must be installed
-and signed in on the server) as harnesses that run on a Node server, while the chat and its tools
-stay in the browser. Claude Code needs the optional peer dependencies
+By default the page itself runs the agents and keeps the conversations, so closing it stops them.
+Instead, a backend can do both: `makeBackend` (Node) keeps conversations in a folder and runs their
+agents, and any number of pages and devices can connect to it with `connectEngine`, follow the same
+conversations and reconnect after losing the connection.
+
+`agentic-react-chat/backend` also wraps the Claude Code and Codex agents, which must be installed
+and signed in on the backend's machine. Claude Code needs the optional peer dependencies
 `@anthropic-ai/claude-agent-sdk` and `@modelcontextprotocol/sdk`; Codex needs only the `codex` CLI.
+Both go on with their own sessions after the backend restarts.
 
 ```ts
 // Node server (here with the `ws` package)
 import { WebSocketServer } from 'ws';
-import { makeClaudeCodeHarness, makeCodexHarness, makeHarnessHost } from 'agentic-react-chat/harness-node';
+import { makeQuestionPlugin } from 'agentic-react-chat';
+import { makeBackend, makeClaudeCodeHarness, makeCodexHarness } from 'agentic-react-chat/backend';
 
-const host = makeHarnessHost([makeClaudeCodeHarness(), makeCodexHarness()]);
-new WebSocketServer({ host: '127.0.0.1', port: 8787 }).on('connection', socket => host.serve(socket));
+const backend = makeBackend({
+    dataDir: './data',
+    defaultFolder: '/my/project',
+    harnesses: [makeClaudeCodeHarness(), makeCodexHarness()],
+    plugins: [makeQuestionPlugin()],
+});
+new WebSocketServer({ host: '127.0.0.1', port: 8787 }).on('connection', socket => backend.serve(socket));
 ```
 
 ```tsx
 // Browser
-const harnesses = makeRemoteHarnesses({
-    url: 'ws://127.0.0.1:8787',
-    harnesses: [{ id: 'claude-code', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }],
-});
-<AgentChat provider={provider} harnesses={harnesses} />;
+const engine = await connectEngine({ url: 'ws://127.0.0.1:8787' });
+// The agents have their plugins on the server; the page's show what those did
+const plugins = [makeRemoteWorkspacePlugin({ transport: engine.workspace }), makeQuestionPlugin()];
+<AgentChat engine={engine} plugins={plugins} terminals={engine.terminals} />;
 ```
 
 > [!WARNING]
-> A harness host runs agents that can execute commands on its machine, and `serve` does no
-> authentication. Listen only on localhost, or check a token or the `Origin` header before passing
-> a connection to `serve`.
+> Whoever connects to a backend can run any command on its machine, and `serve` does no
+> authentication. Listen only on localhost, and check a token or the `Origin` header before passing a
+> connection to `serve`.
+
+To free disk space, you can delete the `work.*.gz` files (tool output and reasoning) in the folders
+of old conversations; the conversations still work, and the agent is told what it lost.
 
 The model picker shows how the chosen harness is billed (`AgentHarness.getBilling`): a
 subscription such as Claude Max, an API key, or free local inference. `requireSubscription: true`
@@ -192,51 +205,10 @@ makes the Claude Code and Codex harnesses refuse to bill an API key.
 
 Give `AgentChat` a `terminals` backend, and the user can open a terminal below the conversation
 (the BottomTray) or in a right-panel tab; the model picker then also offers to sign in to Claude
-Code or Codex in one. `makeTerminalHost` runs shells on a Node server (with the optional peer
-dependency `node-pty`), and the page shows them with xterm.js (the optional peer dependencies
-`@xterm/xterm` and `@xterm/addon-fit`):
-
-```ts
-// Node server: same as the harness host, and with the same warning
-const terminals = makeTerminalHost({ cwd: '/my/project' });
-new WebSocketServer({ host: '127.0.0.1', port: 8788 }).on('connection', socket => terminals.serve(socket));
-```
-
-```tsx
-// Browser
-import '@xterm/xterm/css/xterm.css';
-<AgentChat harnesses={harnesses} terminals={makeRemoteTerminals({ url: 'ws://127.0.0.1:8788' })} />;
-```
-
-## Storing conversations on a server
-
-Conversations are kept in the browser's IndexedDB by default. To keep them on a server instead,
-give `AgentChat` a `makeRemoteStore`, and serve its requests from any `ThreadStore` on the server,
-such as `makeFileStore`, which keeps a folder for each project with a folder for each of its
-conversations. To free disk space, you can delete their `work.*.gz` files (tool output and
-reasoning); the conversations still work, and the agent is told what it lost:
-
-```ts
-// Node server (here with Express)
-import { makeFileStore } from 'agentic-react-chat/harness-node';
-import { serveThreadStore } from 'agentic-react-chat';
-
-const store = makeFileStore('./conversations');
-app.post('/store', express.json({ limit: '50mb' }), async (req, res) => {
-    try {
-        res.json(await serveThreadStore(store, req.body));
-    } catch (error) {
-        res.status(400).send(String(error));
-    }
-});
-```
-
-```tsx
-// Browser
-<AgentChat provider={provider} store={makeRemoteStore({ url: 'http://127.0.0.1:8787/store' })} />;
-```
-
-`serveThreadStore` does no authentication either: check a token before calling it.
+Code or Codex in one. The page shows them with xterm.js (the optional peer dependencies
+`@xterm/xterm` and `@xterm/addon-fit`; import `'@xterm/xterm/css/xterm.css'` too), and a backend runs
+their shells with the optional peer dependency `node-pty`. Without a backend, serve
+`makeTerminalHost` from a Node server and use `makeRemoteTerminals({ url })`.
 
 ## Subpath exports
 
@@ -247,7 +219,7 @@ app.post('/store', express.json({ limit: '50mb' }), async (req, res) => {
 | `agentic-react-chat/web-sandbox` | `makeBrowserWorkspacePlugin` (IndexedDB VFS + lazy QuickJS worker) |
 | `agentic-react-chat/legend` | `legendReactivityAdapter` for `@legendapp/state` |
 | `agentic-react-chat/mobx` | `mobxReactivityAdapter` for `mobx` + `mobx-react-lite` |
-| `agentic-react-chat/harness-node` | Node only: Claude Code and Codex harnesses, `makeHarnessHost`, `makeTerminalHost`, `makeFileStore` |
+| `agentic-react-chat/backend` | Node only: `makeBackend`, Claude Code and Codex harnesses, `makeTerminalHost`, `makeFileStore` |
 
 ## Developing
 

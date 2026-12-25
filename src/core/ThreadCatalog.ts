@@ -21,6 +21,8 @@ export class ThreadCatalog {
     /** The store, in which conversations opened with `addUnlisted`, and new ones that are still empty,
      *  stay in memory. */
     readonly store: ThreadStore;
+    /** Called with metadata that was added or changed, except of conversations only kept in memory. */
+    onChange: ((meta: ThreadMeta) => void) | undefined;
     private readonly memory = makeMemoryStore();
     protected readonly state = makeReactiveState({
         /** The listed conversations, including empty ones. */
@@ -133,6 +135,13 @@ export class ThreadCatalog {
         this.remember(meta);
         await this.memory.saveThreadMeta(meta);
         await this.storeIfStarted(meta.id);
+    }
+
+    /** Adds a conversation, e.g. one that a viewer elsewhere made, and saves it. */
+    async add(meta: ThreadMeta): Promise<void> {
+        this.remember(meta);
+        await this.enqueueWrite(meta.id, () => this.store.saveThreadMeta(meta));
+        await this.refresh();
     }
 
     /** Keeps conversation `meta` in memory and out of `threads`, e.g. a settings page. */
@@ -326,16 +335,35 @@ export class ThreadCatalog {
         return [...folders].filter((folder): folder is string => Boolean(folder));
     }
 
+    /** Whether conversation `id` is only kept in memory. */
+    protected isInMemory(id: string): boolean {
+        return this.unlistedIds.has(id);
+    }
+
+    /** Removes conversation `id` from memory. */
+    protected forget(id: string): void {
+        const { [id]: _meta, ...metas } = this.state.metas;
+        this.state.metas = metas;
+    }
+
+    /** Stores the conversation `id` if it is new, even if it is still empty. */
+    async storeNow(id: string): Promise<void> {
+        await this.storeIfStarted(id, true);
+    }
+
     /** Moves the new conversation `id` from memory to the store unless it is still empty. */
-    private async storeIfStarted(id: string): Promise<void> {
+    private async storeIfStarted(id: string, isStarted = false): Promise<void> {
         const meta = this.state.metas[id];
-        if (!meta || !this.newIds.has(id) || isEmptyThread(meta)) {
+        if (!meta || !this.newIds.has(id) || (isEmptyThread(meta) && !isStarted)) {
+            // It may be on its way to the store
+            await this.settleWrites(id);
             return;
         }
         this.startedIds.add(id);
         this.newIds.delete(id);
         this.unlistedIds.delete(id);
         this.setStored(sortAndFilterThreads([...this.state.stored, meta], true));
+        this.onChange?.(meta);
         try {
             await Promise.all([
                 this.enqueueWrite(id, () => this.permanentStore.saveThreadMeta(meta)),
@@ -354,9 +382,12 @@ export class ThreadCatalog {
         if (this.state.stored.some(thread => thread.id === meta.id)) {
             this.setStored(this.state.stored.map(thread => (thread.id === meta.id ? meta : thread)));
         }
+        if (!this.unlistedIds.has(meta.id)) {
+            this.onChange?.(meta);
+        }
     }
 
-    private setStored(stored: readonly ThreadMeta[]): void {
+    protected setStored(stored: readonly ThreadMeta[]): void {
         this.state.stored = stored;
         this.state.threads = stored.filter(meta => !isEmptyThread(meta));
     }

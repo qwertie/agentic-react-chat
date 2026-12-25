@@ -31,9 +31,9 @@
       "types": "./dist/adapters/mobx-adapter.d.ts",
       "default": "./dist/adapters/mobx-adapter.js"
     },
-    "./harness-node": {
-      "types": "./dist/harness-node/index.d.ts",
-      "default": "./dist/harness-node/index.js"
+    "./backend": {
+      "types": "./dist/backend/index.d.ts",
+      "default": "./dist/backend/index.js"
     },
     "./*.js": {
       "types": "./dist/*.d.ts",
@@ -190,7 +190,7 @@
       "|\\.\\./adapters/mobx-adapter\\.js|$P/mobx|",
       "|\\.\\./adapters/legend-adapter\\.js|$P/legend|",
       "|\\.\\./plugins/browser-workspace\\.js|$P/web-sandbox|",
-      "|\\.\\./harness-node/.*|$P/harness-node|",
+      "|\\.\\./backend/.*|$P/backend|",
       "|\\.\\.[/\\\\].*|$P|"
     ],
     "verbose": true

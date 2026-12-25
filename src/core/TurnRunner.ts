@@ -3,8 +3,8 @@ import { derivePreviewFromTurns, makeThreadMeta } from '../store/thread-data.js'
 import { t } from '../translation.js';
 import { getToolCalls, mapToolCalls } from '../turns.js';
 import type {
-    AgentEvent, AgentSession, AgentWake, ChatTurn, HtmlFileLink, InlineHtmlBlock, RunSettings, SubagentStatus,
-    ThreadMeta, ToolCallRecord, ToolExecutionContext,
+    AgentEvent, AgentHarness, AgentSession, AgentWake, ChatTurn, HtmlFileLink, InlineHtmlBlock, RunSettings,
+    SubagentStatus, ThreadMeta, ToolCallRecord, ToolExecutionContext,
 } from '../types.js';
 import {
     FOLLOWUP_INTERRUPT, makeMetaAfterTurns, type ActiveConversation, type AgentTurnOutcome,
@@ -23,6 +23,12 @@ export interface FollowupPointContext {
     delayMs: number;
 }
 
+interface OpenSession {
+    /** The harness that opened it, which may have been replaced since. */
+    harness: AgentHarness;
+    session: AgentSession;
+}
+
 /** Options for `TurnRunner.runTurn`. */
 export interface TurnOptions {
     /** Supplies the turn, which the agent started on its own. */
@@ -36,7 +42,8 @@ export interface TurnOptions {
  *  the conversations of subagents, and interrupts at safe points to deliver follow-ups. An app can
  *  replace it (`LocalEngineOptions.make.turnRunner`), e.g. to run turns elsewhere. */
 export class TurnRunner {
-    protected readonly sessions = new Map<string, AgentSession>();
+    /** The open sessions of each conversation, by harness id. */
+    protected readonly sessions = new Map<string, Map<string, OpenSession>>();
     /** The turns in progress of subagents' conversations, by conversation id. */
     protected readonly subagentTurns = new Map<string, ChatTurn>();
     /** Those of `subagentTurns` whose next text starts a new response of the model. */
@@ -154,30 +161,32 @@ export class TurnRunner {
 
     /** Stops one running subagent (`SubagentRecord.id`) of conversation `threadId`. */
     stopAgent(threadId: string, agentId: string): void {
-        for (const harness of this.engine.models.harnesses) {
-            this.sessions.get(makeSessionKey(threadId, harness.id))?.stopAgent?.(agentId);
+        for (const { session } of this.sessions.get(threadId)?.values() ?? []) {
+            session.stopAgent?.(agentId);
         }
     }
 
     /** Closes the sessions of conversation `threadId`, e.g. when it is deleted. */
     closeSessions(threadId: string): void {
-        for (const harness of this.engine.models.harnesses) {
-            const key = makeSessionKey(threadId, harness.id);
-            void this.sessions.get(key)?.close?.();
-            this.sessions.delete(key);
+        for (const { session } of this.sessions.get(threadId)?.values() ?? []) {
+            void session.close?.();
         }
+        this.sessions.delete(threadId);
     }
 
-    /** Resumes following the subagents that ran when the page was loaded, whose events may still
-     *  arrive (e.g. from a harness on a server). */
-    async recoverSubagentTurns(metas: readonly ThreadMeta[]): Promise<void> {
-        for (const meta of metas) {
-            if (meta.parentId !== undefined && meta.agent?.status === 'running' && !this.subagentTurns.has(meta.id)) {
-                const turns = await this.engine.catalog.store.loadAllTurns(meta.id);
-                const turn = turns[turns.length - 1];
-                if (turn?.role === 'assistant' && turn.completedAt === undefined) {
-                    this.subagentTurns.set(meta.id, turn);
+    /** Marks the subagents that ran when the app was last closed as stopped. */
+    async stopLostSubagents(metas: readonly ThreadMeta[]): Promise<void> {
+        for (const { id, parentId, agent } of metas) {
+            if (parentId !== undefined && agent?.status === 'running' && !this.subagentTurns.has(id)) {
+                const { turns: [turn] } = await this.engine.catalog.store.loadWindow(id, { limit: 1 });
+                if (this.subagentTurns.has(id) || this.engine.catalog.getMeta(id)?.agent?.status !== 'running') {
+                    continue;
                 }
+                if (turn?.role === 'assistant' && turn.completedAt === undefined) {
+                    turn.completedAt = Date.now();
+                    finishRunningParts(turn);
+                }
+                this.finishSubagentRun(parentId, id, 'stopped', undefined, turn);
             }
         }
     }
@@ -186,18 +195,27 @@ export class TurnRunner {
         for (const turn of [...this.saveTimers.keys()]) {
             this.cancelSave(turn);
         }
-        await Promise.allSettled([...this.sessions.values()].map(session => session.close?.()));
+        const open = [...this.sessions.values()].flatMap(sessions => [...sessions.values()]);
+        await Promise.allSettled(open.map(({ session }) => session.close?.()));
         this.sessions.clear();
     }
 
     /** Gets the session of `threadId` in the harness `harnessId`, opening it on first use. */
     protected getSession(threadId: string, harnessId: string): AgentSession {
-        const key = makeSessionKey(threadId, harnessId);
-        let session = this.sessions.get(key);
-        if (!session) {
-            const { engine } = this;
-            session = engine.models.findHarness(harnessId).openSession({
+        const { engine } = this;
+        const harness = engine.models.findHarness(harnessId);
+        const sessions = this.sessions.get(threadId) ?? new Map<string, OpenSession>();
+        this.sessions.set(threadId, sessions);
+        const known = sessions.get(harnessId);
+        let session = known?.session;
+        if (!session || known?.harness !== harness) {
+            void session?.close?.();
+            session = harness.openSession({
                 threadId,
+                saved: engine.catalog.getMeta(threadId)?.sessions?.[harnessId],
+                onSave: saved => void engine.catalog.patch(threadId, meta => ({
+                    sessions: { ...meta.sessions, [harnessId]: saved },
+                })).catch(() => undefined),
                 systemPrompt: buildSystemPrompt(engine.systemPrompt, engine.plugins, engine.workspace),
                 tools: engine.plugins.flatMap(plugin => plugin.tools),
                 onEvent: event => {
@@ -208,7 +226,7 @@ export class TurnRunner {
                 },
                 onWake: wake => engine.getConversation(threadId).acceptWake(harnessId, wake),
             });
-            this.sessions.set(key, session);
+            sessions.set(harnessId, { harness, session });
         }
         return session;
     }
@@ -412,9 +430,5 @@ export function isDefaultFollowupPoint(ctx: FollowupPointContext): boolean {
  *  stays the same across the subagent's runs. */
 export function makeSubagentThreadId(parentId: string, agentId: string): string {
     return `${parentId}--${agentId.replace(/[^\w-]/g, '_')}`;
-}
-
-function makeSessionKey(threadId: string, harnessId: string): string {
-    return `${harnessId}\n${threadId}`;
 }
 

@@ -42,7 +42,7 @@ storage and translation.
   `ArcViewModel` holds what one viewer sees (navigation, panes, unsent prompts). They meet only through
   the `ArcEngine` interface, whose data can cross a socket.
 - **Harnesses:** `LocalEngine`'s `TurnRunner` runs turns through an `AgentHarness` (`makeApiHarness` for
-  inference APIs; Claude Code / Codex adapters in `./harness-node`). Design decisions and open
+  inference APIs; Claude Code / Codex adapters in `./backend`). Design decisions and open
   questions for the harness work are logged in `docs/harness-notes.md`.
 
 ## Code levels
@@ -50,12 +50,12 @@ storage and translation.
 Code is split into four levels, from general to specific. Lower levels never import higher ones:
 
 1. **General-purpose** code that knows nothing about chat: `reactivity.ts`, `selection.ts`,
-   `words.ts`, `adapters/`, `layout/`, `widgets/`, `styles.ts`, `translation*.ts`, `socket.ts`,
+   `words.ts`, `adapters/`, `layout/`, `widgets/`, `styles.ts`, `translation*.ts`, `socket.ts`, `rpc.ts`,
    `terminals/`, `harnesses/async-queue.ts`, `providers/sse.ts`.
 2. **Chat foundations** that any chat app could use: `types.ts`, `theme.ts`, `config.tsx`,
-   `store/`, `providers/`, `harnesses/` (API and remote protocol).
+   `store/`, `providers/`, `harnesses/` (the API harness).
 3. **Modules**: special-purpose but designed to be combined freely: `core/`, `plugins/`,
-   `output/`, `harness-node/`, and the components except those below.
+   `output/`, `backend/`, and the components except those below.
 4. **Assembled UI**: `AgentChat` and the screens only it shows (e.g. `SettingsView`), plus the
    homepage in `site/` and the demo app in `demo/`. Modularity is optional here.
 
@@ -82,15 +82,13 @@ to push it. If your tool does not list the skill, find it with a Grep for `^desc
 `demo/Run-demo.cmd` or `demo/Run-demo.sh`. It has two sides that meet only over HTTP and
 WebSocket:
 
-- **`demo/server/`** (Node; `tsx` runs it from source): a small backend that hosts Claude Code and
-  Codex (`makeHarnessHost`), keeps conversations and settings in `demo/data/`, serves a working
-  folder through the remote workspace routes (`/api/agent/*`, the same paths and bodies as
-  Strataq's server), and serves the page with Vite's dev middleware.
-- **`demo/web/`** (browser): the page, an `AgentChat` using `makeRemoteHarnesses`,
-  `makeRemoteStore` and `makeRemoteWorkspacePlugin`.
+- **`demo/server/`** (Node; `tsx` runs it from source): the library's `makeBackend`, which runs the
+  agents (Claude Code, Codex and inference APIs) and keeps conversations in `demo/data/`, plus the
+  demo's settings; it also serves the page with Vite's dev middleware.
+- **`demo/web/`** (browser): the page, an `AgentChat` on a `RemoteEngine` (`connectEngine`).
 
 Neither side imports the other: shared message shapes come from the library (e.g.
-`harnesses/remote-protocol.ts`) or from `demo/shared/`, which holds only types and constants.
+`core/engine-protocol.ts`) or from `demo/shared/`, which holds only types and constants.
 Keep backend modules free of demo-specific state (take options instead) so that other servers,
 such as Strataq's, can reuse them. Put anything that any app could use in the library instead,
 at the lowest level that fits.

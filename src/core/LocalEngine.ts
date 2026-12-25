@@ -4,8 +4,8 @@ import { makeIndexedDBStore } from '../store/indexeddb-store.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeLocalSettingsStorage, SettingsStore, type SettingsStorage } from '../store/settings-store.js';
 import type {
-    AgentHarness, ChatTurn, InferenceProvider, QueuedFollowup, RunSettings, SystemPromptConfig, ThreadStore,
-    ThreadWindow, ToolPlugin, WorkspaceTools,
+    AgentHarness, ChatTurn, InferenceProvider, QueuedFollowup, RunSettings, SystemPromptConfig, ThreadAnnotations,
+    ThreadStore, ThreadWindow, ToolPlugin, WorkspaceTools,
 } from '../types.js';
 import { ActiveConversation, COMPACT_COMMAND } from './ActiveConversation.js';
 import type { ArcEngine, EngineEvent, FollowupMode, ThreadActivity, UserMessage } from './ArcEngine.js';
@@ -92,6 +92,9 @@ export class LocalEngine implements ArcEngine {
     });
     private readonly listeners = new Set<(event: EngineEvent) => void>();
     private readonly shown = new Map<object, string>();
+    /** What the `activity` events last said, by conversation. */
+    private readonly activities = new Map<string, ThreadActivity>();
+    private listing: Promise<void> | undefined;
 
     constructor(protected readonly options: LocalEngineOptions) {
         const make = options.make ?? {};
@@ -104,6 +107,8 @@ export class LocalEngine implements ArcEngine {
         const store = options.store ?? (typeof indexedDB !== 'undefined' ? makeIndexedDBStore() : makeMemoryStore());
         this.catalog = make.catalog?.(store, this.settings, this.workspace)
             ?? new ThreadCatalog(store, this.settings, this.workspace);
+        this.settings.onChange = (key, value) => this.emit({ kind: 'setting', key, value });
+        this.catalog.onChange = meta => this.emit({ kind: 'thread', threadId: meta.id, meta });
         this.systemPrompt = options.systemPrompt;
         this.temperature = options.temperature;
         this.maxTokens = options.maxTokens;
@@ -114,11 +119,17 @@ export class LocalEngine implements ArcEngine {
     }
 
     async init(): Promise<void> {
-        await this.settings.load();
-        const models = this.models.load();
-        await this.catalog.refresh();
-        void this.runner.recoverSubagentTurns(this.catalog.allMetas);
-        await models;
+        await Promise.all([this.loadThreads(), this.models.load()]);
+    }
+
+    /** Loads the settings and the list of conversations, once. */
+    loadThreads(): Promise<void> {
+        this.listing ??= (async () => {
+            await this.settings.load();
+            await this.catalog.refresh();
+            void this.runner.stopLostSubagents(this.catalog.allMetas).catch(() => undefined);
+        })();
+        return this.listing;
     }
 
     async dispose(): Promise<void> {
@@ -127,6 +138,7 @@ export class LocalEngine implements ArcEngine {
         }
         await this.catalog.settleWrites();
         await this.runner.dispose();
+        await Promise.all(this.models.harnesses.map(harness => harness.dispose?.()));
         for (const plugin of this.plugins) {
             await plugin.dispose?.();
         }
@@ -137,6 +149,14 @@ export class LocalEngine implements ArcEngine {
         const mode = this.options.autoTitle ?? true;
         const isConcurrent = (this.models.harnesses[0].getCapabilities?.().maxConcurrency ?? 1) > 1;
         return this.settings.get('autoTitle', mode === 'auto' ? isConcurrent : mode);
+    }
+
+    /** Replaces the harnesses, e.g. as their settings changed. Runs in progress go on, and so do the
+     *  sessions of harnesses that stay. Dispose those that don't yourself. */
+    async setHarnesses(harnesses: readonly AgentHarness[]): Promise<void> {
+        const loading = this.models.setHarnesses(harnesses);
+        this.emit({ kind: 'harnesses' });
+        await loading;
     }
 
     // ---- Viewers ----
@@ -206,6 +226,31 @@ export class LocalEngine implements ArcEngine {
 
     getActivity(threadId: string): ThreadActivity | undefined {
         return this.findConversation(threadId);
+    }
+
+    /** Gets what all agents at work are doing, by conversation. */
+    getActivities(): Readonly<Record<string, ThreadActivity>> {
+        return Object.fromEntries(this.activities);
+    }
+
+    /** Emits an event if what the agent of `threadId` is doing changed. */
+    reportActivity(threadId: string): void {
+        const { isBusy = false, isToolRunning = false, hasPendingQuestion = false } = this.getActivity(threadId) ?? {};
+        const activity = isBusy || hasPendingQuestion ? { isBusy, isToolRunning, hasPendingQuestion } : undefined;
+        if (JSON.stringify(activity) !== JSON.stringify(this.activities.get(threadId))) {
+            if (activity) {
+                this.activities.set(threadId, activity);
+            } else {
+                this.activities.delete(threadId);
+            }
+            this.emit({ kind: 'activity', threadId, activity });
+        }
+    }
+
+    /** Saves annotations that the viewer `source` changed, and tells the others. */
+    async saveAnnotations(threadId: string, annotations: ThreadAnnotations, source: object): Promise<void> {
+        await this.catalog.store.saveAnnotations(threadId, annotations);
+        this.emit({ kind: 'annotations', threadId, annotations, source });
     }
 
     async send(threadId: string, message: UserMessage, settings: RunSettings, mode: FollowupMode): Promise<void> {
@@ -288,7 +333,7 @@ export class LocalEngine implements ArcEngine {
         this.releaseConversationIfIdle(threadId);
     }
 
-    removeFollowup(threadId: string, followupId: string): QueuedFollowup | undefined {
+    async removeFollowup(threadId: string, followupId: string): Promise<QueuedFollowup | undefined> {
         const followup = this.getConversation(threadId).removeFollowup(followupId);
         this.releaseConversationIfIdle(threadId);
         return followup;
@@ -301,18 +346,22 @@ export class LocalEngine implements ArcEngine {
         }
         conversation?.dispose();
         this.forget(threadId);
-        for (const subagent of this.catalog.getSubagents(threadId)) {
+        const subagents = this.catalog.getSubagents(threadId);
+        for (const subagent of subagents) {
             this.forget(subagent.id);
         }
         this.runner.closeSessions(threadId);
         const deleting = this.catalog.delete(threadId);
-        this.emit({ kind: 'threadDeleted', threadId });
+        for (const id of [threadId, ...subagents.map(meta => meta.id)]) {
+            this.emit({ kind: 'threadDeleted', threadId: id });
+        }
         await deleting;
     }
 
     private forget(threadId: string): void {
         const { [threadId]: _released, ...rest } = this.state.conversations;
         this.state.conversations = rest;
+        this.reportActivity(threadId);
     }
 }
 

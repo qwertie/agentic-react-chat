@@ -2,11 +2,11 @@ import { useEffect, useRef } from 'react';
 import { GENERAL_SETTINGS_TAB, SettingTextField, SettingToggle, type SettingsTab } from 'agentic-react-chat';
 
 import {
-    API_HARNESSES, HOSTED_HARNESSES, type ApiHarnessId, type ApiSettings, type DemoSettings,
+    API_HARNESSES, CLI_HARNESSES, type ApiHarnessId, type ApiSettings, type DemoSettings,
 } from '../shared/api.js';
 
-/** The demo's settings being edited, which take effect when the user leaves Settings, because
- *  changing the harnesses makes `AgentChat` start a new `ArcViewModel`. */
+/** The demo's settings being edited, which take effect when the user leaves Settings, so
+ *  that the server doesn't try to use half-typed ones. */
 export interface DemoSettingsDraft {
     settings: DemoSettings;
     change(changes: Partial<DemoSettings>): void;
@@ -18,7 +18,7 @@ export function makeDemoSettingsTabs(defaultTabs: SettingsTab[], draft: DemoSett
     const { settings } = draft;
     return [
         ...defaultTabs.filter(tab => tab.id === GENERAL_SETTINGS_TAB),
-        ...[...HOSTED_HARNESSES, ...API_HARNESSES].map(harness => ({
+        ...[...CLI_HARNESSES, ...API_HARNESSES].map(harness => ({
             id: harness.id,
             label: harness.name,
             content: (
@@ -53,7 +53,7 @@ export function makeDemoSettingsTabs(defaultTabs: SettingsTab[], draft: DemoSett
     }
 
     function listEnabled(id: string, on: boolean): string[] {
-        return [...HOSTED_HARNESSES, ...API_HARNESSES].map(harness => harness.id)
+        return [...CLI_HARNESSES, ...API_HARNESSES].map(harness => harness.id)
             .filter(item => (item === id ? on : settings.harnesses.includes(item)));
     }
 }

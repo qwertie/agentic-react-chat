@@ -9,6 +9,7 @@ import type {
     AgentRunRequest,
     AgentSession,
     AgentSessionOptions,
+    ChatTurn,
     EffortLevel,
     HarnessBilling,
     ModelInfo,
@@ -16,12 +17,14 @@ import type {
     ToolCallResult,
     ToolExecutionContext,
 } from '../types.js';
-import { planHarnessInput } from './handoff.js';
+import { findSeenTurnIds, planHarnessInput } from './handoff.js';
 import {
     askPermission, assertSubscription, formatPlanName, getEnvWithout, NOTHING_TO_COMPACT, toRecord,
 } from './harness-utils.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** How long Codex may take to exit by itself. */
+const EXIT_TIMEOUT_MS = 2000;
 const CODEX_SIGN_IN = 'codex login';
 /** Variables that can make Codex bill an API key instead of the signed-in ChatGPT plan. */
 const API_KEY_VARIABLES = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
@@ -160,6 +163,7 @@ interface CodexSubagent {
 export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarness {
     const name = options.name ?? 'Codex';
     let client: Promise<CodexClient> | undefined;
+    let stopCodex: (() => Promise<void>) | undefined;
     return {
         id: options.id ?? 'codex',
         name,
@@ -178,6 +182,7 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
         },
         getBilling,
         openSession: session => makeCodexSession(session),
+        dispose: async () => stopCodex?.(),
     };
 
     async function getBilling(): Promise<HarnessBilling> {
@@ -185,14 +190,27 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
     }
 
     function getClient(): Promise<CodexClient> {
-        client ??= connectCodex(options.connect?.() ?? spawnCodex(options), () => {
-            client = undefined;
-        });
-        return client;
+        if (!client) {
+            const transport = options.connect?.() ?? spawnCodex(options);
+            const closed = new Promise<void>(resolve => {
+                client = connectCodex(transport, () => {
+                    client = undefined;
+                    stopCodex = undefined;
+                    resolve();
+                });
+            });
+            stopCodex = () => {
+                transport.close();
+                return closed;
+            };
+        }
+        return client!;
     }
 
     function makeCodexSession(session: AgentSessionOptions): AgentSession {
-        let thread: { id: string; client: CodexClient } | undefined;
+        let thread: { id: string; cwd: string; client: CodexClient } | undefined;
+        let { saved } = session;
+        /** The turns that the Codex thread has. */
         let seen: string[] = [];
         /** The context of the latest run, which also answers subagents' requests between runs. */
         let context: ToolExecutionContext | undefined;
@@ -213,29 +231,36 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
                 assertSubscription(await getBilling(), name, CODEX_SIGN_IN);
             }
             const cwd = context.workingFolder ?? options.cwd ?? process.cwd();
-            // A new Codex thread has seen nothing
-            const input = planHarnessInput(thread?.client === codex ? seen : [], request.history);
+            const settings = {
+                cwd,
+                model: request.model,
+                approvalPolicy: options.approvalPolicy ?? 'on-request',
+                sandbox: options.sandbox ?? 'workspace-write',
+                developerInstructions: session.systemPrompt,
+            };
+            if (thread?.client !== codex) {
+                seen = await resumeThread(codex, settings, request.history) ?? [];
+            }
+            const input = planHarnessInput(seen, request.history);
             if (request.compact && input.fresh) {
                 yield NOTHING_TO_COMPACT;
                 return;
             }
             if (input.fresh || !thread) {
                 const started = await codex.request<{ thread: { id: string } }>('thread/start', {
-                    cwd,
-                    model: request.model,
-                    approvalPolicy: options.approvalPolicy ?? 'on-request',
-                    sandbox: options.sandbox ?? 'workspace-write',
-                    developerInstructions: session.systemPrompt,
+                    ...settings,
                     dynamicTools: session.tools.map(tool => ({
                         type: 'function', name: tool.name, description: tool.description, inputSchema: tool.parameters,
                     })),
                 });
                 forgetSubagents();
-                thread = { id: started.thread.id, client: codex };
+                thread = { id: started.thread.id, cwd, client: codex };
             }
             // A compaction doesn't tell the session about turns that it missed
             if (!request.compact || seen.length === request.history.length) {
                 seen = [...request.history.map(turn => turn.id), context.turnId];
+                saved = { id: thread.id, cwd: thread.cwd, turnCount: seen.length, lastTurnId: context.turnId };
+                session.onSave?.(saved);
             }
 
             const threadId = thread.id;
@@ -304,6 +329,27 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
                     codex.request('turn/interrupt', { threadId, turnId }).catch(() => undefined);
                 }
             }
+        }
+
+        /** Resumes the saved Codex thread if it fits `history`, giving the ids of the turns it has seen. */
+        async function resumeThread(
+            codex: CodexClient, settings: object, history: readonly ChatTurn[],
+        ): Promise<string[] | undefined> {
+            const known = findSeenTurnIds(saved, history);
+            thread = undefined;
+            forgetSubagents();
+            if (!known || !saved) {
+                return undefined;
+            }
+            try {
+                // It keeps the chat's tools that it started with
+                await codex.request('thread/resume', { ...settings, threadId: saved.id, excludeTurns: true });
+            } catch {
+                // It may be gone, so start another one with a transcript
+                return undefined;
+            }
+            thread = { id: saved.id, cwd: saved.cwd, client: codex };
+            return known;
         }
 
         function stopAgent(agentId: string): void {
@@ -595,7 +641,11 @@ function spawnCodex(options: CodexHarnessOptions): CodexTransport {
             // E.g. Codex isn't installed
             child.on('error', listener);
         },
-        close: () => child.kill(),
+        close() {
+            // It exits by itself then, unless it hangs
+            child.stdin.end();
+            setTimeout(() => child.kill(), EXIT_TIMEOUT_MS).unref();
+        },
     };
 }
 

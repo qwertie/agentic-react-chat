@@ -2521,20 +2521,19 @@ describe('subagents in the background and turns the agent starts on its own', ()
         expect(getToolCalls((await store.loadAllTurns(thread.id))[1])[0].agent?.status).toBe('done');
     });
 
-    it('Bug_2026_12_reloadedChildTranscript records a running subagent\'s events after reloading', async () => {
+    it('marks a subagent that ran when the app was closed as stopped', async () => {
         const store = makeMemoryStore();
         const first = await startBackgroundChat(store);
         await first.thread.send('go');
-        const parentId = first.thread.id;
+        const { id } = first.thread;
         const { threadId } = getToolCalls(first.thread.turns[1])[0].agent!;
         await first.thread.vm.catalog.settleWrites();
-        const second = await startBackgroundChat(store, false);
-        await second.thread.vm.select(parentId);
-        // Open the replacement browser's session without starting the same subagent again.
-        await second.thread.vm.active!.send('back');
-        second.session.options!.onEvent!({ kind: 'content', text: 'Blue', agentId: 'b1' });
-        second.session.options!.onEvent!({ kind: 'agent_end', status: 'done', agentId: 'b1' });
-        expect(await summarizeSubagent(second.thread.vm, threadId)).toEqual(['Favorite color?', 'A:Blue']);
+        const { thread } = await startBackgroundChat(store, false);
+        const { catalog } = thread.vm;
+        await vi.waitFor(() => expect(catalog.getMeta(threadId)?.agent?.status).toBe('stopped'));
+        await catalog.settleWrites();
+        expect(getToolCalls((await store.loadAllTurns(id))[1])[0].agent?.status).toBe('stopped');
+        expect((await store.loadAllTurns(threadId)).at(-1)?.completedAt).toEqual(expect.any(Number));
     });
 
     /** Starts a chat whose harness's first run starts the background subagent 'b1' and whose later
@@ -2565,6 +2564,49 @@ describe('subagents in the background and turns the agent starts on its own', ()
         const thread = await startChat({ harnesses: [harness], store, autoTitle: false });
         return { thread, session };
     }
+});
+
+it('Bug_2026_12_strictModeDisposal keeps owned harnesses alive when initialization immediately resumes', async () => {
+    const dispose = vi.fn();
+    const harness: AgentHarness = {
+        ...makeApiHarness({ id: 'p', async *streamChat() {} }), dispose,
+    };
+    const vm = new ArcViewModel({ harnesses: [harness], store: makeMemoryStore(), autoTitle: false });
+    const first = vm.init();
+    const disposing = vm.dispose();
+    await vm.init();
+    await Promise.all([first, disposing]);
+    expect(dispose).not.toHaveBeenCalled();
+    await vm.dispose();
+    expect(dispose).toHaveBeenCalledOnce();
+});
+
+it('Bug_2026_12_disposedInitialization does not select a conversation after the view is disposed', async () => {
+    const gate = makeGate();
+    const vm = new ArcViewModel({
+        provider: { id: 'p', async *streamChat() {}, listModels: async () => { await gate.promise; return []; } },
+        store: makeMemoryStore(), autoTitle: false,
+    });
+    const initializing = vm.init();
+    await vm.dispose();
+    gate.open();
+    await initializing;
+    expect(vm.activeId).toBeUndefined();
+});
+
+it('Bug_2026_12_strictModeEvents still shows replies after dispose and init, as React\'s StrictMode does', async () => {
+    const provider: InferenceProvider = {
+        id: 'p',
+        async *streamChat() {
+            yield { kind: 'content', text: 'Hello' };
+        },
+    };
+    const vm = new ArcViewModel({ provider, store: makeMemoryStore(), autoTitle: false });
+    void vm.init();
+    void vm.dispose();
+    await vm.init();
+    await vm.active!.send('Hi');
+    expect(vm.active!.turns.map(getTurnText)).toEqual(['Hi', 'Hello']);
 });
 
 describe('settings of runs the user didn\'t start from the picker', () => {
@@ -2801,7 +2843,7 @@ describe('follow-ups sent while the agent works', () => {
 
         thread.setDraftText('draft');
         thread.setDraftPictures([{ url: 'data:image/png;base64,BBBB' }]);
-        thread.editFollowup(thread.followups[0].id);
+        await thread.editFollowup(thread.followups[0].id);
         expect(thread.draftText).toBe('two\n\ndraft');
         expect(thread.draftPictures.map(pic => pic.url)).toEqual([
             'data:image/png;base64,AAAA', 'data:image/png;base64,BBBB',

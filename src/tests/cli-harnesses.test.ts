@@ -16,15 +16,12 @@ import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import {
     makeClaudeCodeHarness,
     makeCodexHarness,
-    makeHarnessHost,
     planHarnessInput,
     toClaudeBilling,
     type ClaudeQuery,
     type CodexTransport,
-    type HarnessSocket,
-} from '../harness-node/index.js';
+} from '../backend/index.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
-import { makeRemoteHarnesses } from '../harnesses/remote-harness.js';
 import { estimateTokens } from '../harnesses/tool-result-limit.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeMemorySettingsStorage } from '../store/settings-store.js';
@@ -38,6 +35,7 @@ import type {
     InferenceEvent,
     InferenceProvider,
     InferenceRequest,
+    SavedSession,
     ToolDefinition,
     ToolExecutionContext,
     ToolPlugin,
@@ -78,72 +76,7 @@ describe('planHarnessInput', () => {
     });
 });
 
-describe('remote harnesses', () => {
-    it('Bug_2026_12_remoteContext sends the model context budget to the hosted API harness', async () => {
-        const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
-            if (call === 1) {
-                yield { kind: 'tool_call', id: 'c1', name: 'probe', arguments: {} };
-                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
-            } else {
-                yield { kind: 'content', text: 'Done' };
-                yield { kind: 'done', metrics: {}, finish: 'stop' };
-            }
-        });
-        provider.listModels = async () => [{ id: 'small', isDefault: true, capabilities: { maxContext: 8000 } }];
-        const thread = await startRemoteChat(provider, [{
-            id: 'probe',
-            tools: [{
-                name: 'probe', description: 'Probes', parameters: { type: 'object' },
-                execute: async () => ({ ok: true, text: 'x'.repeat(100_000) }),
-            }],
-        }]);
-        await thread.send('go');
-        const sent = calls[1].messages.find(message => message.role === 'tool')!;
-        expect(estimateTokens(sent.content)).toBeLessThanOrEqual(1000);
-        expect(getToolCalls(thread.turns[1])[0].result).toMatchObject({ truncated: true, text: sent.content });
-    });
-
-    it('runs a harness on a host while the chat\'s tools run in the browser', async () => {
-        const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
-            if (call === 1) {
-                yield { kind: 'tool_call', id: 'c1', name: 'probe', arguments: { x: 1 } };
-                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
-                return;
-            }
-            yield { kind: 'content', text: 'Done' };
-            yield { kind: 'done', metrics: {}, finish: 'stop' };
-        });
-        provider.listModels = async () => [{ id: 'm1', isDefault: true }];
-        const toolTurnIds: string[] = [];
-        const probe: ToolPlugin = {
-            id: 'probe',
-            tools: [{
-                name: 'probe', description: 'Probes', parameters: { type: 'object' },
-                execute: async (args, ctx) => {
-                    toolTurnIds.push(ctx.turnId);
-                    return { ok: true, text: `probed ${JSON.stringify(args)}` };
-                },
-            }],
-        };
-        const thread = await startRemoteChat(provider, [probe]);
-        expect(thread.vm.models.models).toEqual([{ id: 'm1', isDefault: true, harnessId: 'remote' }]);
-
-        await thread.send('go');
-        expect(summarizeTurn(thread.turns[1])).toMatchObject({
-            text: 'Done',
-            toolCalls: [{ id: 'c1', running: false, result: { ok: true, text: 'probed {"x":1}' } }],
-        });
-        expect(toolTurnIds).toEqual([thread.turns[1].id]);
-        expect(calls[1].model).toBe('m1');
-    });
-
-    it('tells how a harness on a host is billed', async () => {
-        const { provider } = makeScriptedProvider(async function* () {});
-        const thread = await startRemoteChat(provider, [], { kind: 'unmetered', label: 'llama.cpp' });
-        await vi.waitFor(() => expect(thread.vm.models.getBilling('remote'))
-            .toEqual({ kind: 'unmetered', label: 'llama.cpp' }));
-    });
-
+describe('ModelCatalog', () => {
     it('Bug_2026_12_billingRefresh keeps a fresh reply when an older lookup finishes later', async () => {
         let finishInitial!: (billing: HarnessBilling) => void;
         const initial = new Promise<HarnessBilling>(resolve => { finishInitial = resolve; });
@@ -152,231 +85,13 @@ describe('remote harnesses', () => {
             ...makeApiHarness(provider),
             getBilling: async fresh => fresh ? { kind: 'subscription' } : initial,
         };
-        const [client, server] = makeSocketPair();
-        makeHarnessHost([harness]).serve(server);
-        const harnesses = makeRemoteHarnesses({
-            connect: async () => client, harnesses: [{ id: harness.id }],
-        });
-        const thread = await startChat({ harnesses, store: makeMemoryStore() });
+        const thread = await startChat({ harnesses: [harness], store: makeMemoryStore() });
         await thread.vm.models.refreshBilling();
         expect(thread.vm.models.getBilling(harness.id)).toEqual({ kind: 'subscription' });
         finishInitial({ kind: 'signedOut' });
         await initial;
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(thread.vm.models.getBilling(harness.id)).toEqual({ kind: 'subscription' });
-    });
-
-    it('passes Stop and its reason to the host', async () => {
-        const reasons: unknown[] = [];
-        const { provider } = makeScriptedProvider(async function* ({ signal }) {
-            yield { kind: 'content', text: 'Working' };
-            await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }));
-            reasons.push(signal!.reason);
-            throw new Error('aborted');
-        });
-        const thread = await startRemoteChat(provider);
-        const run = thread.send('go');
-        await vi.waitFor(() => expect(getTurnText(thread.turns.at(-1)!)).toBe('Working'));
-        thread.stop();
-        await run;
-        expect(reasons).toEqual([new Error('the user stopped the agent')]);
-        expect(thread.turns[1].error).toBeUndefined();
-    });
-});
-
-describe('remote sessions between runs', () => {
-    it('carries subagents\' events and the agent\'s own turns, and keeps them for the next browser', async () => {
-        const session: { options?: AgentSessionOptions } = {};
-        const harness: AgentHarness = {
-            id: 'remote',
-            openSession: options => {
-                session.options = options;
-                return {
-                    async *run() {
-                        yield { kind: 'tool_start', id: 'a1', name: 'Agent', arguments: {} };
-                        yield { kind: 'agent_start', agentId: 'b1', parentToolCallId: 'a1', name: 'Bg',
-                            background: true };
-                        yield { kind: 'tool_end', id: 'a1', result: { ok: true, text: 'Launched' } };
-                    },
-                };
-            },
-        };
-        const host = makeHarnessHost([harness]);
-        const store = makeMemoryStore();
-        const connectBrowser = async () => {
-            const [client, server] = makeSocketPair();
-            host.serve(server);
-            const harnesses = makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] });
-            return { client, thread: await startChat({ harnesses, store, autoTitle: false }) };
-        };
-        const wakeWith = (notice: string) => session.options!.onWake!({
-            notice,
-            async *run(_context, ids) {
-                yield { kind: 'content', text: `Woke with ${ids.length} turns` };
-            },
-        });
-
-        const first = await connectBrowser();
-        await first.thread.send('go');
-        session.options!.onEvent!({ kind: 'agent_end', status: 'done', agentId: 'b1' });
-        wakeWith('Bg done');
-        await vi.waitFor(() => expect(summarizeTurns(first.thread.turns)).toEqual([
-            'go', 'A:', 'Bg done', 'A:Woke with 2 turns',
-        ]));
-        await vi.waitFor(() => expect(getToolCalls(first.thread.turns[1])[0].agent?.status).toBe('done'));
-
-        // A turn while no browser is connected waits for the conversation's next run
-        first.client.close();
-        wakeWith('Done while away');
-        const second = await connectBrowser();
-        await second.thread.send('back');
-        await vi.waitFor(() => expect(summarizeTurns(second.thread.turns).slice(4)).toEqual([
-            'back', 'A:', 'Done while away', 'A:Woke with 2 turns',
-        ]));
-    });
-});
-
-describe('remote harness robustness', () => {
-    const probeTool = (execute: ToolDefinition['execute']): ToolPlugin => ({
-        id: 'probe', tools: [{ name: 'probe', description: 'Probes', parameters: { type: 'object' }, execute }],
-    });
-    /** A provider that calls `probe` once per user message, then replies with its result. */
-    const probingProvider = () => makeScriptedProvider(async function* (request) {
-        const last = request.messages.at(-1)!;
-        if (last.role === 'user') {
-            yield { kind: 'tool_call', id: `c${request.messages.length}`, name: 'probe', arguments: {} };
-            yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
-        } else {
-            yield { kind: 'content', text: last.content };
-            yield { kind: 'done', metrics: {}, finish: 'stop' };
-        }
-    });
-
-    it('Bug_2026_12_sessionToolRouting runs the tools of every run of a reused session', async () => {
-        let count = 0;
-        const thread = await startRemoteChat(probingProvider().provider, [probeTool(async () => {
-            count += 1;
-            return { ok: true, text: `probe ${count}` };
-        })]);
-        await thread.send('one');
-        await thread.send('two');
-        expect(summarizeTurns(thread.turns)).toEqual(['one', 'A:probe 1', 'two', 'A:probe 2']);
-    });
-
-    it('Bug_2026_12_staleHostReply drops a reply meant for a closed connection', async () => {
-        const host = makeHarnessHost([makeApiHarness({ ...probingProvider().provider, id: 'remote' })]);
-        const sockets: HarnessSocket[] = [];
-        const harnesses = makeRemoteHarnesses({
-            harnesses: [{ id: 'remote' }],
-            connect: async () => {
-                const [client, server] = makeSocketPair();
-                host.serve(server);
-                sockets.push(client);
-                return client;
-            },
-        });
-        const gate = makeGate();
-        let calls = 0;
-        const thread = await startChat({
-            harnesses, store: makeMemoryStore(), autoTitle: false,
-            plugins: [probeTool(async () => {
-                calls += 1;
-                if (calls === 1) {
-                    await gate.promise;
-                }
-                return { ok: true, text: `probe ${calls}` };
-            })],
-        });
-        const first = thread.send('one');
-        await vi.waitFor(() => expect(calls).toBe(1));
-        sockets[0].close();
-        await first;
-        expect(thread.turns[1].error).toBe('Lost the connection to the harness host.');
-
-        const second = thread.send('two');
-        await vi.waitFor(() => expect(calls).toBe(2));
-        gate.open();
-        await second;
-        expect(getTurnText(thread.turns.at(-1)!)).toBe('probe 2');
-    });
-
-    it('Bug_2026_12_overlappingRuns refuses a second run of a conversation that is running', async () => {
-        const gate = makeGate();
-        const { provider } = makeScriptedProvider(async function* () {
-            await gate.promise;
-            yield { kind: 'done', metrics: {}, finish: 'stop' };
-        });
-        const host = makeHarnessHost([makeApiHarness({ ...provider, id: 'remote' })]);
-        const openSession = () => makeRemoteHarnesses({
-            harnesses: [{ id: 'remote' }],
-            connect: async () => {
-                const [client, server] = makeSocketPair();
-                host.serve(server);
-                return client;
-            },
-        })[0].openSession({ threadId: 'same', systemPrompt: '', tools: [] });
-        const first = drain(openSession().run(makeRunRequest()));
-        await expect(drain(openSession().run(makeRunRequest())))
-            .rejects.toThrow('This conversation is already running on the harness host.');
-        gate.open();
-        await first;
-    });
-
-    it('Bug_2026_12_preAbortedRemoteRun doesn\'t start a run that was stopped first', async () => {
-        const connect = vi.fn(async () => makeSocketPair()[0]);
-        const [harness] = makeRemoteHarnesses({ harnesses: [{ id: 'remote' }], connect });
-        const request = makeRunRequest();
-        const abort = new AbortController();
-        abort.abort(new Error('the user stopped the agent'));
-        await drain(harness.openSession({ threadId: 't', systemPrompt: '', tools: [] })
-            .run({ ...request, context: { ...request.context, signal: abort.signal } }));
-        expect(connect).not.toHaveBeenCalled();
-    });
-
-    it('Bug_2026_12_remoteChildCancel aborts a remote subagent\'s browser tool when it is stopped', async () => {
-        const { provider } = makeScriptedProvider(async function* (request, call) {
-            if (call === 1) {
-                yield { kind: 'tool_call', id: 's1', name: 'spawn_agent', arguments: { task: 'Wait' } };
-                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
-            } else if (request.messages.at(-1)?.content === 'Wait') {
-                yield { kind: 'tool_call', id: 'w1', name: 'probe', arguments: {} };
-                yield { kind: 'done', metrics: {}, finish: 'tool_calls' };
-            } else {
-                yield { kind: 'content', text: 'Main done' };
-                yield { kind: 'done', metrics: {}, finish: 'stop' };
-            }
-        });
-        const seen: { turnId: string; reason?: unknown }[] = [];
-        const [client, server] = makeSocketPair();
-        makeHarnessHost([makeApiHarness({ ...provider, id: 'remote' }, { subagents: true })]).serve(server);
-        const thread = await startChat({
-            harnesses: makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] }),
-            store: makeMemoryStore(), autoTitle: false,
-            plugins: [probeTool(async (_args, ctx) => {
-                const entry: { turnId: string; reason?: unknown } = { turnId: ctx.turnId };
-                seen.push(entry);
-                await new Promise(resolve => ctx.signal.addEventListener('abort', resolve, { once: true }));
-                entry.reason = ctx.signal.reason;
-                return { ok: false, text: 'cancelled' };
-            })],
-        });
-        const run = thread.send('go');
-        await vi.waitFor(() => expect(seen).toHaveLength(1));
-        thread.stopAgent('s1');
-        await run;
-        expect(seen).toEqual([{ turnId: 's1', reason: new Error('the user stopped this subagent') }]);
-        expect(summarizeTurn(thread.turns[1]))
-            .toMatchObject({ text: 'Main done', toolCalls: [{ agent: { status: 'stopped' } }] });
-    });
-
-    it('Bug_2026_12_malformedHostMessage closes the connection instead of throwing', async () => {
-        const [client, server] = makeSocketPair();
-        const closed = vi.fn();
-        server.addEventListener('close', closed);
-        makeHarnessHost([]).serve(server);
-        client.send('not json');
-        client.send(JSON.stringify({ type: 'mystery' }));
-        await vi.waitFor(() => expect(closed).toHaveBeenCalled());
     });
 });
 
@@ -498,6 +213,115 @@ describe('makeClaudeCodeHarness', () => {
             [{ type: 'text', text: 'one' }], [{ type: 'text', text: 'two' }],
         ]);
     });
+});
+
+describe('resuming after a restart', () => {
+    it('Bug_2026_12_earlyClaudeSessionId saves ids received during subscription initialization', async () => {
+        const initialized = makeGate();
+        const fake = makeFakeClaude(async function* () {
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+        }, { subscriptionType: 'max' });
+        const saved: SavedSession[] = [];
+        const harness = makeClaudeCodeHarness({
+            requireSubscription: true,
+            query(params) {
+                const query = fake.query(params);
+                return {
+                    ...query,
+                    async *[Symbol.asyncIterator]() {
+                        yield sdk({ type: 'system', subtype: 'init', session_id: 'early' });
+                        initialized.open();
+                        yield* query;
+                    },
+                    async initializationResult() {
+                        await initialized.promise;
+                        return query.initializationResult();
+                    },
+                };
+            },
+        });
+        const session = harness.openSession({
+            threadId: 't', systemPrompt: '', tools: [], onSave: value => saved.push(value),
+        });
+        await drain(session.run(makeRunRequest()));
+        expect(saved.at(-1)).toMatchObject({ id: 'early', turnCount: 2, lastTurnId: 'a1' });
+        await session.close?.();
+    });
+
+    const claudeInit = (id: string) => sdk({ type: 'system', subtype: 'init', session_id: id });
+    const claudeEnd = sdk({ type: 'result', subtype: 'success', errors: [] });
+
+    it('resumes Claude Code\'s session in the folder where it began', async () => {
+        const fake = makeFakeClaude(async function* () {
+            yield claudeInit('s1');
+            yield claudeEnd;
+        });
+        const { restart } = await startAndRestart(() => makeClaudeCodeHarness({ query: fake.query, cwd: '/a' }));
+        const thread = await restart();
+        thread.setWorkingFolder('/b');
+        await thread.send('two');
+        expect(fake.sessions.map(({ resume, cwd }) => [resume, cwd])).toEqual([[undefined, '/a'], ['s1', '/a']]);
+        expect(fake.applyFlagSettings).toHaveBeenCalledWith({ permissions: { additionalDirectories: ['/b'] } });
+        const { text } = (fake.received.at(-1)!.message.content as { text: string }[])[0];
+        expect(text).toMatch(/two$/);
+        expect(text).not.toContain('earlier-conversation');
+        expect(thread.meta?.sessions?.['claude-code']).toMatchObject({ id: 's1', cwd: '/a', turnCount: 4 });
+    });
+
+    it('starts a new session with a transcript if Claude Code can\'t resume the old one', async () => {
+        const fake = makeFakeClaude(async function* (_message, options) {
+            if (options.resume) {
+                throw new Error('No conversation found');
+            }
+            yield claudeInit('s1');
+            yield claudeEnd;
+        });
+        const { restart } = await startAndRestart(() => makeClaudeCodeHarness({ query: fake.query }));
+        const thread = await restart();
+        await thread.send('two');
+        expect(thread.turns.at(-1)?.error).toBeUndefined();
+        expect(fake.sessions.map(options => options.resume)).toEqual([undefined, 's1', undefined]);
+        expect((fake.received.at(-1)!.message.content as { text: string }[])[0].text).toContain('User: one');
+    });
+
+    it('doesn\'t resume a session that has turns which the conversation lost', async () => {
+        const fake = makeFakeClaude(async function* () {
+            yield claudeInit('s1');
+            yield claudeEnd;
+        });
+        const { restart } = await startAndRestart(() => makeClaudeCodeHarness({ query: fake.query }));
+        const thread = await restart();
+        await thread.rewindTo(thread.turns[0].id);
+        await thread.send('other');
+        expect(fake.sessions.map(options => options.resume)).toEqual([undefined, undefined]);
+    });
+
+    it('resumes Codex\'s thread, or starts another one if it can\'t', async () => {
+        const codex = makeFakeCodex();
+        codex.onTurn = async () => codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        const { restart } = await startAndRestart(() => (
+            makeCodexHarness({ connect: () => codex.transport, cwd: '/repo' })));
+        await (await restart()).send('two');
+        const getLatest = (method: string) => codex.requests.findLast(request => request.method === method)?.params;
+        expect(getLatest('thread/resume')).toMatchObject({ threadId: 'thread1', cwd: '/repo' });
+        expect(getLatest('turn/start')).toMatchObject({ threadId: 'thread1', input: [{ text: 'two' }] });
+
+        codex.failing.add('thread/resume');
+        await (await restart()).send('three');
+        expect(codex.requests.filter(request => request.method === 'thread/start')).toHaveLength(2);
+        expect(JSON.stringify(getLatest('turn/start'))).toContain('User: one');
+    });
+
+    /** Has a chat send 'one', and gives a function that opens the conversation again as if the app
+     *  had been closed. */
+    async function startAndRestart(makeHarness: () => AgentHarness) {
+        const store = makeMemoryStore();
+        const open = () => startChat({ harnesses: [makeHarness()], store, autoTitle: false });
+        const thread = await open();
+        await thread.send('one');
+        await thread.vm.catalog.settleWrites();
+        return { restart: open };
+    }
 });
 
 describe('Claude Code billing', () => {
@@ -1128,59 +952,11 @@ async function startChat(options: ArcViewModelOptions): Promise<ThreadViewModel>
     return vm.active!;
 }
 
-function startRemoteChat(
-    provider: InferenceProvider,
-    plugins: ToolPlugin[] = [],
-    billing?: HarnessBilling,
-): Promise<ThreadViewModel> {
-    const [client, server] = makeSocketPair();
-    makeHarnessHost([makeApiHarness({ ...provider, id: 'remote' }, { billing })]).serve(server);
-    const harnesses = makeRemoteHarnesses({ connect: async () => client, harnesses: [{ id: 'remote' }] });
-    return startChat({ harnesses, store: makeMemoryStore(), autoTitle: false, plugins });
-}
-
 /** Loads the turns of conversation `threadId`, e.g. a subagent's. */
 async function loadTurns(vm: ArcViewModel, threadId: string): Promise<readonly ChatTurn[]> {
     const thread = vm.getThread(threadId);
     await thread.load();
     return thread.turns;
-}
-
-/** Two connected in-memory sockets. */
-function makeSocketPair(): [HarnessSocket, HarnessSocket] {
-    const a = new FakeSocket();
-    const b = new FakeSocket();
-    a.peer = b;
-    b.peer = a;
-    return [a, b];
-}
-
-class FakeSocket implements HarnessSocket {
-    peer: FakeSocket | undefined;
-    private readonly listeners: { message: ((event: { data: unknown }) => void)[]; close: (() => void)[] } = {
-        message: [],
-        close: [],
-    };
-
-    send(data: string): void {
-        queueMicrotask(() => this.peer?.listeners.message.forEach(listener => listener({ data })));
-    }
-
-    close(): void {
-        for (const end of [this, this.peer]) {
-            end?.listeners.close.forEach(listener => listener());
-        }
-    }
-
-    addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
-    addEventListener(type: 'close', listener: () => void): void;
-    addEventListener(type: 'message' | 'close', listener: (event: { data: unknown }) => void): void {
-        if (type === 'message') {
-            this.listeners.message.push(listener);
-        } else {
-            this.listeners.close.push(() => listener({ data: undefined }));
-        }
-    }
 }
 
 function makeScriptedProvider(
@@ -1269,6 +1045,8 @@ function makeFakeCodex() {
     const requests: { method: string; params: Record<string, unknown> }[] = [];
     const fake = {
         requests,
+        /** Methods to answer with an error. */
+        failing: new Set<string>(),
         onTurn: async () => {},
         /** The reply to `account/read`. */
         account: {
@@ -1315,6 +1093,10 @@ function makeFakeCodex() {
             'thread/start': { thread: { id: 'thread1' } },
             'turn/start': { turn: { id: 'turn1' } },
         };
+        if (fake.failing.has(method)) {
+            emit({ id, error: { message: 'Failed' } });
+            return;
+        }
         emit({ id, result: results[method] ?? {} });
         if (method === 'turn/start' || method === 'thread/compact/start') {
             void fake.onTurn();

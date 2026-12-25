@@ -100,6 +100,7 @@ export class ActiveConversation {
     setLiveTurn(turn: ChatTurn | undefined): void {
         this.liveTurn = turn;
         this.state.isToolRunning = !!turn && getToolCalls(turn).some(call => call.running && !call.agent);
+        this.engine.reportActivity(this.threadId);
     }
 
     /** Adds `inputs` as user turns and runs the agent, then runs the turns the agent started on its
@@ -112,6 +113,7 @@ export class ActiveConversation {
     ): Promise<void> {
         let run = new AbortController();
         this.state.run = run;
+        this.engine.reportActivity(this.threadId);
         let wake = options.wake;
         const catalog = this.engine.catalog;
         void catalog.patch(this.threadId, { running: true }).catch(() => undefined);
@@ -268,7 +270,7 @@ export class ActiveConversation {
             }, Math.max(0, record.expiresAt - now));
         }
         if (record.async) {
-            this.state.questions = [...this.state.questions, entry];
+            this.setQuestions([...this.state.questions, entry]);
             return Promise.resolve({ ...record });
         }
         return new Promise<QuestionRecord>(resolve => {
@@ -283,7 +285,7 @@ export class ActiveConversation {
             const onAbort = () => void this.settleQuestion(record.id, 'cancelled');
             signal.addEventListener('abort', onAbort, { once: true });
             entry.cleanupAbort = () => signal.removeEventListener('abort', onAbort);
-            this.state.questions = [...this.state.questions, entry];
+            this.setQuestions([...this.state.questions, entry]);
         });
     }
 
@@ -352,7 +354,12 @@ export class ActiveConversation {
     private dropQuestion(entry: PendingQuestion): void {
         clearTimeout(entry.timer);
         entry.cleanupAbort?.();
-        this.state.questions = this.state.questions.filter(item => item !== entry);
+        this.setQuestions(this.state.questions.filter(item => item !== entry));
+    }
+
+    private setQuestions(questions: readonly PendingQuestion[]): void {
+        this.state.questions = questions;
+        this.engine.reportActivity(this.threadId);
     }
 
     private async persistQuestion({ turnId, record }: PendingQuestion): Promise<void> {

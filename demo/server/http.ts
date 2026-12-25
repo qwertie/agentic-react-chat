@@ -1,9 +1,6 @@
 // Small HTTP helpers for `node:http` servers. They follow the conventions of Strataq's server
 // (`app/src/server/http.ts`), so that route modules written for one work in the other.
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import path from 'node:path';
 
 /** An error that `Router` answers with its status code and message. */
 export class HttpError extends Error {
@@ -54,8 +51,7 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
     res.end(JSON.stringify(body));
 }
 
-/** Answers a failed request with a status that suits `error` and its message as plain text (which
- *  is what the library's remote store and workspace show in their errors). */
+/** Answers a failed request with a status that suits `error` and its message as plain text . */
 export function sendHttpError(res: ServerResponse, error: unknown): void {
     const status = error instanceof HttpError ? error.status
         : error instanceof RangeError || error instanceof TypeError || error instanceof SyntaxError ? 400 : 500;
@@ -87,36 +83,3 @@ export async function readJson<T>(req: IncomingMessage, limit = 64 << 20): Promi
         throw new HttpError(400, 'The request body is not valid JSON.');
     }
 }
-
-/** Gets a signal that aborts when the client of `res` disconnects before the response is
- *  finished. */
-export function getDisconnectSignal(res: ServerResponse): AbortSignal {
-    const abort = new AbortController();
-    res.on('close', () => {
-        if (!res.writableFinished) {
-            abort.abort();
-        }
-    });
-    return abort.signal;
-}
-
-/** Sends the file at `file`; throws a 404 `HttpError` if it isn't a file. */
-export async function serveFile(res: ServerResponse, file: string): Promise<void> {
-    const info = await stat(file).catch(() => undefined);
-    if (!info?.isFile()) {
-        throw new HttpError(404, `File not found: ${file}`);
-    }
-    res.writeHead(200, {
-        'Content-Type': MIME_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-        'Cache-Control': 'no-cache',
-    });
-    createReadStream(file).on('error', error => res.destroy(error)).pipe(res);
-}
-
-const MIME_TYPES: Record<string, string> = {
-    '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.js': 'text/javascript',
-    '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml',
-    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
-    '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
-    '.wasm': 'application/wasm', '.woff2': 'font/woff2',
-};

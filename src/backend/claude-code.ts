@@ -23,11 +23,12 @@ import type {
     HarnessBilling,
     ImageAttachment,
     ModelInfo,
+    SavedSession,
     SubagentStatus,
     ToolCallResult,
     ToolExecutionContext,
 } from '../types.js';
-import { planHarnessInput } from './handoff.js';
+import { findSeenTurnIds, planHarnessInput } from './handoff.js';
 import {
     askPermission, assertSubscription, formatPlanName, getEnvWithout, NOTHING_TO_COMPACT, toRecord,
 } from './harness-utils.js';
@@ -130,7 +131,11 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
 
     function makeClaudeSession(session: AgentSessionOptions): AgentSession {
         let live: LiveQuery | undefined;
+        /** The turns that Claude Code's session has. */
         let seen: string[] = [];
+        /** Claude Code's session, which a new process can resume. */
+        let { saved } = session;
+        let sessionId = saved?.id;
         /** The context of the latest turn, which answers tool calls and permission requests. */
         let context: ToolExecutionContext | undefined;
 
@@ -148,8 +153,10 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
         async function* run(request: AgentRunRequest): AsyncGenerator<AgentEvent> {
             context = request.context;
             const cwd = request.context.workingFolder ?? options.cwd ?? process.cwd();
-            // A new Claude Code process has seen nothing
-            const input = planHarnessInput(live ? seen : [], request.history);
+            const resumed = live ? undefined : findSeenTurnIds(saved, request.history);
+            const resume = resumed && saved;
+            seen = live ? seen : resumed ?? [];
+            const input = planHarnessInput(seen, request.history);
             if (request.compact && input.fresh) {
                 yield NOTHING_TO_COMPACT;
                 return;
@@ -158,30 +165,61 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             if (!request.compact || seen.length === request.history.length) {
                 seen = [...request.history.map(turn => turn.id), request.context.turnId];
             }
+            let hasOutput = false;
             try {
-                const current = await prepareQuery(input.fresh, cwd, request);
+                const current = await prepareQuery(input.fresh, cwd, request, resume);
                 // A turn the agent started on its own ends first
                 await current.pump.whenIdle();
                 const turn = current.pump.beginTurn();
                 current.input.push(request.compact
                     ? makeUserMessage('/compact', [])
                     : makeUserMessage(input.text, input.pictures));
-                yield* readTurn(turn, request.context.signal, () => void current.query.interrupt());
+                save();
+                for await (const event of readTurn(turn, request.context.signal, () => void current.query.interrupt())) {
+                    hasOutput = true;
+                    yield event;
+                }
             } catch (error) {
                 // The next run starts a new Claude Code process
                 live?.query.close();
                 live = undefined;
+                if (resume) {
+                    saved = undefined;
+                    if (!hasOutput && !request.context.signal.aborted) {
+                        // The session may be gone, so start another one with a transcript
+                        yield* run(request);
+                        return;
+                    }
+                }
                 throw error;
             }
         }
 
+        /** Has the session saved with the turns it has seen, once Claude Code told its id. */
+        function save(id = sessionId): void {
+            sessionId = id;
+            const lastTurnId = seen.at(-1);
+            if (live && id && lastTurnId) {
+                saved = { id, cwd: live.cwd, turnCount: seen.length, lastTurnId };
+                session.onSave?.(saved);
+            }
+        }
+
         /** Gets a query with `request`'s model and effort, starting one if `fresh` or none runs. */
-        async function prepareQuery(fresh: boolean, cwd: string, request: AgentRunRequest): Promise<LiveQuery> {
+        async function prepareQuery(
+            fresh: boolean, cwd: string, request: AgentRunRequest, resume: SavedSession | undefined,
+        ): Promise<LiveQuery> {
             const { model } = request;
             const effort = toClaudeEffort(request.effort);
             if (fresh || !live) {
                 live?.query.close();
-                live = await start(cwd, model, effort);
+                if (!resume) {
+                    saved = undefined;
+                }
+                sessionId = resume?.id;
+                // Claude Code finds a session only in the folder where it began
+                live = await start(resume?.cwd ?? cwd, model, effort, resume?.id);
+                await addFolderIfNew(live, cwd);
             } else {
                 if (model !== live.model) {
                     await live.query.setModel(model);
@@ -198,6 +236,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             cwd: string,
             model: string | undefined,
             effort: ClaudeEffort | undefined,
+            resume: string | undefined,
         ): Promise<LiveQuery> {
             const input = makeAsyncQueue<SDKUserMessage>();
             const query = (await loadQuery())({
@@ -207,6 +246,7 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
                     cwd,
                     model,
                     effort,
+                    resume,
                     includePartialMessages: true,
                     forwardSubagentText: true,
                     thinking: { type: 'adaptive', display: 'summarized' },
@@ -221,12 +261,14 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
                 },
             });
             const pump = startMessagePump(query, {
+                onSessionId: save,
                 onEvent: event => session.onEvent?.(event),
                 onWake: (turn, notice) => session.onWake?.({
                     notice,
                     run(wakeContext, turnIds) {
                         context = wakeContext;
                         seen = [...seen, ...turnIds];
+                        save();
                         return readTurn(turn, wakeContext.signal, () => void query.interrupt());
                     },
                 }),
@@ -341,6 +383,8 @@ interface MessagePump {
  *  turns, subagents' events go to `onEvent`, and the main agent's start a turn of its own, which
  *  goes to `onWake` with the notices of what woke it. */
 function startMessagePump(query: ClaudeQuery, handlers: {
+    /** Tells the id of Claude Code's session when it begins, and when it changes. */
+    onSessionId(id: string): void;
     onEvent(event: AgentEvent): void;
     onWake(turn: AsyncQueue<TurnItem>, notice: string | undefined): void;
 }): MessagePump {
@@ -350,6 +394,7 @@ function startMessagePump(query: ClaudeQuery, handlers: {
     let markIdle = () => {};
     let notices: string[] = [];
     let stopped: { error: unknown } | undefined;
+    let sessionId: string | undefined;
     void pump();
     return {
         beginTurn() {
@@ -366,6 +411,10 @@ function startMessagePump(query: ClaudeQuery, handlers: {
         let failure: unknown = new Error('Claude Code stopped unexpectedly.');
         try {
             for await (const message of query) {
+                if (message.type === 'system' && message.subtype === 'init' && message.session_id !== sessionId) {
+                    sessionId = message.session_id;
+                    handlers.onSessionId(sessionId);
+                }
                 for (const item of translator.translate(message)) {
                     route(item);
                 }

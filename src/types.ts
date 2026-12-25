@@ -239,9 +239,23 @@ export interface ThreadMeta {
     draftPreview?: string;
     /** Messages sent while the agent worked, awaiting delivery. They survive Stop and restarts. */
     followups?: QueuedFollowup[];
+    /** The sessions that harnesses such as Claude Code keep of this conversation, by harness id. */
+    sessions?: Record<string, SavedSession>;
     /** True while the agent runs. If it is still set when nothing runs, the app closed during the
      *  run, so the conversation can be resumed (`ThreadViewModel.isResumable`). */
     running?: boolean;
+}
+
+/** What it takes to go on with a session that a harness keeps outside ARC, after a restart. */
+export interface SavedSession {
+    /** The harness's own id of the session. */
+    id: string;
+    /** The folder it was started in. */
+    cwd: string;
+    /** How many turns of the conversation it has seen, and the last of those. If the conversation
+     *  differs, e.g. as it was rewound, the session doesn't fit it anymore. */
+    turnCount: number;
+    lastTurnId: string;
 }
 
 /** How a prompt runs: which harness, model and effort level, in which folder. */
@@ -419,6 +433,8 @@ export interface AgentHarness {
     openSession(options: AgentSessionOptions): AgentSession;
     /** Completes a prompt without tools or history, e.g. to title a conversation. */
     generateText?(request: TextRequest): Promise<string>;
+    /** Ends the processes that the harness's sessions share. Using it again starts them again. */
+    dispose?(): Promise<void>;
 }
 
 /** Who pays for a harness's inference (`AgentHarness.getBilling`). */
@@ -439,6 +455,10 @@ export interface AgentSessionOptions {
     systemPrompt: string;
     /** Tools from `ToolPlugin`s, which the harness calls with `AgentRunRequest.context`. */
     tools: readonly ToolDefinition[];
+    /** The harness's session of this conversation, if it saved one before (`onSave`). */
+    saved?: SavedSession;
+    /** Called when the harness's own session starts and with each turn that it sees. */
+    onSave?(saved: SavedSession): void;
     /** Receives the events of subagents (with `agentId`) that arrive between runs, e.g. from a
      *  background subagent. */
     onEvent?(event: AgentEvent): void;

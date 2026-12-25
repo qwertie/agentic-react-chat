@@ -1,16 +1,16 @@
-import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 
-import { makeRemoteHarnesses, makeRemoteStore, type AgentHarness, type ThreadMeta } from 'agentic-react-chat';
-import { afterEach, describe, expect, it } from 'vitest';
+import {
+    ArcViewModel, connectEngine, getTurnText, makeMemorySettingsStorage, type AgentHarness,
+} from 'agentic-react-chat';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { API_PATHS } from '../shared/api.js';
+import { API_PATHS, CLI_HARNESSES, DEFAULT_SETTINGS } from '../shared/api.js';
 import { makeDemoServer, type DemoServer } from './demo-server.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -19,24 +19,46 @@ afterEach(async () => {
 });
 
 describe('demo server', () => {
-    it('keeps conversations in its data folder across restarts', async () => {
+    it('runs conversations and keeps them in its data folder across restarts', async () => {
         const dataDir = await makeTempDir();
         const first = await startServer({ dataDir });
-        const meta: ThreadMeta = { id: 't1', title: 'Hello', createdAt: 1, updatedAt: 1, turnCount: 0 };
-        await makeRemoteStore({ url: first.url(API_PATHS.threads) }).saveThreadMeta(meta);
+        const thread = (await openApp(first)).active!;
+        await thread.send('Hello');
+        await vi.waitFor(() => expect(thread.turns.map(getTurnText)).toEqual(['Hello', 'Hi from a']));
+        await vi.waitFor(() => expect(thread.isBusy).toBe(false));
         await first.demo.close();
 
-        const second = await startServer({ dataDir });
-        const threads = await makeRemoteStore({ url: second.url(API_PATHS.threads) }).listThreads();
-        expect(threads.map(thread => thread.title)).toEqual(['Hello']);
+        const vm = await openApp(await startServer({ dataDir }));
+        expect(vm.catalog.threads.map(meta => meta.title)).toEqual(['Hello']);
+        expect(vm.active!.turns.map(getTurnText)).toEqual(['Hello', 'Hi from a']);
     });
 
-    it('saves settings and refuses settings that are not an object', async () => {
-        const server = await startServer();
-        expect(await server.send('GET', API_PATHS.settings)).toEqual({ status: 200, body: {} });
-        await server.send('PUT', API_PATHS.settings, { body: { apiKind: 'openai' } });
-        expect(await server.send('GET', API_PATHS.settings)).toEqual({ status: 200, body: { apiKind: 'openai' } });
+    it('saves settings, offers their agents to open pages, and refuses other data', async () => {
+        const dataDir = await makeTempDir();
+        const server = await startServer({ dataDir });
+        const vm = await openApp(server);
+        expect(await server.send('GET', API_PATHS.settings)).toEqual({ status: 200, body: DEFAULT_SETTINGS });
+        const next = { ...DEFAULT_SETTINGS, harnesses: ['openai'] };
+        expect((await server.send('PUT', API_PATHS.settings, { body: next })).status).toBe(200);
+        await vi.waitFor(() => expect(vm.models.harnesses.map(harness => harness.id)).toEqual(['openai']));
         expect((await server.send('PUT', API_PATHS.settings, { body: [1] })).status).toBe(400);
+        await server.demo.close();
+        const restarted = await startServer({ dataDir });
+        expect((await restarted.send('GET', API_PATHS.settings)).body).toEqual(next);
+    });
+
+    it('Bug_2026_12_demoSettingsMigration retains the API and harnesses saved in the flat format', async () => {
+        const dataDir = await makeTempDir();
+        await writeFile(path.join(dataDir, 'settings.json'), JSON.stringify({
+            apiKind: 'openai', apiBaseUrl: 'http://localhost:8080/v1', apiKey: 'test-key', apiModel: 'local-model',
+            apiSubagents: false, hostedHarnesses: ['codex'],
+        }));
+        const server = await startServer({ dataDir });
+        expect((await server.send('GET', API_PATHS.settings)).body).toEqual({
+            harnesses: ['codex', 'openai'],
+            openai: { baseUrl: 'http://localhost:8080/v1', apiKey: 'test-key', model: 'local-model', subagents: false },
+            anthropic: DEFAULT_SETTINGS.anthropic,
+        });
     });
 
     it('refuses API requests from other sites and other host names', async () => {
@@ -50,66 +72,14 @@ describe('demo server', () => {
     it('Regression_2026_12_2: completes overlapping settings saves', async () => {
         const server = await startServer();
         const replies = await Promise.all(Array.from({ length: 8 }, (_, revision) =>
-            server.send('PUT', API_PATHS.settings, { body: { revision } })));
+            server.send('PUT', API_PATHS.settings, { body: { ...DEFAULT_SETTINGS, revision } })));
         expect(replies.map(reply => reply.status)).toEqual(Array(8).fill(200));
-        expect((await server.send('GET', API_PATHS.settings)).body).toEqual({ revision: expect.any(Number) });
+        expect((await server.send('GET', API_PATHS.settings)).body).toMatchObject({ revision: 7 });
     });
 
-    it('serves a working folder through the remote workspace routes', async () => {
+    it('serves its own pages only', async () => {
         const server = await startServer();
-        const route = (name: string) => `${API_PATHS.workspace}/${name}`;
-        const write = await server.send('POST', route('write-files'), {
-            body: { files: [{ path: 'notes/a.txt', content: 'alpha\nbeta' }, { path: 'b.md', content: '# Beta' }] },
-        });
-        expect(write.body).toEqual({ 'notes/a.txt': { ok: true }, 'b.md': { ok: true } });
-
-        const list = await server.send('POST', route('list-files'), { body: { prefix: 'notes/' } });
-        expect((list.body as { path: string }[]).map(file => file.path)).toEqual(['notes/a.txt']);
-        const read = await server.send('POST', route('read-files'), { body: { paths: ['notes/a.txt', 'nope'] } });
-        expect(read.body).toMatchObject({
-            'notes/a.txt': { content: 'alpha\nbeta', encoding: 'utf8' },
-            nope: { error: expect.any(String) },
-        });
-        const search = await server.send('POST', route('search'), { body: { query: 'BETA' } });
-        expect(search.body).toEqual([
-            { path: 'b.md', line: 1, column: 3, preview: '# Beta' },
-            { path: 'notes/a.txt', line: 2, column: 1, preview: 'beta' },
-        ]);
-        const pathSearch = await server.send('POST', route('search'), { body: { query: 'notes/' } });
-        expect(pathSearch.body).toEqual([{ path: 'notes/a.txt', line: 1, preview: 'notes/a.txt' }]);
-        expect(await server.send('GET', `${route('file')}?path=b.md`)).toEqual({ status: 200, body: '# Beta' });
-
-        await server.send('POST', route('delete-file'), { body: { path: 'b.md' } });
-        expect((await server.send('GET', `${route('file')}?path=b.md`)).status).toBe(404);
-    });
-
-    it('runs scripts in the working folder', async () => {
-        const server = await startServer();
-        const folder = await makeTempDir();
-        const run = await server.send('POST', `${API_PATHS.workspace}/run-script`, {
-            body: { code: 'const n: number = 6 * 7; console.log(n, process.cwd());', language: 'ts',
-                workingFolder: folder },
-        });
-        expect(run.body).toMatchObject({ ok: true, stdout: `42 ${folder}` });
-    });
-
-    it('tells the git branch of a working folder, if it has one', async () => {
-        const server = await startServer();
-        const repo = await makeTempDir();
-        await promisify(execFile)('git', ['init', '--initial-branch', 'feature/tips'], { cwd: repo });
-        const branch = (workingFolder: string) =>
-            server.send('POST', `${API_PATHS.workspace}/branch`, { body: { workingFolder } });
-        expect(await branch(repo)).toEqual({ status: 200, body: { branch: 'feature/tips' } });
-        expect(await branch(await makeTempDir())).toEqual({ status: 200, body: {} });
-    });
-
-    it('hosts its harnesses over a WebSocket, for its own pages only', async () => {
-        const server = await startServer({ harnesses: [makeFakeHarness('claude-code')] });
-        const wsUrl = server.url(API_PATHS.harnesses).replace(/^http/, 'ws');
-        const [harness] = makeRemoteHarnesses({ url: wsUrl, harnesses: [{ id: 'claude-code' }] });
-        expect(await harness.listModels?.()).toEqual([{ id: 'fake-model' }]);
-
-        const foreign = new WebSocket(wsUrl, { origin: 'https://evil.example' });
+        const foreign = new WebSocket(server.socketUrl, { origin: 'https://evil.example' });
         await expect(new Promise((resolve, reject) => {
             foreign.on('open', resolve);
             foreign.on('error', reject);
@@ -120,22 +90,22 @@ describe('demo server', () => {
 interface TestServer {
     demo: DemoServer;
     port: number;
-    url(pathname: string): string;
+    socketUrl: string;
     /** Sends a request with exact headers (which `fetch` won't let us set) and parses JSON replies. */
     send(method: string, pathname: string, options?: { body?: unknown; headers?: Record<string, string> })
         : Promise<{ status: number; body: unknown }>;
 }
 
-async function startServer(options: { dataDir?: string; harnesses?: AgentHarness[] } = {}): Promise<TestServer> {
-    const demo = makeDemoServer({
+async function startServer(options: { dataDir?: string } = {}): Promise<TestServer> {
+    const demo = await makeDemoServer({
         dataDir: options.dataDir ?? await makeTempDir(),
         defaultFolder: await makeTempDir(),
-        harnesses: options.harnesses ?? [],
+        cliHarnesses: CLI_HARNESSES.map(harness => makeFakeHarness(harness.id)),
     });
     await new Promise<void>(resolve => demo.server.listen(0, '127.0.0.1', resolve));
     cleanups.push(() => demo.server.listening ? demo.close() : Promise.resolve());
     const port = (demo.server.address() as AddressInfo).port;
-    return { demo, port, url: pathname => `http://127.0.0.1:${port}${pathname}`, send };
+    return { demo, port, socketUrl: `ws://127.0.0.1:${port}${API_PATHS.engine}`, send };
 
     function send(method: string, pathname: string, sendOptions: { body?: unknown; headers?: Record<string, string> } = {})
         : Promise<{ status: number; body: unknown }> {
@@ -156,6 +126,15 @@ async function startServer(options: { dataDir?: string; harnesses?: AgentHarness
     }
 }
 
+/** Opens an app as the page does. */
+async function openApp(server: TestServer): Promise<ArcViewModel> {
+    const engine = await connectEngine({ url: server.socketUrl });
+    cleanups.push(() => engine.dispose());
+    const vm = new ArcViewModel({ engine, tabStorage: makeMemorySettingsStorage() });
+    await vm.init();
+    return vm;
+}
+
 async function makeTempDir(): Promise<string> {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'arc-demo-test-'));
     cleanups.push(() => rm(dir, { recursive: true, force: true }));
@@ -165,7 +144,10 @@ async function makeTempDir(): Promise<string> {
 function makeFakeHarness(id: string): AgentHarness {
     return {
         id,
-        listModels: async () => [{ id: 'fake-model' }],
-        openSession: () => ({ run: async function* () {} }),
+        openSession: () => ({
+            async *run() {
+                yield { kind: 'content', text: 'Hi from a' };
+            },
+        }),
     };
 }

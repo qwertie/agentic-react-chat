@@ -74,7 +74,9 @@ export class ArcViewModel {
         threads: {} as Readonly<Record<string, ThreadViewModel>>,
     });
     private readonly tabSettings: SettingsStore;
-    private readonly unsubscribe: () => void;
+    private readonly listener = (event: EngineEvent) => this.handleEvent(event);
+    private unsubscribe: () => void;
+    private lifecycleVersion = 0;
 
     constructor(protected readonly options: ArcViewModelOptions) {
         this.engine = options.engine ?? new LocalEngine(options);
@@ -86,13 +88,18 @@ export class ArcViewModel {
         this.terminals = options.terminals;
         this.windowSize = options.windowSize ?? DEFAULT_WINDOW_SIZE;
         this.tabSettings = new SettingsStore(options.tabStorage ?? makeLocalSettingsStorage('arc.tab', 'session'));
-        this.unsubscribe = this.engine.subscribe(event => this.handleEvent(event));
+        this.unsubscribe = this.engine.subscribe(this.listener);
     }
 
     /** Loads settings, models and conversations, and selects the conversation that this tab (or
      *  else any tab) selected last, else the latest, else a new one. */
     async init(): Promise<void> {
+        const version = ++this.lifecycleVersion;
+        this.unsubscribe = this.engine.subscribe(this.listener);
         await Promise.all([this.engine.init(), this.tabSettings.load()]);
+        if (version !== this.lifecycleVersion) {
+            return;
+        }
         const last = this.tabSettings.get('activeThread', '') || this.settings.get('activeThread', '');
         const id = last && this.catalog.threads.some(meta => meta.id === last) ? last : this.catalog.threads[0]?.id;
         if (id !== undefined) {
@@ -102,10 +109,16 @@ export class ArcViewModel {
         }
     }
 
-    /** Ends the engine too. */
+    /** Ends the engine too, unless it was given (`ArcViewModelOptions.engine`). */
     async dispose(): Promise<void> {
+        const version = ++this.lifecycleVersion;
         this.unsubscribe();
-        await this.engine.dispose();
+        this.engine.setShown(this, undefined);
+        // React StrictMode immediately initializes the same view again.
+        await Promise.resolve();
+        if (!this.options.engine && version === this.lifecycleVersion) {
+            await this.engine.dispose();
+        }
     }
 
     // ---- Settings ----
@@ -254,10 +267,12 @@ export class ArcViewModel {
         if (this.engine.getActivity(id)?.isBusy) {
             return;
         }
-        this.forget(id);
         await this.engine.deleteThread(id);
-        if (this.state.activeId === id) {
-            await this.selectNext();
+        if (!this.catalog.getMeta(id)) {
+            this.forget(id);
+            if (this.state.activeId === id) {
+                await this.selectNext();
+            }
         }
     }
 
@@ -311,14 +326,23 @@ export class ArcViewModel {
         const meta = this.catalog.getMeta(id);
         const isEmpty = meta && isEmptyThread(meta) && !this.engine.getActivity(id)?.isBusy
             && !this.catalog.isUnlisted(id) && id !== this.state.activeId;
-        // Deleting removes it from memory before awaiting anything, so the user can't return to it
-        // and start using it while it is deleted
         if (isEmpty) {
             await this.deleteThread(id);
         }
     }
 
     private handleEvent(event: EngineEvent): void {
+        if (event.kind === 'reconnected') {
+            for (const loaded of Object.values(this.state.threads)) {
+                void loaded.reload().catch(() => undefined);
+            }
+            this.engine.setShown(this, this.state.activeId);
+        } else if ('threadId' in event) {
+            this.handleThreadEvent(event);
+        }
+    }
+
+    private handleThreadEvent(event: Extract<EngineEvent, { threadId: string }>): void {
         const thread = this.state.threads[event.threadId];
         if (event.kind === 'turn') {
             thread?.syncTurn(event.turn, event.isOld);
@@ -326,8 +350,9 @@ export class ArcViewModel {
             thread?.removeTurns(event.turnId);
         } else if (event.kind === 'openPane') {
             thread?.panes.open(event.pane);
-        } else if (thread) {
-            // Deleted by another viewer, as `deleteThread` forgets it first
+        } else if (event.kind === 'annotations') {
+            thread?.receiveAnnotations(event.annotations);
+        } else if (event.kind === 'threadDeleted' && thread) {
             this.forget(event.threadId);
             if (this.state.activeId === event.threadId) {
                 void this.selectNext().catch(() => undefined);

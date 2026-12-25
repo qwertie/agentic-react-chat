@@ -1,5 +1,7 @@
-import type { SettingsStore } from '../store/settings-store.js';
-import type { ChatTurn, ImageAttachment, Pane, QueuedFollowup, RunSettings, ThreadWindow } from '../types.js';
+import type { SettingsStore, SettingValue } from '../store/settings-store.js';
+import type {
+    ChatTurn, ImageAttachment, Pane, QueuedFollowup, RunSettings, ThreadAnnotations, ThreadMeta, ThreadWindow,
+} from '../types.js';
 import type { ModelCatalog } from './ModelCatalog.js';
 import type { ThreadCatalog } from './ThreadCatalog.js';
 
@@ -25,8 +27,20 @@ export type EngineEvent =
     /** The turn `turnId` and all later ones were removed. */
     | { kind: 'turnsRemoved'; threadId: string; turnId: string }
     | { kind: 'threadDeleted'; threadId: string }
+    /** Metadata was added or changed. */
+    | { kind: 'thread'; threadId: string; meta: ThreadMeta }
+    /** What the agent is doing changed (`ArcEngine.getActivity`). */
+    | { kind: 'activity'; threadId: string; activity?: ThreadActivity }
+    /** Another viewer (`source`) changed the annotations. */
+    | { kind: 'annotations'; threadId: string; annotations: ThreadAnnotations; source?: object }
+    /** A setting was set. */
+    | { kind: 'setting'; key: string; value: SettingValue }
+    /** `ModelCatalog.setHarnesses` was called. */
+    | { kind: 'harnesses' }
     /** A tool wants to show something beside the conversation. */
-    | { kind: 'openPane'; threadId: string; pane: Pane };
+    | { kind: 'openPane'; threadId: string; pane: Pane }
+    /** Events may have been missed, as the connection to a backend was lost for a while. */
+    | { kind: 'reconnected' };
 
 /** Keeps conversations and runs their agents, for any number of viewers such as an `ArcViewModel`.
  *  `LocalEngine` does this itself; `RemoteEngine` has a backend do it. */
@@ -50,7 +64,8 @@ export interface ArcEngine {
     /** Tells which conversation `viewer` shows, so that it isn't marked unread. */
     setShown(viewer: object, threadId: string | undefined): void;
 
-    /** Sends a message and runs the agent, or queues the message if the agent is busy. */
+    /** Sends a message and runs the agent, or queues the message if the agent is busy. Resolves when
+     *  the agent stops, or once it runs if that is elsewhere. */
     send(threadId: string, message: UserMessage, settings: RunSettings, mode: FollowupMode): Promise<void>;
     /** Delivers the queued follow-ups, or else continues a run that was cut off. */
     resume(threadId: string, settings: RunSettings): Promise<void>;
@@ -71,7 +86,7 @@ export interface ArcEngine {
     /** Delivers a queued follow-up at once, cutting short the response or tool calls in progress. */
     interruptWithFollowup(threadId: string, followupId: string): void;
     /** Removes a queued follow-up and returns it, e.g. to edit it. */
-    removeFollowup(threadId: string, followupId: string): QueuedFollowup | undefined;
+    removeFollowup(threadId: string, followupId: string): Promise<QueuedFollowup | undefined>;
     /** Deletes a conversation with its subagents' conversations, unless its agent is busy. */
     deleteThread(threadId: string): Promise<void>;
 }

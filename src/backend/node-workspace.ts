@@ -4,17 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import type { RemoteScriptResult, WorkspaceFileEntry, WorkspaceSearchHit } from 'agentic-react-chat';
-
-import { getDisconnectSignal, getUrl, readJson, type Router, sendJson, serveFile } from './http.js';
-
-/** Options for `addWorkspaceRoutes`. */
-export interface WorkspaceRouteOptions {
-    /** Folder of requests that name no working folder. */
-    defaultFolder: string;
-    /** Path of the routes (default: `/api/agent`, as in Strataq's server). */
-    basePath?: string;
-}
+import type { RemoteScriptResult, RemoteWorkspaceTransport } from '../plugins/remote-workspace.js';
+import type { WorkspaceFileEntry, WorkspaceSearchHit } from '../types.js';
 
 /** Folders that listings and searches skip. */
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'target', '.next', '__pycache__']);
@@ -23,106 +14,65 @@ const MAX_SEARCH_HITS = 200;
 const MAX_SEARCH_FILE_BYTES = 512 * 1024;
 const MAX_READ_FILE_BYTES = 16 * 1024 * 1024;
 const MAX_SCRIPT_OUTPUT_BYTES = 2 * 1024 * 1024;
+const DEFAULT_SCRIPT_TIMEOUT_MS = 30_000;
+const MAX_SCRIPT_TIMEOUT_MS = 300_000;
 
 type ReadResult = { content: string; encoding?: 'utf8' | 'base64'; error?: string };
-type WriteItem = { path: string; content: string; encoding?: 'utf8' | 'base64' };
 
-/** Adds the routes that `makeRemoteWorkspacePlugin` calls under its `baseUrl`, with the same paths
- *  and bodies as Strataq's server (plus `/branch`, which it lacks), serving real folders of this
- *  computer. Relative paths resolve in the request's working folder; absolute paths are allowed,
- *  since the agents that use these routes can already run any command. So check that requests
- *  come from a trusted page first. */
-export function addWorkspaceRoutes(router: Router, options: WorkspaceRouteOptions): void {
-    const base = options.basePath ?? '/api/agent';
-
-    router.add('POST', `${base}/list-files`, async (req, res) => {
-        const body = await readJson<{ workingFolder?: string; prefix?: string }>(req);
-        const root = getFolder(body.workingFolder);
-        const prefix = (body.prefix ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
-        const files: WorkspaceFileEntry[] = [];
-        for await (const file of walkFiles(root)) {
-            if (file.path.startsWith(prefix)) {
-                files.push({ path: file.path, size: file.size, updatedAt: file.updatedAt });
+/** Makes the transport of a `makeRemoteWorkspacePlugin` whose folders are this computer's.
+ *  Relative paths resolve in the call's working folder, or in `defaultFolder` if it names none.
+ *  Absolute paths are allowed too, since an agent that can run scripts can use any file. */
+export function makeNodeWorkspace(options: { defaultFolder: string }): RemoteWorkspaceTransport {
+    return {
+        async listFiles(prefix = '', workingFolder) {
+            const start = prefix.replace(/\\/g, '/').replace(/^\/+/, '');
+            const files: WorkspaceFileEntry[] = [];
+            for await (const file of walkFiles(getFolder(workingFolder))) {
+                if (file.path.startsWith(start)) {
+                    files.push({ path: file.path, size: file.size, updatedAt: file.updatedAt });
+                }
+                if (files.length >= MAX_LIST_ENTRIES) {
+                    break;
+                }
             }
-            if (files.length >= MAX_LIST_ENTRIES) {
-                break;
+            return files;
+        },
+        async readFiles(paths, workingFolder) {
+            const files: Record<string, ReadResult> = {};
+            for (const file of paths) {
+                files[file] = await readWorkspaceFile(path.resolve(getFolder(workingFolder), file))
+                    .catch(error => ({ content: '', error: (error as Error).message }));
             }
-        }
-        sendJson(res, 200, files);
-    });
-
-    router.add('POST', `${base}/read-files`, async (req, res) => {
-        const body = await readJson<{ workingFolder?: string; paths?: unknown }>(req);
-        if (!Array.isArray(body.paths) || !body.paths.every(item => typeof item === 'string')) {
-            throw new RangeError('paths must be an array of strings.');
-        }
-        const files: Record<string, ReadResult> = {};
-        for (const file of body.paths as string[]) {
-            files[file] = await readWorkspaceFile(resolvePath(body.workingFolder, file))
-                .catch(error => ({ content: '', error: (error as Error).message }));
-        }
-        sendJson(res, 200, files);
-    });
-
-    router.add('POST', `${base}/write-files`, async (req, res) => {
-        const body = await readJson<{ workingFolder?: string; files?: WriteItem[] }>(req);
-        if (!Array.isArray(body.files)
-            || !body.files.every(file => typeof file?.path === 'string' && typeof file.content === 'string')) {
-            throw new RangeError('files must be an array of { path, content }.');
-        }
-        const results: Record<string, { ok: boolean; error?: string }> = {};
-        for (const file of body.files) {
-            const full = resolvePath(body.workingFolder, file.path);
-            try {
-                await mkdir(path.dirname(full), { recursive: true });
-                await writeFile(full, file.encoding === 'base64' ? Buffer.from(file.content, 'base64') : file.content);
-                results[file.path] = { ok: true };
-            } catch (error) {
-                results[file.path] = { ok: false, error: (error as Error).message };
+            return files;
+        },
+        async writeFiles(files, workingFolder) {
+            const results: Record<string, { ok: boolean; error?: string }> = {};
+            for (const { path: name, content, encoding } of files) {
+                const full = path.resolve(getFolder(workingFolder), name);
+                try {
+                    await mkdir(path.dirname(full), { recursive: true });
+                    await writeFile(full, encoding === 'base64' ? Buffer.from(content, 'base64') : content);
+                    results[name] = { ok: true };
+                } catch (error) {
+                    results[name] = { ok: false, error: (error as Error).message };
+                }
             }
-        }
-        sendJson(res, 200, results);
-    });
+            return results;
+        },
+        deleteFile: (file, workingFolder) => unlink(path.resolve(getFolder(workingFolder), file)),
+        async searchWorkspace(query, workingFolder) {
+            return query.trim() ? searchFolder(getFolder(workingFolder), query.trim()) : [];
+        },
+        getBranch: workingFolder => getGitBranch(getFolder(workingFolder)),
+        runScript({ code, language, workingFolder, timeoutMs = DEFAULT_SCRIPT_TIMEOUT_MS, signal }) {
+            const timeout = Math.min(Math.max(1000, timeoutMs), MAX_SCRIPT_TIMEOUT_MS);
+            return runNodeScript(code, language === 'ts' ? 'mts' : 'mjs', getFolder(workingFolder), timeout, signal);
+        },
+    };
 
-    router.add('POST', `${base}/delete-file`, async (req, res) => {
-        const body = await readJson<{ workingFolder?: string; path?: string }>(req);
-        await unlink(resolvePath(body.workingFolder, requireString(body.path, 'path')));
-        sendJson(res, 200, { ok: true });
-    });
-
-    router.add('POST', `${base}/search`, async (req, res) => {
-        const body = await readJson<{ workingFolder?: string; query?: string }>(req);
-        const query = (body.query ?? '').trim();
-        sendJson(res, 200, query ? await searchFolder(getFolder(body.workingFolder), query) : []);
-    });
-
-    router.add('GET', `${base}/file`, async (req, res) => {
-        const params = getUrl(req).searchParams;
-        const file = requireString(params.get('path'), 'path');
-        await serveFile(res, resolvePath(params.get('folder') ?? undefined, file));
-    });
-
-    router.add('POST', `${base}/branch`, async (req, res) => {
-        const body = await readJson<{ workingFolder?: string }>(req);
-        sendJson(res, 200, { branch: await getGitBranch(getFolder(body.workingFolder)) });
-    });
-
-    router.add('POST', `${base}/run-script`, async (req, res) => {
-        const body = await readJson<{ code?: string; language?: 'js' | 'ts'; workingFolder?: string;
-            timeoutMs?: number }>(req);
-        const code = requireString(body.code?.trim() && body.code, 'code');
-        const timeoutMs = Math.min(Math.max(1000, body.timeoutMs ?? 30_000), 300_000);
-        sendJson(res, 200, await runNodeScript(code, body.language === 'ts' ? 'mts' : 'mjs',
-            getFolder(body.workingFolder), timeoutMs, getDisconnectSignal(res)));
-    });
-
-    // Every route finds its folder the same way, so a file the agent saves is where a preview looks
+    // Every method finds its folder the same way, so a file the agent saves is where a preview looks
     function getFolder(folder: string | undefined): string {
         return path.resolve(folder?.trim() ? folder : options.defaultFolder);
-    }
-
-    function resolvePath(folder: string | undefined, target: string): string {
-        return path.resolve(getFolder(folder), target);
     }
 }
 
@@ -199,9 +149,9 @@ async function* walkFiles(root: string, dir = root): AsyncGenerator<{ path: stri
 /** Runs `code` with this server's Node in `cwd`, stopping it after `timeoutMs` or when `signal`
  *  aborts. */
 async function runNodeScript(code: string, ext: 'mjs' | 'mts', cwd: string, timeoutMs: number,
-    signal: AbortSignal): Promise<RemoteScriptResult> {
+    signal?: AbortSignal): Promise<RemoteScriptResult> {
     const started = Date.now();
-    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'arc-demo-script-'));
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'arc-script-'));
     const scriptPath = path.join(tmpDir, `script.${ext}`);
     await writeFile(scriptPath, code, 'utf8');
     try {
@@ -211,7 +161,11 @@ async function runNodeScript(code: string, ext: 'mjs' | 'mts', cwd: string, time
             const stderr = makeCappedCollector(MAX_SCRIPT_OUTPUT_BYTES);
             let stopReason: string | undefined;
             const timer = setTimeout(() => stop(`Timed out after ${timeoutMs} ms.`), timeoutMs);
-            signal.addEventListener('abort', () => stop('Cancelled.'), { once: true });
+            const cancel = () => stop('Cancelled.');
+            signal?.addEventListener('abort', cancel, { once: true });
+            if (signal?.aborted) {
+                cancel();
+            }
             child.stdout.on('data', stdout.push);
             child.stderr.on('data', stderr.push);
             child.on('error', error => finish(null, error.message));
@@ -225,6 +179,7 @@ async function runNodeScript(code: string, ext: 'mjs' | 'mts', cwd: string, time
 
             function finish(exitCode: number | null, error: string | undefined) {
                 clearTimeout(timer);
+                signal?.removeEventListener('abort', cancel);
                 const ok = exitCode === 0 && !error;
                 const errText = stderr.finish();
                 resolve({
@@ -259,11 +214,4 @@ function makeCappedCollector(limitBytes: number) {
             return truncated ? `${text}\n[output truncated after ${limitBytes >> 20} MiB]` : text;
         },
     };
-}
-
-function requireString(value: unknown, name: string): string {
-    if (typeof value !== 'string' || !value) {
-        throw new RangeError(`${name} is required.`);
-    }
-    return value;
 }

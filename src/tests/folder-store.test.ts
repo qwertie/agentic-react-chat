@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import { makeDiskFiles } from '../harness-node/index.js';
+import { makeDiskFiles } from '../backend/index.js';
 import { makeFolderStore } from '../store/folder-store.js';
 import { makeIndexedDBFiles } from '../store/indexeddb-store.js';
 import { concatBytes, makeMemoryFiles, type StoreFiles } from '../store/store-files.js';

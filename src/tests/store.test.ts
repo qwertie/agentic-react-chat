@@ -4,10 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { makeFileStore } from '../harness-node/index.js';
+import { makeFileStore } from '../backend/index.js';
 import { makeIndexedDBStore } from '../store/indexeddb-store.js';
 import { makeMemoryStore } from '../store/memory-store.js';
-import { makeRemoteStore, serveThreadStore } from '../store/remote-store.js';
 import { findSearchMatches, searchThreadList } from '../store/thread-search.js';
 import { getTurnText } from '../turns.js';
 import type { ChatTurn, ThreadMeta, ThreadStore } from '../types.js';
@@ -25,7 +24,6 @@ describe.each([
         create: async () => makeIndexedDBStore(`test-db-${Date.now()}-${Math.random().toString(36).slice(2)}`),
     },
     { name: 'file store', create: async () => makeFileStore(await makeTempDir()) },
-    { name: 'remote store', create: async () => makeRemoteStore(makeLoopbackFetch(makeMemoryStore())) },
 ])('$name', ({ create }) => {
     it('sorts threads, paginates windows, searches history, truncates, and deletes', async () => {
         const store: ThreadStore = await create();
@@ -136,40 +134,10 @@ describe.each([
     });
 });
 
-describe('serveThreadStore', () => {
-    it('rejects methods that are not ThreadStore methods', async () => {
-        const store = makeMemoryStore();
-        for (const method of ['constructor', 'toString', '__proto__', 'close']) {
-            await expect(serveThreadStore(store, { method, args: [] })).rejects.toThrow(/method/);
-        }
-        await expect(serveThreadStore(store, { method: 'listThreads', args: 'x' })).rejects.toThrow(/args/);
-    });
-
-    it('turns HTTP errors into rejections that carry the server message', async () => {
-        const store = makeRemoteStore({
-            url: 'http://server/store',
-            fetch: async () => new Response('no such thread', { status: 404 }),
-        });
-        await expect(store.listThreads()).rejects.toThrow(/404.*no such thread/);
-    });
-});
-
 async function makeTempDir(): Promise<string> {
     const dir = await mkdtemp(join(tmpdir(), 'arc-store-'));
     tempDirs.push(dir);
     return dir;
-}
-
-/** Makes remote store options whose `fetch` serves requests from `store` in-process, through JSON
- *  (as a real server would). */
-function makeLoopbackFetch(store: ThreadStore): { url: string; fetch: typeof fetch } {
-    return {
-        url: 'http://server/store',
-        fetch: async (_url, init) => {
-            const response = await serveThreadStore(store, JSON.parse(String(init?.body)));
-            return new Response(JSON.stringify(response), { headers: { 'Content-Type': 'application/json' } });
-        },
-    };
 }
 
 function makeMeta(id: string): ThreadMeta {
