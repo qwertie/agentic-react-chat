@@ -1,3 +1,4 @@
+import { getToolCalls, getTurnText } from '../turns.js';
 import type { ChatTurn, ImageAttachment } from '../types.js';
 
 const MAX_TRANSCRIPT_FIELD = 2000;
@@ -20,7 +21,7 @@ export function planHarnessInput(seenTurnIds: readonly string[], history: readon
     const missed = unseen.slice(0, firstNew);
     const messages = unseen.slice(firstNew);
     // Retrying a failed turn sends no new message
-    const newText = messages.map(turn => turn.content).join('\n\n') || 'Please continue.';
+    const newText = messages.map(getTurnText).join('\n\n') || 'Please continue.';
     const text = missed.length === 0 ? newText : [
         'Another agent handled these turns of the conversation without you. Here they are as plain text '
             + '(its reasoning and full tool output are not available):',
@@ -34,13 +35,13 @@ function formatTranscript(turns: readonly ChatTurn[]): string {
     return turns.map(turn => {
         if (turn.role === 'user') {
             const pictures = turn.pictures?.length ? ` [${turn.pictures.length} picture(s)]` : '';
-            return `${turn.sender === 'harness' ? 'Harness' : 'User'}: ${turn.content}${pictures}`;
+            return `${turn.sender === 'harness' ? 'Harness' : 'User'}: ${getTurnText(turn)}${pictures}`;
         }
-        const calls = (turn.toolCalls ?? []).map(call => (
+        const calls = getToolCalls(turn).map(call => (
             `[Tool ${call.name}(${truncate(JSON.stringify(call.arguments))}) returned: `
                 + `${truncate(call.result?.text ?? '(no result)')}]`
         ));
-        return [...calls, `Assistant: ${turn.content}`].join('\n');
+        return [...calls, `Assistant: ${getTurnText(turn)}`].join('\n');
     }).join('\n\n');
 }
 

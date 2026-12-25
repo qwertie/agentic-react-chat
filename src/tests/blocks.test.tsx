@@ -7,7 +7,7 @@ import {
     decomposeTurns, makeTurnsDecomposer, type TurnBlock, type TurnDecompositionContext,
 } from '../output/turn-blocks.js';
 import { makeEmptyAnnotations } from '../store/memory-store.js';
-import type { ChatTurn } from '../types.js';
+import type { ChatTurn, TurnPart } from '../types.js';
 import { BlockList, type Block, type BlockListHandle, type BlockPlugins } from '../widgets/BlockList.js';
 
 afterEach(() => {
@@ -112,10 +112,14 @@ describe('BlockList', () => {
 });
 
 describe('decomposeTurns', () => {
+    const THINK_AND_LOOK: TurnPart[] = [
+        { kind: 'reasoning', text: 'Think' }, { kind: 'tool', call: { id: 'c1', name: 'look', arguments: {} } },
+    ];
+
     it('decomposes user and assistant turns, with a handoff divider where the model changed', () => {
         const turns: ChatTurn[] = [
             makeTurn('u1', 'user', { harness: 'h', model: 'a' }),
-            makeTurn('a1', 'assistant', { content: 'Hi', parts: [{ kind: 'content', start: 0, end: 2 }] }),
+            makeTurn('a1', 'assistant', { parts: [{ kind: 'text', text: 'Hi' }] }),
             makeTurn('u2', 'user', { harness: 'h', model: 'b' }),
         ];
         const blocks = decomposeTurns(makeContext(turns));
@@ -127,13 +131,10 @@ describe('decomposeTurns', () => {
 
     it('groups finished work under "work", expanded only if a member was expanded', () => {
         const turn = makeTurn('a1', 'assistant', {
-            reasoning: 'Think',
-            content: 'Done',
-            toolCalls: [{ id: 'c1', name: 'look', arguments: {}, result: { ok: true, text: 'ok' } }],
             parts: [
-                { kind: 'reasoning', start: 0, end: 5 },
-                { kind: 'toolCalls', index: 0 },
-                { kind: 'content', start: 0, end: 4 },
+                { kind: 'reasoning', text: 'Think' },
+                { kind: 'tool', call: { id: 'c1', name: 'look', arguments: {}, result: { ok: true, text: 'ok' } } },
+                { kind: 'text', text: 'Done' },
             ],
         });
         const collapsed = decomposeTurns(makeContext([turn]));
@@ -149,9 +150,7 @@ describe('decomposeTurns', () => {
     it('offers to retry only the last failed turn, and marks only it as streaming', () => {
         const turns = [
             makeTurn('a1', 'assistant', { error: 'boom' }),
-            makeTurn('a2', 'assistant', {
-                error: 'boom', content: 'x', parts: [{ kind: 'content', start: 0, end: 1 }],
-            }),
+            makeTurn('a2', 'assistant', { error: 'boom', parts: [{ kind: 'text', text: 'x' }] }),
         ];
         const blocks = decomposeTurns({ ...makeContext(turns), isStreaming: true });
         expect(blocks.filter(block => block.kind === 'error').map(block => block.canRetry)).toEqual([false, true]);
@@ -160,14 +159,14 @@ describe('decomposeTurns', () => {
 
     it('reuses the blocks of each turn whose inputs did not change', () => {
         const u1 = makeTurn('u1', 'user');
-        const a1 = makeTurn('a1', 'assistant', { content: 'Hi', parts: [{ kind: 'content', start: 0, end: 2 }] });
-        const a2 = makeTurn('a2', 'assistant', { content: 'Yo', parts: [{ kind: 'content', start: 0, end: 2 }] });
+        const a1 = makeTurn('a1', 'assistant', { parts: [{ kind: 'text', text: 'Hi' }] });
+        const a2 = makeTurn('a2', 'assistant', { parts: [{ kind: 'text', text: 'Yo' }] });
         const decompose = makeTurnsDecomposer();
         const first = decompose({ ...makeContext([u1, a1, a2]), isStreaming: true });
         const findBlock = (blocks: readonly TurnBlock[], id: string) => blocks.find(block => block.turn.id === id);
 
         // The last turn changes as it streams; the others keep their blocks
-        const a2More = { ...a2, content: 'Yo!', parts: [{ kind: 'content' as const, start: 0, end: 3 }] };
+        const a2More = { ...a2, parts: [{ kind: 'text' as const, text: 'Yo!' }] };
         const second = decompose({ ...makeContext([u1, a1, a2More]), isStreaming: true });
         expect(findBlock(second, 'a1')).toBe(findBlock(first, 'a1'));
         expect(findBlock(second, 'a2')).not.toBe(findBlock(first, 'a2'));
@@ -184,8 +183,7 @@ describe('decomposeTurns', () => {
 
     it('Regression_2026_12_annotation_prefixes: refreshes each turn whose annotation key matches', () => {
         const turns = ['a', 'a:tool'].map(id => makeTurn(id, 'assistant', {
-            reasoning: 'Think',
-            toolCalls: [{ id: 'c1', name: 'look', arguments: {} }],
+            parts: THINK_AND_LOOK,
         }));
         const decompose = makeTurnsDecomposer();
         const context = makeContext(turns);
@@ -198,7 +196,7 @@ describe('decomposeTurns', () => {
 
     it('Regression_2026_12_annotation_paging: tracks annotations before their turns are loaded', () => {
         const earlier = makeTurn('earlier', 'assistant', {
-            reasoning: 'Think', toolCalls: [{ id: 'c1', name: 'look', arguments: {} }],
+            parts: THINK_AND_LOOK,
         });
         const latest = makeTurn('latest', 'user');
         const context = { ...makeContext([latest]), annotations: {
@@ -236,6 +234,6 @@ describe('decomposeTurns', () => {
     }
 
     function makeTurn(id: string, role: ChatTurn['role'], fields: Partial<ChatTurn> = {}): ChatTurn {
-        return { id, role, content: '', createdAt: 0, completedAt: 1, ...fields };
+        return { id, role, parts: [], createdAt: 0, completedAt: 1, ...fields };
     }
 });

@@ -115,10 +115,14 @@ export interface TurnMetrics {
     contextTokens?: number;
 }
 
-/** Position of streamed text or a generated item within an assistant turn. */
+/** A block of a turn: a stretch of text (Markdown) or reasoning, a tool call with its result, a
+ *  question of the agent, or HTML that a tool emitted. */
 export type TurnPart = (
-    | { kind: 'content' | 'reasoning'; start: number; end: number }
-    | { kind: 'toolCalls' | 'questions' | 'htmlLinks' | 'inlineHtml'; index: number }
+    | { kind: 'text' | 'reasoning'; text: string }
+    | { kind: 'tool'; call: ToolCallRecord }
+    | { kind: 'question'; question: QuestionRecord }
+    | { kind: 'html-link'; link: HtmlFileLink }
+    | { kind: 'inline-html'; html: InlineHtmlBlock }
 ) & {
     /** Unix ms when the part began. */
     at?: number;
@@ -131,22 +135,11 @@ export interface ChatTurn {
     /** Who wrote a user turn: the user (default), or the harness, e.g. a notice that a background
      *  subagent finished, which woke the agent. */
     sender?: 'user' | 'harness';
-    /** Display order for turns recorded by timeline-aware clients. */
-    parts?: TurnPart[];
-    /** Raw text or Markdown content. */
-    content: string;
-    /** Reasoning / thinking text streamed by the model. */
-    reasoning?: string;
-    /** Pictures sent by the user or emitted by the assistant. */
+    /** What the turn consists of, in order; replaced (not changed in place) as it grows. A user
+     *  turn has one text part. `turns.ts` has helpers to read it, e.g. `getTurnText`. */
+    parts: readonly TurnPart[];
+    /** Pictures sent by the user. */
     pictures?: ImageAttachment[];
-    /** Tool calls made during this assistant turn (and their results). */
-    toolCalls?: ToolCallRecord[];
-    /** Questions posed by the agent during this turn. */
-    questions?: QuestionRecord[];
-    /** Durable HTML sidebar links emitted during this turn. */
-    htmlLinks?: HtmlFileLink[];
-    /** Inline HTML blocks emitted during this turn. */
-    inlineHtml?: InlineHtmlBlock[];
     /** `AgentHarness.id`, model and effort level captured when this turn was submitted. */
     harness?: string;
     model?: string;
@@ -648,7 +641,7 @@ export interface MarkdownRenderers {
     inlineHtml?(props: { html: string }, fallback: () => ReactNode): ReactNode;
 }
 
-/** A mark on a range of a turn's text (`ChatTurn.content`), which `MarkdownView` draws over
+/** A mark on a range of a turn's text (`getTurnText`), which `MarkdownView` draws over
  *  exactly that range of the Markdown, e.g. a highlight of a repeated phrase, or a footnote after
  *  a sentence. Overlapping decorations nest, so a later one is drawn inside an earlier one. */
 export interface TextDecoration {

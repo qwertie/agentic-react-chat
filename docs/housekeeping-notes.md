@@ -7,7 +7,7 @@ decorations it draws with (`TranscriptDecorator`, `TextDecoration`), and `transc
 
 - The plugin is optional (on by default in `AgentChat`), and the rest of the library doesn't know
   about it: any `ToolPlugin` can `decorateTranscript`, returning `TextDecoration`s (ranges of
-  `ChatTurn.content`), which `MarkdownView` draws over exactly their range of the Markdown source.
+  `getTurnText`), which `MarkdownView` draws over exactly their range of the Markdown source.
   The repeat detector uses the same mechanism.
 - Marks are derived from the turns on every render and never stored, so offsets into the
   (immutable) turn text are safe; footnotes are inserted only when drawing. The only state is in

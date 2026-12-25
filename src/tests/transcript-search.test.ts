@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { findClosestInTranscript, findInText, findInTranscript } from '../core/transcript-search.js';
+import { getTurnText } from '../turns.js';
 import type { ChatTurn } from '../types.js';
+import { makeTextTurn } from './turn-helpers.js';
 
 describe('findInTranscript', () => {
     const turns = [
@@ -20,7 +22,8 @@ describe('findInTranscript', () => {
         expect(matches.every(match => match.isExact)).toBe(true);
 
         const assistant = findInTranscript(turns, 'add a dark mode toggle', { before, roles: ['assistant'] });
-        expect(assistant.map(match => match.start)).toEqual([turns[1].content.indexOf('add a dark mode toggle test')]);
+        expect(assistant.map(match => match.start))
+            .toEqual([getTurnText(turns[1]).indexOf('add a dark mode toggle test')]);
     });
 
     it('ignores case, spacing, quote styles and Markdown markers only when nothing matches exactly', () => {
@@ -79,9 +82,9 @@ describe('findClosestInTranscript', () => {
 });
 
 function turn(id: string, content: string, role: ChatTurn['role'] = 'assistant'): ChatTurn {
-    return { id, role, content, createdAt: 0 };
+    return makeTextTurn(role, content, id);
 }
 
 function slice(turns: readonly ChatTurn[], match: { turnIndex: number; start: number; end: number }): string {
-    return turns[match.turnIndex].content.slice(match.start, match.end);
+    return getTurnText(turns[match.turnIndex]).slice(match.start, match.end);
 }

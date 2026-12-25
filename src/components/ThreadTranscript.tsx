@@ -250,7 +250,7 @@ function decorateTurns(
 function findDecoratedBlock(blocks: readonly TurnBlock[], turnId: string, start: number): TurnBlock | undefined {
     for (const block of blocks) {
         if (block.turn.id === turnId && (block.kind === 'user' || (block.kind === 'markdown'
-            && start >= block.contentStart && start < block.contentStart + block.text.length))) {
+            && start >= block.textStart && start < block.textStart + block.text.length))) {
             return block;
         }
         const found = block.kind === 'work' ? findDecoratedBlock(block.children, turnId, start) : undefined;

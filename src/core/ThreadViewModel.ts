@@ -5,6 +5,7 @@ import type {
     AgentHarness, BlockAnnotation, ChatTurn, ContextUsage, EffortLevel, ImageAttachment, MarginNote, Pane,
     ProviderCapabilities, QueuedFollowup, RunSettings, ThreadAnnotations, ThreadMeta, ThreadStatus,
 } from '../types.js';
+import { getTurnText } from '../turns.js';
 import type { ActiveConversation } from './ActiveConversation.js';
 import type { ArcViewModel } from './ArcViewModel.js';
 import { DEFAULT_THREAD_TYPE } from './ThreadCatalog.js';
@@ -218,7 +219,7 @@ export class ThreadViewModel {
         if (this.isBusy || failed?.id !== turnId || !failed.error) {
             return;
         }
-        const isEmpty = !failed.content && !failed.reasoning && !failed.toolCalls?.length;
+        const isEmpty = failed.parts.length === 0;
         await this.vm.getConversation(this.id).run([], this.captureRunSettings(), {
             prepare: async () => {
                 if (isEmpty) {
@@ -255,7 +256,7 @@ export class ThreadViewModel {
         this.state.totalTurns = win.totalTurns;
         // The store pruned the annotations of the removed turns
         this.state.annotations = await store.loadAnnotations(this.id);
-        this.setDraft(removed.content, removed.pictures ?? []);
+        this.setDraft(getTurnText(removed), removed.pictures ?? []);
         await this.vm.catalog.update(this.id, { turnCount: win.totalTurns });
     }
 

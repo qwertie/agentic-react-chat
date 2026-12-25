@@ -1,4 +1,5 @@
 import { c, m, s } from '@loyc/hydral/react';
+import { getTurnText } from 'agentic-react-chat';
 import type {
     ChatConfigValue, ChatTurn, SlotContexts, Slots, TextDecoration, TranscriptDecorator,
 } from 'agentic-react-chat';
@@ -181,8 +182,9 @@ function makeFirstWordDecorator(egg: ReactNode): TranscriptDecorator {
     };
 
     function getDecorations(turn: ChatTurn): readonly TextDecoration[] {
-        const word = /[A-Za-z][\w'’-]*/.exec(turn.content);
-        const content = word ? turn.content.slice(0, word.index + word[0].length) : '';
+        const text = getTurnText(turn);
+        const word = /[A-Za-z][\w'’-]*/.exec(text);
+        const content = word ? text.slice(0, word.index + word[0].length) : '';
         const cached = cache.get(turn.id);
         if (cached?.content === content) {
             return cached.decorations;

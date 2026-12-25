@@ -9,7 +9,9 @@ import {
 } from '../plugins/housekeeping-parser.js';
 import { HOUSEKEEPING_TRIGGERS } from '../plugins/housekeeping-triggers.js';
 import { makeMemorySettingsStorage, SettingsStore } from '../store/settings-store.js';
+import { getTurnText } from '../turns.js';
 import type { ChatTurn, TextDecoration, TranscriptDecorationContext } from '../types.js';
+import { makeTextTurn } from './turn-helpers.js';
 
 afterEach(() => {
     cleanup();
@@ -221,7 +223,7 @@ describe('makeHousekeepingPlugin', () => {
         expect(describeMarks(decorations.get('a2') ?? [], turns[1])).toHaveLength(2);
         // A footnote after each mark, in the order of the marks
         const footnotes = marks.filter(mark => mark.after !== undefined);
-        expect(footnotes.map(mark => turns[0].content.slice(mark.start, mark.end))).toEqual([
+        expect(footnotes.map(mark => getTurnText(turns[0]).slice(mark.start, mark.end))).toEqual([
             'I am the pancake master', 'master of the world',
         ]);
         render(<>{footnotes[0].after}</>);
@@ -252,7 +254,7 @@ describe('makeHousekeepingPlugin', () => {
         ];
         const decorations = decorate(makeHousekeepingPlugin(), turns);
         const replaced = (decorations.get('a1') ?? []).find(mark => mark.replacement !== undefined)!;
-        expect(turns[1].content.slice(replaced.start, replaced.end)).toBe('the baked panel lands itself');
+        expect(getTurnText(turns[1]).slice(replaced.start, replaced.end)).toBe('the baked panel lands itself');
         render(<>{replaced.replacement}</>);
         expect(screen.getByText('the panel manager shows it')).toBeInTheDocument();
         expect(decorations.get('u1')).toBeUndefined();
@@ -332,7 +334,7 @@ describe('makeHousekeepingPrompt', () => {
 });
 
 function turn(id: string, content: string, role: ChatTurn['role'] = 'assistant'): ChatTurn {
-    return { id, role, content, createdAt: 0 };
+    return makeTextTurn(role, content, id);
 }
 
 function decorate(
@@ -345,7 +347,7 @@ function decorate(
 /** Gets the class and text of the decorations that have a class. */
 function describeMarks(decorations: readonly TextDecoration[], of: ChatTurn): [string, string][] {
     return decorations.filter(mark => mark.className)
-        .map(mark => [mark.className!, of.content.slice(mark.start, mark.end)]);
+        .map(mark => [mark.className!, getTurnText(of).slice(mark.start, mark.end)]);
 }
 
 function makeContext(

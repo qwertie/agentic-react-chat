@@ -1,3 +1,4 @@
+import { getTurnText } from '../turns.js';
 import type { ArcViewModel, ConversationHooks } from './ArcViewModel.js';
 
 const AUTO_TITLE_SYSTEM_PROMPT =
@@ -10,8 +11,9 @@ export function makeAutoTitleHooks(): ConversationHooks {
         onUserTurns(vm, threadId, added, earlier) {
             const first = added[0];
             const isFirstPrompt = !earlier.some(turn => turn.role === 'user') && !first.sender;
-            if (isFirstPrompt && vm.autoTitleEnabled && first.content.trim().length > 0) {
-                void generateTitle(vm, threadId, first.content);
+            const prompt = getTurnText(first);
+            if (isFirstPrompt && vm.autoTitleEnabled && prompt.trim().length > 0) {
+                void generateTitle(vm, threadId, prompt);
             }
         },
     };

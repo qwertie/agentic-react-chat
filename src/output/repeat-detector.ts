@@ -1,4 +1,5 @@
 import { t } from '../translation.js';
+import { getTurnText } from '../turns.js';
 import type { ChatTurn, TextDecoration, TranscriptDecorationContext, TranscriptDecorator } from '../types.js';
 import { extractWords, type IndexedWord } from '../words.js';
 
@@ -16,7 +17,7 @@ export interface RepeatDetectorOptions {
 interface ThreadState {
     firstTurnIndex: number;
     /** The turns read so far: a prefix of the loaded turns. */
-    readTurns: Pick<ChatTurn, 'id' | 'content'>[];
+    readTurns: { id: string; text: string }[];
     /** The index in the conversation of the first assistant turn with each run of `minWords`
      *  words, by the run's hash. */
     firstTurnOfRun: Map<number, number>;
@@ -54,7 +55,7 @@ export function makeRepeatDetector(options: RepeatDetectorOptions = {}): Transcr
                 if (turn.role === 'assistant') {
                     readTurn(state, turn, state.firstTurnIndex + i);
                 }
-                state.readTurns.push({ id: turn.id, content: turn.content });
+                state.readTurns.push({ id: turn.id, text: getTurnText(turn) });
             }
             return state.marks;
         },
@@ -84,7 +85,7 @@ export function makeRepeatDetector(options: RepeatDetectorOptions = {}): Transcr
     }
 
     function readTurn(state: ThreadState, turn: ChatTurn, turnIndex: number) {
-        const words = extractWords(turn.content);
+        const words = extractWords(getTurnText(turn));
         const hashes = hashRuns(words, minWords, state.wordIds);
         const marks = findRepeats(words, hashes, state.firstTurnOfRun);
         if (marks.length > 0) {
@@ -134,9 +135,9 @@ export function makeRepeatDetector(options: RepeatDetectorOptions = {}): Transcr
     }
 }
 
-function isPrefix(read: readonly Pick<ChatTurn, 'id' | 'content'>[], turns: readonly ChatTurn[]): boolean {
+function isPrefix(read: readonly { id: string; text: string }[], turns: readonly ChatTurn[]): boolean {
     return read.length <= turns.length
-        && read.every((turn, i) => turn.id === turns[i].id && turn.content === turns[i].content);
+        && read.every((turn, i) => turn.id === turns[i].id && turn.text === getTurnText(turns[i]));
 }
 
 /** Hashes each run of `k` consecutive words into a number of 53 bits, so that runs of different

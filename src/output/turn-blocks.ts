@@ -1,3 +1,4 @@
+import { getTextOffsets } from '../turns.js';
 import type {
     ChatTurn, HtmlFileLink, InlineHtmlBlock, QuestionRecord, ThreadAnnotations, ToolCallRecord, TurnPart,
 } from '../types.js';
@@ -39,8 +40,8 @@ export interface TurnBlockKinds {
     };
     markdown: {
         text: string;
-        /** Where `text` starts in the turn's `content`. */
-        contentStart: number;
+        /** Where `text` starts in the turn's text (`getTurnText`). */
+        textStart: number;
         /** Prefix of the keys of its paragraphs' annotations. */
         keyPrefix: string;
         isStreaming: boolean;
@@ -166,14 +167,15 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
     function decomposeAssistantTurn(): TurnBlock[] {
         const isLast = index === context.turns.length - 1;
         const isStreaming = context.isStreaming && isLast;
-        const parts = turn.parts ?? getLegacyParts(turn);
-        const groups = findWorkGroups(turn, parts, isStreaming);
+        const { parts } = turn;
+        const offsets = getTextOffsets(parts);
+        const groups = findWorkGroups(turn, isStreaming);
         const blocks: TurnBlock[] = [];
         for (let i = 0; i < parts.length; i++) {
             const group = groups.find(item => item.start === i);
             if (group) {
                 const indexes = Array.from({ length: group.end - group.start }, (_, j) => group.start + j);
-                const children = indexes.flatMap(j => decomposePart(parts[j], j));
+                const children = indexes.map(j => decomposePart(parts[j], j));
                 const annotationKey = `work:${group.start}`;
                 const isMemberExpanded = children.some(child => {
                     const memberKey = getTurnBlockAnnotationKey(child)
@@ -193,7 +195,7 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
                 });
                 i = group.end - 1;
             } else {
-                blocks.push(...decomposePart(parts[i], i));
+                blocks.push(decomposePart(parts[i], i));
             }
         }
         if (turn.notice) {
@@ -205,49 +207,29 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
         blocks.push({ ...base, key: `${turn.id}:end`, kind: 'turn-end' });
         return blocks;
 
-        function decomposePart(part: TurnPart, i: number): TurnBlock[] {
+        function decomposePart(part: TurnPart, i: number): TurnBlock {
             const key = `${turn.id}:${i}`;
-            if (part.kind === 'reasoning') {
-                const isThinking = isStreaming && turn.content.length === 0 && i === parts.length - 1;
-                const text = turn.reasoning?.slice(part.start, part.end) ?? '';
-                return [{ ...base, key, kind: 'reasoning', text, annotationKey: `reasoning:${i}`, isThinking }];
+            const isStreamed = isStreaming && i === parts.length - 1;
+            switch (part.kind) {
+                case 'text': {
+                    const place = { textStart: offsets[i], keyPrefix: i ? `s${i}:` : '' };
+                    return { ...base, key, kind: 'markdown', text: part.text, ...place, isStreaming: isStreamed };
+                }
+                case 'reasoning': {
+                    const annotationKey = `reasoning:${i}`;
+                    return { ...base, key, kind: 'reasoning', text: part.text, annotationKey, isThinking: isStreamed };
+                }
+                case 'tool':
+                    return { ...base, key: `${turn.id}:tool:${part.call.id}`, kind: 'tool', call: part.call };
+                case 'question': {
+                    const { question } = part;
+                    return { ...base, key: `${turn.id}:q:${question.id}`, kind: 'question', question };
+                }
+                case 'html-link':
+                    return { ...base, key: `${turn.id}:link:${part.link.id}`, kind: 'html-link', link: part.link };
+                case 'inline-html':
+                    return { ...base, key: `${turn.id}:html:${part.html.id}`, kind: 'inline-html', html: part.html };
             }
-            if (part.kind === 'content') {
-                return [{
-                    ...base,
-                    key,
-                    kind: 'markdown',
-                    text: turn.content.slice(part.start, part.end),
-                    contentStart: part.start,
-                    keyPrefix: turn.parts && i ? `s${i}:` : '',
-                    isStreaming: isStreaming && i === parts.length - 1,
-                }];
-            }
-            if (part.kind === 'toolCalls') {
-                const call = turn.toolCalls?.[part.index];
-                return call ? [{ ...base, key: `${turn.id}:tool:${call.id}`, kind: 'tool', call }] : [];
-            }
-            if (part.kind === 'questions') {
-                const question = turn.questions?.[part.index];
-                return question ? [{ ...base, key: `${turn.id}:q:${question.id}`, kind: 'question', question }] : [];
-            }
-            if (part.kind === 'htmlLinks') {
-                const link = turn.htmlLinks?.[part.index];
-                return link ? [{ ...base, key: `${turn.id}:link:${link.id}`, kind: 'html-link', link }] : [];
-            }
-            if (part.kind !== 'inlineHtml') {
-                return [];
-            }
-            const html = turn.inlineHtml?.[part.index];
-            return html ? [{ ...base, key: `${turn.id}:html:${html.id}`, kind: 'inline-html', html }] : [];
-        }
-
-        function getPartSize(part: TurnPart): HiddenSize {
-            if (part.kind === 'reasoning' || part.kind === 'content') {
-                return measureTextSize(turn[part.kind]?.slice(part.start, part.end) ?? '');
-            }
-            const call = part.kind === 'toolCalls' ? turn.toolCalls?.[part.index] : undefined;
-            return call ? measureToolSize(call) : { chars: 0, barChars: 0 };
         }
     }
 
@@ -295,17 +277,9 @@ function describeHandoff(
     return undefined;
 }
 
-/** The parts of a turn saved before turns recorded their order. */
-function getLegacyParts(turn: ChatTurn): TurnPart[] {
-    const parts: TurnPart[] = [];
-    if (turn.reasoning) {
-        parts.push({ kind: 'reasoning', start: 0, end: turn.reasoning.length });
+function getPartSize(part: TurnPart): HiddenSize {
+    if (part.kind === 'reasoning' || part.kind === 'text') {
+        return measureTextSize(part.text);
     }
-    for (const kind of ['toolCalls', 'questions', 'htmlLinks', 'inlineHtml'] as const) {
-        turn[kind]?.forEach((_, index) => parts.push({ kind, index }));
-    }
-    if (turn.content) {
-        parts.push({ kind: 'content', start: 0, end: turn.content.length });
-    }
-    return parts;
+    return part.kind === 'tool' ? measureToolSize(part.call) : { chars: 0, barChars: 0 };
 }

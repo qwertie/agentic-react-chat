@@ -6,6 +6,7 @@ import { Slot } from '../config.js';
 import { makeHtmlPane } from '../core/panes.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { t } from '../translation.js';
+import { getTurnText } from '../turns.js';
 import type {
     BlockAnnotation, ChatTurn, HtmlFileLink, ImageAttachment, MarginNote, MarkdownRenderers, OutputPlugin,
     SubagentRecord, TextDecoration, ToolCallRecord,
@@ -54,7 +55,7 @@ export function makeTurnPlugins(): BlockPlugins<TurnBlock, TurnRenderContext> {
                 <c.FlexRow className="arc-turn arc-harness-notice" gap={8} role="note"
                     htmlDiv={{ ['data-turn-id' as string]: block.turn.id }}>
                     <m.Span className="arc-harness-notice-label">{t('Harness')}</m.Span>
-                    <m.Span className="arc-harness-notice-text">{block.turn.content}</m.Span>
+                    <m.Span className="arc-harness-notice-text">{getTurnText(block.turn)}</m.Span>
                     <m.Span className="arc-harness-notice-time">{formatTurnTimestamp(block.turn.createdAt)}</m.Span>
                 </c.FlexRow>
             ),
@@ -95,7 +96,7 @@ export function makeTurnPlugins(): BlockPlugins<TurnBlock, TurnRenderContext> {
                         turnIndex={block.turnIndex}
                         renderers={ctx.markdownRenderers}
                         decorations={ctx.decorations.get(turnId)}
-                        decorationOffset={block.contentStart}
+                        decorationOffset={block.textStart}
                         annotations={thread.annotations.blocks}
                         notes={thread.annotations.notes}
                         onSetAnnotation={actions.setAnnotation}
@@ -207,7 +208,7 @@ function UserTurnView(p: { turn: ChatTurn; ctx: TurnRenderContext }) {
     const { turn, ctx } = p;
     return (
         <c.FlexCol className="arc-turn arc-turn-user" gap={6} htmlDiv={{ ['data-turn-id' as string]: turn.id }}>
-            <UserMessageContent text={turn.content} pictures={turn.pictures}
+            <UserMessageContent text={getTurnText(turn)} pictures={turn.pictures}
                 decorations={ctx.decorations.get(turn.id)} />
             <Slot name="turn.user" context={{ turn }} />
             <c.FlexRow className="arc-user-actions" gap={6}>
@@ -322,7 +323,7 @@ function estimateTurnBlockHeight(block: TurnBlock): number | false {
         return 24 + 22 * Math.ceil(block.text.length / 90);
     }
     if (block.kind === 'user') {
-        return 48 + 22 * Math.ceil(block.turn.content.length / 70);
+        return 48 + 22 * Math.ceil(getTurnText(block.turn).length / 70);
     }
     return block.kind === 'inline-html' ? 300 : 40;
 }

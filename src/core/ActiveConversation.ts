@@ -1,6 +1,7 @@
 import { FollowupInterrupt } from '../harnesses/api-harness.js';
 import { makeReactiveState } from '../reactivity.js';
 import { derivePreviewFromTurns } from '../store/memory-store.js';
+import { getToolCalls } from '../turns.js';
 import type {
     AgentWake, ChatTurn, ImageAttachment, QueuedFollowup, QuestionRecord, RunSettings, ThreadMeta,
 } from '../types.js';
@@ -97,7 +98,7 @@ export class ActiveConversation {
     /** Called by the `TurnRunner` as the live turn changes. */
     setLiveTurn(turn: ChatTurn | undefined): void {
         this.liveTurn = turn;
-        this.state.isToolRunning = !!turn?.toolCalls?.some(call => call.running && !call.agent);
+        this.state.isToolRunning = !!turn && getToolCalls(turn).some(call => call.running && !call.agent);
     }
 
     /** Adds `inputs` as user turns and runs the agent, then runs the turns the agent started on its
@@ -248,8 +249,7 @@ export class ActiveConversation {
     ): Promise<QuestionRecord> {
         const now = Date.now();
         const record: QuestionRecord = { ...input, id: makeId('q'), createdAt: now, status: 'pending' };
-        turn.questions = [...(turn.questions ?? []), record];
-        recordPart(turn, { kind: 'questions', index: turn.questions.length - 1 });
+        recordPart(turn, { kind: 'question', question: { ...record } });
         this.vm.findThread(this.threadId)?.syncTurn(turn);
         void this.vm.catalog.store.saveTurns(this.threadId, [turn]).catch(() => undefined);
 
@@ -351,13 +351,22 @@ export class ActiveConversation {
         const store = this.vm.catalog.store;
         const replace = (turn: ChatTurn): ChatTurn => ({
             ...turn,
-            questions: (turn.questions ?? []).map(q => (q.id === record.id ? { ...record } : q)),
+            parts: turn.parts.map(part => (part.kind === 'question' && part.question.id === record.id
+                ? { ...part, question: { ...record } }
+                : part)),
         });
-        const stored = (await store.loadAllTurns(this.threadId)).find(turn => turn.id === turnId);
-        if (stored) {
-            await store.saveTurns(this.threadId, [replace(stored)]);
+        const live = this.liveTurn?.id === turnId ? this.liveTurn : undefined;
+        if (live) {
+            live.parts = replace(live).parts;
+            this.vm.findThread(this.threadId)?.syncTurn(live);
+            await store.saveTurns(this.threadId, [live]);
+        } else {
+            const stored = (await store.loadAllTurns(this.threadId)).find(turn => turn.id === turnId);
+            if (stored) {
+                await store.saveTurns(this.threadId, [replace(stored)]);
+            }
+            this.vm.findThread(this.threadId)?.updateTurn(turnId, replace);
         }
-        this.vm.findThread(this.threadId)?.updateTurn(turnId, replace);
     }
 
     private setFollowups(followups: readonly QueuedFollowup[]): void {
@@ -374,7 +383,7 @@ export class ActiveConversation {
             id: makeId('turn'),
             role: 'user',
             sender: input.sender,
-            content: index === 0 && folderNote ? `${folderNote}\n\n${input.text}` : input.text,
+            parts: [{ kind: 'text', text: index === 0 && folderNote ? `${folderNote}\n\n${input.text}` : input.text }],
             pictures: input.pictures,
             harness: settings.harness,
             model: settings.model,

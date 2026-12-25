@@ -16,6 +16,7 @@ import { readSseEvents } from '../providers/sse.js';
 import { makeIndexedDBStore } from '../store/indexeddb-store.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeMemorySettingsStorage, SettingsStore } from '../store/settings-store.js';
+import { getToolCalls, getTurnText } from '../turns.js';
 import type {
     AgentHarness,
     AgentRunRequest,
@@ -32,6 +33,7 @@ import type {
     TurnMetrics,
     WorkspaceTools,
 } from '../types.js';
+import { getQuestions, makeTextTurn, summarizeTurn } from './turn-helpers.js';
 
 afterEach(() => {
     localStorage.clear();
@@ -533,10 +535,10 @@ describe('ArcViewModel', () => {
         ]);
 
         expect(thread.turns).toHaveLength(4);
-        expect(thread.turns[1].parts?.map(part => part.kind)).toEqual(['reasoning', 'toolCalls', 'content']);
-        expect(thread.turns[1].toolCalls?.[0].result?.text).toBe('5');
-        expect(thread.turns[1].content).toBe('The sum is 5.');
-        expect(thread.turns[3].content).toBe('Doubled is 10.');
+        expect(thread.turns[1].parts.map(part => part.kind)).toEqual(['reasoning', 'tool', 'text']);
+        expect(getToolCalls(thread.turns[1])[0].result?.text).toBe('5');
+        expect(getTurnText(thread.turns[1])).toBe('The sum is 5.');
+        expect(getTurnText(thread.turns[3])).toBe('Doubled is 10.');
         expect(thread.contextUsage).toEqual({ usedTokens: 107, maxTokens: 8192 });
         expect(thread.vm.catalog.threads[0].contextTokens).toBe(107);
     });
@@ -822,7 +824,7 @@ describe('ArcViewModel', () => {
             yield { kind: 'tool_call', id: 'c1', name: 'probe', arguments: {} };
             throw new Error('Connection reset');
         }], [makeToolPlugin('probe', async () => ({ ok: true, text: 'probed' }))]);
-        expect(thread.turns[1].toolCalls).toEqual([]);
+        expect(getToolCalls(thread.turns[1])).toEqual([]);
         expect(thread.turns[1].parts).toEqual([]);
 
         await thread.retry(thread.turns[1].id);
@@ -844,12 +846,13 @@ describe('ArcViewModel', () => {
         const thread = await startChat({ provider, autoTitle: false, plugins: [noop] });
         await thread.send('go');
         expect(calls).toHaveLength(rounds + 1);
-        expect(thread.turns.at(-1)?.content).toBe('Finished');
+        expect(getTurnText(thread.turns.at(-1)!)).toBe('Finished');
         expect(thread.turns.some(turn => turn.notice)).toBe(false);
     });
 
     it('Regression_2026_12_14 answers an async question answered while its tool runs', async () => {
         const gate = makeGate();
+        const store = makeMemoryStore();
         const { provider, calls } = makeScriptedProvider(async function* (_request, call) {
             if (call === 1) {
                 yield { kind: 'tool_call', id: 'c1', name: 'ask', arguments: {} };
@@ -861,17 +864,23 @@ describe('ArcViewModel', () => {
         let questionId = '';
         const ask = makeToolPlugin('ask', async (_args, ctx) => {
             questionId = (await ctx.askUser({ question: 'Where?', async: true })).id;
+            ctx.emitInlineHtml('<p>Still running</p>');
             await gate.promise;
             return { ok: true, text: 'asked' };
         });
-        const thread = await startChat({ provider, autoTitle: false, plugins: [ask] });
+        const thread = await startChat({ provider, store, autoTitle: false, plugins: [ask] });
         const run = thread.send('go');
         await vi.waitFor(() => expect(questionId).not.toBe(''));
+        const before = thread.turns[1].parts;
         await thread.answerQuestion(questionId, 'Staging');
+        expect(getQuestions({ ...thread.turns[1], parts: before })[0].status).toBe('pending');
+        expect(getQuestions(thread.turns[1])[0]).toMatchObject({ status: 'answered', answer: 'Staging' });
+        expect((await store.loadAllTurns(thread.id))[1].parts.at(-1)?.kind).toBe('inline-html');
         gate.open();
         await run;
         await vi.waitFor(() => expect(calls).toHaveLength(2));
         expect(calls[1].messages.at(-1)?.content).toContain('Staging');
+        expect(getQuestions(thread.turns[1])[0]).toMatchObject({ status: 'answered', answer: 'Staging' });
     });
 
     it('Regression_2026_12_15 lets every tool of a round finish before a Send soon message', async () => {
@@ -922,6 +931,8 @@ describe('ArcViewModel', () => {
                         yield { kind: 'content', text: 'Listed.' };
                         yield { kind: 'tool_end', id: 't1', result: { ok: true, text: 'a.ts' } };
                         yield { kind: 'step_end' };
+                        yield { kind: 'content', text: '' };
+                        yield { kind: 'reasoning', text: '' };
                         yield { kind: 'content', text: 'Done.' };
                         yield { kind: 'metrics', metrics: { promptTokens: 10, outputTokens: 5 } };
                         yield { kind: 'notice', text: 'Note' };
@@ -942,14 +953,14 @@ describe('ArcViewModel', () => {
         expect(sessions).toHaveLength(1);
         expect(sessions[0].tools.map(tool => tool.name)).toEqual(['probe']);
         expect(sessions[0].systemPrompt).toContain('Be brief.');
-        expect(requests[1].history.map(turn => turn.content)).toEqual(['List files', 'Listed.\n\nDone.', 'Again']);
-        expect(thread.turns[1]).toMatchObject({
-            content: 'Listed.\n\nDone.',
+        expect(requests[1].history.map(getTurnText)).toEqual(['List files', 'Listed.\n\nDone.', 'Again']);
+        expect(summarizeTurn(thread.turns[1])).toMatchObject({
+            text: 'Listed.\n\nDone.',
             reasoning: 'Hmm',
             notice: 'Note',
             toolCalls: [{ id: 't1', name: 'Bash', running: false, result: { text: 'a.ts' } }],
         });
-        expect(thread.turns[1].parts?.map(part => part.kind)).toEqual(['reasoning', 'toolCalls', 'content']);
+        expect(thread.turns[1].parts.map(part => part.kind)).toEqual(['reasoning', 'tool', 'text', 'text']);
         expect(thread.contextUsage.usedTokens).toBe(15);
         await vi.waitFor(() => expect(thread.vm.catalog.threads[0].title).toBe('Listing files'));
     });
@@ -998,7 +1009,7 @@ describe('ArcViewModel', () => {
                     // Wait a tick so the question record is stored on the turn.
                     await Promise.resolve();
                     const lastTurn = thread.turns[thread.turns.length - 1];
-                    const qId = lastTurn.questions?.[lastTurn.questions.length - 1]?.id;
+                    const qId = getQuestions(lastTurn).at(-1)?.id;
                     if (qId && timeoutMs > 100) {
                         questionCreated(qId);
                     }
@@ -1116,8 +1127,8 @@ describe('ArcViewModel', () => {
         const turnsBeforeAnswer = thread.turns.length;
         await thread.answerQuestion(askedIds[1], 'Ship to prod');
         expect(thread.turns.length).toBe(turnsBeforeAnswer + 2);
-        expect(thread.turns[thread.turns.length - 2].content).toContain('Ship to prod');
-        expect(thread.turns[thread.turns.length - 1].content).toBe('Follow-up processed idle answer.');
+        expect(getTurnText(thread.turns[thread.turns.length - 2])).toContain('Ship to prod');
+        expect(getTurnText(thread.turns[thread.turns.length - 1])).toBe('Follow-up processed idle answer.');
     });
 
     it('guards deleting a busy thread and supports panes, archive/search, and deletion', async () => {
@@ -1382,7 +1393,7 @@ describe('conversation isolation', () => {
             workingFolder: '/current', createdAt: 0, updatedAt: 0, turnCount: 1,
         });
         await store.saveTurns('old', [{
-            id: 'prompt', createdAt: 0, role: 'user', content: 'Test', workingFolder: '/earlier',
+            ...makeTextTurn('user', 'Test', 'prompt'), workingFolder: '/earlier',
         }]);
         const vm = new ArcViewModel({
             provider: makeIdleProvider(), store, settingsStorage: makeMemorySettingsStorage(),
@@ -1438,7 +1449,7 @@ describe('conversation isolation', () => {
         expect(signals[0].aborted).toBe(false);
         await vm.select(first.id);
         expect(vm.active?.isBusy).toBe(true);
-        expect(vm.active?.turns.at(-1)?.content).toBe('waiting');
+        expect(getTurnText(vm.active!.turns.at(-1)!)).toBe('waiting');
         first.stop();
         await a;
     });
@@ -1455,11 +1466,11 @@ describe('conversation isolation', () => {
         const thread = await startChat({ provider, autoTitle: false });
         const vm = thread.vm;
         const run = thread.send('go');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.content).toBe('Partial'));
+        await vi.waitFor(() => expect(getTurnText(thread.turns.at(-1)!)).toBe('Partial'));
         const other = await vm.newThread();
 
         gates[0].open();
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.content).toBe('Partial more'));
+        await vi.waitFor(() => expect(getTurnText(thread.turns.at(-1)!)).toBe('Partial more'));
         expect(vm.activeId).toBe(other.id);
         expect(other.turns).toEqual([]);
         expect(vm.getThreadStatus(thread.id)).toBe('working');
@@ -1522,7 +1533,7 @@ describe('thread status', () => {
         const vm = thread.vm;
         const sent = thread.send('Go');
         await vi.waitFor(() => expect(vm.getThreadStatus(thread.id)).toBe('question'));
-        const question = thread.turns.at(-1)!.questions![0];
+        const question = getQuestions(thread.turns.at(-1)!)[0];
         await thread.answerQuestion(question.id, 'Yes');
         await sent;
         expect(vm.getThreadStatus(thread.id)).toBeUndefined();
@@ -1951,7 +1962,7 @@ describe('conversations kept across leaving them and restarts', () => {
         const options = makeRestartableOptions({ provider, autoTitle: false });
         const closed = await startChat(options);
         const run = closed.send('go');
-        await vi.waitFor(() => expect(closed.turns.at(-1)?.content).toBe('Cut'));
+        await vi.waitFor(() => expect(getTurnText(closed.turns.at(-1)!)).toBe('Cut'));
 
         const restarted = await restartChat(closed, options);
         expect(restarted.id).toBe(closed.id);
@@ -2160,7 +2171,7 @@ describe('tool results that would fill the context window', () => {
         await thread.send('Go');
         const sent = calls[1].messages.find(message => message.role === 'tool')!;
         expect(estimateTokens(sent.content)).toBeLessThanOrEqual(1000);
-        expect(thread.turns[1].toolCalls?.[0].result).toMatchObject({ truncated: true, text: sent.content });
+        expect(getToolCalls(thread.turns[1])[0].result).toMatchObject({ truncated: true, text: sent.content });
     });
 
     it('shares what is left of a nearly full context window among the results', async () => {
@@ -2198,15 +2209,15 @@ describe('subagents', () => {
         expect(calls[1].tools).toBeUndefined();
         expect(calls[1].messages.map(message => message.role)).toEqual(['system', 'user']);
         expect(calls[1].messages[1].content).toBe('Find x');
-        expect(thread.turns[1]).toMatchObject({
-            content: 'Final',
+        expect(summarizeTurn(thread.turns[1])).toMatchObject({
+            text: 'Final',
             toolCalls: [{
                 id: 's1', result: { ok: true, text: 'Report' },
                 agent: { id: 's1', name: 'helper', status: 'done' },
             }],
         });
         const parentId = thread.id;
-        const { threadId } = thread.turns[1].toolCalls![0].agent!;
+        const { threadId } = getToolCalls(thread.turns[1])[0].agent!;
         expect(getThreadIds(thread.vm)).toEqual([parentId]);
         expect(thread.subagents).toMatchObject([
             { id: threadId, title: 'helper', parentId, agent: { id: 's1', status: 'done' } },
@@ -2226,7 +2237,7 @@ describe('subagents', () => {
         await thread.send('steer');
         gate.open();
         await run;
-        expect(thread.turns[1].toolCalls?.[0]).toMatchObject({ result: { ok: true }, agent: { status: 'done' } });
+        expect(getToolCalls(thread.turns[1])[0]).toMatchObject({ result: { ok: true }, agent: { status: 'done' } });
         expect(summarizeTurns(thread.turns).slice(2)).toEqual(['steer', 'A:Final']);
 
         const stopped = makeSpawningProvider(async function* ({ signal }) {
@@ -2238,7 +2249,7 @@ describe('subagents', () => {
         await vi.waitFor(() => expect(thread2.runningSubagents).toBe(1));
         thread2.stop();
         await run2;
-        expect(thread2.turns[1].toolCalls?.[0]).toMatchObject({
+        expect(getToolCalls(thread2.turns[1])[0]).toMatchObject({
             result: { ok: false, text: 'The subagent stopped: the user stopped the agent. Its partial report: (none)' },
             agent: { status: 'stopped' },
         });
@@ -2255,7 +2266,7 @@ describe('subagents', () => {
         await thread.send('steer');
         thread.stop();
         await run;
-        expect(thread.turns[1].toolCalls?.[0].agent?.status).toBe('stopped');
+        expect(getToolCalls(thread.turns[1])[0].agent?.status).toBe('stopped');
         expect(thread.followups.map(followup => followup.text)).toEqual(['steer']);
         expect(thread.turns).toHaveLength(2);
     });
@@ -2279,9 +2290,9 @@ describe('subagents', () => {
             autoTitle: false, followupMode: 'now', plugins: [ask],
         });
         const run = thread.send('go');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.questions).toHaveLength(1));
+        await vi.waitFor(() => expect(getQuestions(thread.turns.at(-1)!)).toHaveLength(1));
         await thread.send('steer');
-        expect(thread.turns[1].questions?.[0].status).toBe('pending');
+        expect(getQuestions(thread.turns[1])[0].status).toBe('pending');
         thread.stopAgent('s1');
         await run;
         expect(records.map(record => record.status)).toEqual(['cancelled']);
@@ -2303,14 +2314,14 @@ describe('subagents', () => {
         const store = makeMemoryStore();
         const thread = await startChat({ harnesses: [harness], store, autoTitle: false });
         await thread.send('go');
-        const { threadId } = thread.turns[1].toolCalls![0].agent!;
+        const { threadId } = getToolCalls(thread.turns[1])[0].agent!;
         const subagent = await loadSubagent(thread.vm, threadId);
-        expect(subagent.turns[0].toolCalls).toMatchObject([
+        expect(getToolCalls(subagent.turns[0])).toMatchObject([
             { id: 'c1', running: false, result: { ok: false, text: 'Ended without a result.' } },
         ]);
 
         const reloaded = await restartChat(thread, { harnesses: [harness], store, autoTitle: false });
-        expect(reloaded.turns[1].toolCalls?.[0].agent).toMatchObject({ id: 't1', status: 'stopped' });
+        expect(getToolCalls(reloaded.turns[1])[0].agent).toMatchObject({ id: 't1', status: 'stopped' });
         expect(reloaded.vm.catalog.getMeta(threadId)?.agent?.status).toBe('stopped');
     });
 
@@ -2322,14 +2333,14 @@ describe('subagents', () => {
         });
         const thread = await startSubagentChat(provider);
         const run = thread.send('go');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.toolCalls?.[0]?.agent).toBeDefined());
-        const { threadId } = thread.turns.at(-1)!.toolCalls![0].agent!;
+        await vi.waitFor(() => expect(getToolCalls(thread.turns.at(-1)!)[0]?.agent).toBeDefined());
+        const { threadId } = getToolCalls(thread.turns.at(-1)!)[0].agent!;
         const subagent = await loadSubagent(thread.vm, threadId);
-        await vi.waitFor(() => expect(subagent.turns.at(-1)?.content).toBe('Half'));
+        await vi.waitFor(() => expect(getTurnText(subagent.turns.at(-1)!)).toBe('Half'));
         thread.stopAgent('s1');
         await run;
-        expect(thread.turns[1]).toMatchObject({
-            content: 'Final',
+        expect(summarizeTurn(thread.turns[1])).toMatchObject({
+            text: 'Final',
             toolCalls: [{
                 result: { text: 'The subagent stopped: the user stopped this subagent. Its partial report: Half' },
             }],
@@ -2357,12 +2368,29 @@ describe('subagents', () => {
 });
 
 describe('subagents in the background and turns the agent starts on its own', () => {
+    it('Regression_2026_12_subagentSteps separates responses despite empty stream events', async () => {
+        const { thread, session } = await startBackgroundChat();
+        await thread.send('go');
+        const { threadId } = getToolCalls(thread.turns[1])[0].agent!;
+        const onEvent = session.options!.onEvent!;
+        onEvent({ kind: 'content', text: 'First', agentId: 'b1' });
+        onEvent({ kind: 'step_end', agentId: 'b1' });
+        onEvent({ kind: 'content', text: '', agentId: 'b1' });
+        onEvent({ kind: 'reasoning', text: '', agentId: 'b1' });
+        onEvent({ kind: 'content', text: 'Second', agentId: 'b1' });
+        onEvent({ kind: 'agent_end', status: 'done', agentId: 'b1' });
+        await vi.waitFor(async () => {
+            expect(await summarizeSubagent(thread.vm, threadId))
+                .toEqual(['Favorite color?', 'A:First\n\nSecond']);
+        });
+    });
+
     it('Bug_2026_12_agentWake shows a turn the agent started on its own after the notice that woke it', async () => {
         const { thread, session } = await startBackgroundChat();
         const vm = thread.vm;
         await thread.send('go');
-        const { threadId } = thread.turns[1].toolCalls![0].agent!;
-        expect(thread.turns[1].toolCalls![0].agent).toMatchObject({ status: 'running', background: true });
+        const { threadId } = getToolCalls(thread.turns[1])[0].agent!;
+        expect(getToolCalls(thread.turns[1])[0].agent).toMatchObject({ status: 'running', background: true });
         expect(vm.getThreadStatus(threadId)).toBe('working');
 
         session.options!.onEvent!({ kind: 'content', text: 'Blue', agentId: 'b1' });
@@ -2388,7 +2416,7 @@ describe('subagents in the background and turns the agent starts on its own', ()
         ]);
         expect(thread.turns[2].sender).toBe('harness');
         expect(turnIds).toEqual([[thread.turns[2].id, thread.turns[3].id]]);
-        await vi.waitFor(() => expect(thread.turns[1].toolCalls![0].agent?.status).toBe('done'));
+        await vi.waitFor(() => expect(getToolCalls(thread.turns[1])[0].agent?.status).toBe('done'));
         expect(await summarizeSubagent(vm, threadId)).toEqual(['Favorite color?', 'A:Blue']);
         expect(vm.catalog.getMeta(threadId)).toMatchObject({ agent: { status: 'done' }, preview: 'Blue' });
     });
@@ -2409,8 +2437,8 @@ describe('subagents in the background and turns the agent starts on its own', ()
         });
         await vi.waitFor(() => expect(thread.isBusy).toBe(false));
 
-        const first = thread.turns[1].toolCalls![0].agent!;
-        expect(thread.turns[2].toolCalls![0].agent).toMatchObject({ threadId: first.threadId, status: 'done' });
+        const first = getToolCalls(thread.turns[1])[0].agent!;
+        expect(getToolCalls(thread.turns[2])[0].agent).toMatchObject({ threadId: first.threadId, status: 'done' });
         expect(thread.subagents).toHaveLength(1);
         expect(await summarizeSubagent(thread.vm, first.threadId)).toEqual([
             'Favorite color?', 'A:', 'And why?', 'A:Asked why',
@@ -2446,7 +2474,7 @@ describe('subagents in the background and turns the agent starts on its own', ()
         };
         await thread.send('go');
         await thread.vm.catalog.settleWrites();
-        expect((await store.loadAllTurns(thread.id))[1].toolCalls![0].agent?.status).toBe('done');
+        expect(getToolCalls((await store.loadAllTurns(thread.id))[1])[0].agent?.status).toBe('done');
     });
 
     it('Bug_2026_12_reloadedChildTranscript records a running subagent\'s events after reloading', async () => {
@@ -2454,7 +2482,7 @@ describe('subagents in the background and turns the agent starts on its own', ()
         const first = await startBackgroundChat(store);
         await first.thread.send('go');
         const parentId = first.thread.id;
-        const { threadId } = first.thread.turns[1].toolCalls![0].agent!;
+        const { threadId } = getToolCalls(first.thread.turns[1])[0].agent!;
         await first.thread.vm.catalog.settleWrites();
         const second = await startBackgroundChat(store, false);
         await second.thread.vm.select(parentId);
@@ -2591,7 +2619,7 @@ describe('follow-ups sent while the agent works', () => {
             })],
         });
         const run = thread.send('go');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.toolCalls?.[0]?.running).toBe(true));
+        await vi.waitFor(() => expect(getToolCalls(thread.turns.at(-1)!)[0]?.running).toBe(true));
         await thread.send('steer');
         thread.setFollowupSoon(thread.followups[0].id, true);
         expect(thread.followups[0].soon).toBe(true);
@@ -2662,11 +2690,11 @@ describe('follow-ups sent while the agent works', () => {
             plugins: [makeToolPlugin('probe', async () => ({ ok: true, text: 'probed' }))],
         });
         const run = thread.send('go');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.toolCalls).toHaveLength(1));
+        await vi.waitFor(() => expect(getToolCalls(thread.turns.at(-1)!)).toHaveLength(1));
         thread.stop();
         await run;
         const notRun = 'Not run: the user stopped the agent.';
-        expect(thread.turns[1].toolCalls).toMatchObject([{ id: 'c1', running: false, result: { text: notRun } }]);
+        expect(getToolCalls(thread.turns[1])).toMatchObject([{ id: 'c1', running: false, result: { text: notRun } }]);
 
         await thread.send('next');
         expect(calls[1].messages.slice(-3)).toMatchObject([
@@ -2694,7 +2722,7 @@ describe('follow-ups sent while the agent works', () => {
             })],
         });
         const run = thread.send('go');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.toolCalls?.[0]?.running).toBe(true));
+        await vi.waitFor(() => expect(getToolCalls(thread.turns.at(-1)!)[0]?.running).toBe(true));
         await thread.send('do this instead');
         await run;
 
@@ -2761,7 +2789,7 @@ describe('follow-ups sent while the agent works', () => {
             plugins: [makeToolPlugin('noop', async () => ({ ok: true, text: 'ok' }))],
         });
         const run = thread.send('go');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.content).toBe('Partial'));
+        await vi.waitFor(() => expect(getTurnText(thread.turns.at(-1)!)).toBe('Partial'));
         await thread.send('steer');
         await run;
         expect(calls[2].messages.slice(-2)).toEqual([
@@ -2785,7 +2813,7 @@ describe('follow-ups sent while the agent works', () => {
         gate.open();
         await run;
         expect(calls[1]).toMatchObject({ effort: 'high', temperature: 0.8 });
-        expect(thread.turns[2]).toMatchObject({ content: 'two', effort: 'high' });
+        expect(summarizeTurn(thread.turns[2])).toMatchObject({ text: 'two', effort: 'high' });
     });
 
     it('ignores Interrupt for a follow-up that is no longer queued', async () => {
@@ -3052,5 +3080,5 @@ async function summarizeSubagent(vm: ArcViewModel, threadId: string): Promise<st
 }
 
 function summarizeTurns(turns: readonly ChatTurn[]): string[] {
-    return turns.map(turn => (turn.role === 'user' ? turn.content : `A:${turn.content}`));
+    return turns.map(turn => (turn.role === 'user' ? getTurnText(turn) : `A:${getTurnText(turn)}`));
 }

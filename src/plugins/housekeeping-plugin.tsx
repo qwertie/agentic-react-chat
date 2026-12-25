@@ -10,6 +10,7 @@ import { FootnoteRef } from '../output/FootnoteRef.js';
 import { makeReactiveState } from '../reactivity.js';
 import type { SettingsStore } from '../store/settings-store.js';
 import { chooseLanguage, getLanguage, t } from '../translation.js';
+import { getTextOffsets, getTurnText } from '../turns.js';
 import type {
     ChatTurn, TextDecoration, ToolPlugin, TranscriptDecorationContext, TranscriptDecorator,
 } from '../types.js';
@@ -54,7 +55,7 @@ interface ThreadState {
     firstTurnIndex: number;
     markUserTurns: boolean;
     /** The turns read so far; the last may have grown since. */
-    readTurns: Pick<ChatTurn, 'id' | 'content'>[];
+    readTurns: { id: string; text: string }[];
     /** The housekeeping lines of each turn, and the text they were read from. */
     lines: Map<string, { text: string; lines: HousekeepingLine[] }>;
     results: Map<string, QuoteResult>;
@@ -148,7 +149,7 @@ export function makeHousekeepingPlugin(options: HousekeepingOptions = {}): ToolP
             };
         }
         Object.assign(state.context, ctx);
-        state.readTurns = ctx.turns.map(turn => ({ id: turn.id, content: turn.content }));
+        state.readTurns = ctx.turns.map(turn => ({ id: turn.id, text: getTurnText(turn) }));
         threads.set(ctx.threadId, state);
         for (const id of threads.keys()) {
             if (threads.size <= MAX_THREADS) {
@@ -165,7 +166,8 @@ export function makeHousekeepingPlugin(options: HousekeepingOptions = {}): ToolP
         if (turn.role !== 'assistant') {
             return [];
         }
-        const text = isWriting ? turn.content.slice(0, turn.content.lastIndexOf('\n') + 1) : turn.content;
+        const written = getTurnText(turn);
+        const text = isWriting ? written.slice(0, written.lastIndexOf('\n') + 1) : written;
         const cached = state.lines.get(turn.id);
         if (cached?.text === text) {
             return cached.lines;
@@ -262,7 +264,7 @@ export function makeHousekeepingPlugin(options: HousekeepingOptions = {}): ToolP
 
     function renderMissingTip(ctx: TranscriptDecorationContext, result: QuoteResult): ReactNode {
         const closest = result.closest;
-        const closestText = closest && ctx.turns[closest.turnIndex].content.slice(closest.start, closest.end);
+        const closestText = closest && getTurnText(ctx.turns[closest.turnIndex]).slice(closest.start, closest.end);
         const chosenKey = `${ctx.threadId}:${result.key}`;
         return (
             <InfoTip variant="error">
@@ -345,9 +347,9 @@ export function makeHousekeepingPrompt(
 
 /** Whether the turns read before are still there, unchanged but for the last, which may have
  *  grown. */
-function isStillRead(read: readonly Pick<ChatTurn, 'id' | 'content'>[], turns: readonly ChatTurn[]): boolean {
+function isStillRead(read: readonly { id: string; text: string }[], turns: readonly ChatTurn[]): boolean {
     return read.length <= turns.length && read.every((turn, i) => turn.id === turns[i].id
-        && (turn.content === turns[i].content || (i === read.length - 1 && turns[i].content.startsWith(turn.content))));
+        && (i === read.length - 1 ? getTurnText(turns[i]).startsWith(turn.text) : getTurnText(turns[i]) === turn.text));
 }
 
 /** Finds the ranges that `quote` marks: its text, with each ellipsis standing for text within
@@ -373,11 +375,11 @@ function findRegions(
     /** Extends a match of the first fragment over the others and the tail, if they're there. */
     function extend(match: TranscriptMatch): TranscriptMatch[] {
         const turn = turns[match.turnIndex];
-        const limit = match.turnIndex === options.before.turnIndex ? options.before.offset : turn.content.length;
+        const limit = match.turnIndex === options.before.turnIndex ? options.before.offset : getTurnText(turn).length;
         let end: number | undefined = match.end;
         for (let i = 1; i < split.fragments.length && end !== undefined; i++) {
             const scopeEnd = Math.min(limit, findScopeEnd(turn, end, split.gaps[i - 1]));
-            end = findInText(turn.content, split.fragments[i], end, scopeEnd)?.end;
+            end = findInText(getTurnText(turn), split.fragments[i], end, scopeEnd)?.end;
         }
         if (end === undefined) {
             return [];
@@ -391,7 +393,7 @@ function findRegions(
  *  paragraph (or list item, table row or heading), or its block (its list, table or code block,
  *  or else its text up to the next tool call). */
 function findScopeEnd(turn: ChatTurn, from: number, scope: EllipsisScope): number {
-    const text = turn.content;
+    const text = getTurnText(turn);
     const segmentEnd = findSegmentEnd(turn, from);
     const paragraphEnd = findParagraphEnd(text, from, segmentEnd);
     let end = paragraphEnd;
@@ -410,8 +412,9 @@ function findScopeEnd(turn: ChatTurn, from: number, scope: EllipsisScope): numbe
 
 /** Finds the end of the text of a turn that contains `from`, which ends at a tool call. */
 function findSegmentEnd(turn: ChatTurn, from: number): number {
-    const part = turn.parts?.find(item => item.kind === 'content' && item.start <= from && from <= item.end);
-    return part?.kind === 'content' ? part.end : turn.content.length;
+    const offsets = getTextOffsets(turn.parts);
+    const ends = turn.parts.flatMap((part, i) => (part.kind === 'text' ? offsets[i] + part.text.length : []));
+    return ends.find(end => from <= end) ?? getTurnText(turn).length;
 }
 
 function findParagraphEnd(text: string, from: number, limit: number): number {
@@ -473,9 +476,9 @@ function makeKindDecorations(marks: readonly Mark[]): TextDecoration[] {
 
 function renderFootnote(ctx: TranscriptDecorationContext, mark: Mark): ReactNode {
     const { result, match, index } = mark;
-    const lineText = result.turn.content.slice(result.line.start, result.line.end).replace(BULLET_RE, '').trim();
+    const lineText = getTurnText(result.turn).slice(result.line.start, result.line.end).replace(BULLET_RE, '').trim();
     const count = result.matches.length;
-    const original = ctx.turns[match.turnIndex].content.slice(match.start, match.end);
+    const original = getTurnText(ctx.turns[match.turnIndex]).slice(match.start, match.end);
     return (
         <FootnoteRef label={KIND_LABELS[result.line.kind]}
             onClick={() => ctx.reveal(result.turn.id, getQuoteId(result))}

@@ -1,3 +1,4 @@
+import { getTurnReasoning, getTurnText } from '../turns.js';
 import type {
     AgentEvent,
     AgentHarness,
@@ -8,9 +9,11 @@ import type {
     HarnessBilling,
     InferenceProvider,
     ProviderMessage,
+    ToolCallRecord,
     ToolCallResult,
     ToolDefinition,
     ToolExecutionContext,
+    TurnPart,
 } from '../types.js';
 import { CLAUDE_API_ICON, OPENAI_API_ICON } from './harness-icons.js';
 import {
@@ -236,8 +239,8 @@ function makeApiSession(
     ): AsyncGenerator<AgentEvent, ToolCallResult> {
         const agentId = call.id;
         const name = typeof call.arguments.name === 'string' ? call.arguments.name : undefined;
-        const task: ChatTurn = { id: `${agentId}/task`, role: 'user', content: String(call.arguments.task ?? ''),
-            createdAt: Date.now() };
+        const task: ChatTurn = { id: `${agentId}/task`, role: 'user',
+            parts: [{ kind: 'text', text: String(call.arguments.task ?? '') }], createdAt: Date.now() };
         const stop = new AbortController();
         subagentStops.set(agentId, stop);
         const { signal } = request.context;
@@ -250,7 +253,7 @@ function makeApiSession(
         let report = '';
         let failure: unknown;
         const { model } = request;
-        yield { kind: 'agent_start', agentId, parentToolCallId: call.id, name, model, prompt: task.content };
+        yield { kind: 'agent_start', agentId, parentToolCallId: call.id, name, model, prompt: getTurnText(task) };
         try {
             const context = makeChildContext(request.context, stop.signal, agentId);
             for await (const event of child.run({ ...request, history: [task], context })) {
@@ -293,33 +296,44 @@ function makeApiSession(
     }
 }
 
-/** Converts `turn` to wire messages, without reasoning that another harness than `harnessId` did. */
+/** Converts `turn` to wire messages: for an assistant turn, a message for each stretch of text,
+ *  reasoning and tool calls, followed by the calls' results. Leaves out reasoning that another
+ *  harness than `harnessId` did. */
 function convertTurn(turn: ChatTurn, harnessId: string): ProviderMessage[] {
     if (turn.role === 'user') {
-        return [{ role: 'user', content: turn.content, pictures: turn.pictures }];
+        return [{ role: 'user', content: getTurnText(turn), pictures: turn.pictures }];
     }
-    const reasoning = turn.harness === undefined || turn.harness === harnessId ? turn.reasoning : undefined;
-    const reply: ProviderMessage = { role: 'assistant', content: turn.content, reasoning };
-    if (!turn.toolCalls?.length) {
-        return [reply];
+    const seesReasoning = turn.harness === undefined || turn.harness === harnessId;
+    const messages: ProviderMessage[] = [];
+    let said: TurnPart[] = [];
+    let calls: ToolCallRecord[] = [];
+    for (const part of turn.parts) {
+        if (part.kind === 'tool') {
+            calls.push(part.call);
+        } else if (part.kind === 'text' || (part.kind === 'reasoning' && seesReasoning)) {
+            if (calls.length > 0) {
+                flush();
+            }
+            said.push(part);
+        }
     }
-    const messages: ProviderMessage[] = [
-        {
-            role: 'assistant',
-            content: '',
-            toolCalls: turn.toolCalls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args })),
-        },
-        ...turn.toolCalls.map((call): ProviderMessage => ({
-            role: 'tool',
-            toolCallId: call.id,
-            content: call.result?.text ?? '',
-            pictures: call.result?.pictures,
-        })),
-    ];
-    if (turn.content || reasoning) {
-        messages.push(reply);
-    }
+    flush();
     return messages;
+
+    function flush() {
+        const content = getTurnText({ parts: said });
+        const reasoning = getTurnReasoning({ parts: said });
+        if (content || reasoning || calls.length > 0) {
+            messages.push(makeAssistantWireMessage(content, reasoning, 
+                calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }))));
+        }
+        for (const call of calls) {
+            const { text = '', pictures } = call.result ?? {};
+            messages.push({ role: 'tool', toolCallId: call.id, content: text, pictures });
+        }
+        said = [];
+        calls = [];
+    }
 }
 
 /** Runs `call` with `tool`, timing it, turning a missing tool or an exception into a failed

@@ -28,6 +28,7 @@ import { makeRemoteHarnesses } from '../harnesses/remote-harness.js';
 import { estimateTokens } from '../harnesses/tool-result-limit.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeMemorySettingsStorage } from '../store/settings-store.js';
+import { getToolCalls, getTurnReasoning, getTurnText } from '../turns.js';
 import type {
     AgentHarness,
     AgentRunRequest,
@@ -41,10 +42,11 @@ import type {
     ToolExecutionContext,
     ToolPlugin,
 } from '../types.js';
+import { getQuestions, makeTextTurn, summarizeTurn } from './turn-helpers.js';
 
 describe('planHarnessInput', () => {
-    const user = (id: string, content: string): ChatTurn => ({ id, role: 'user', content, createdAt: 0 });
-    const assistant = (id: string, content: string): ChatTurn => ({ id, role: 'assistant', content, createdAt: 0 });
+    const user = (id: string, text: string): ChatTurn => makeTextTurn('user', text, id);
+    const assistant = (id: string, text: string): ChatTurn => makeTextTurn('assistant', text, id);
 
     it('sends just the new messages to a session that has seen the rest', () => {
         expect(planHarnessInput([], [user('u1', 'Hi')])).toEqual({ fresh: true, text: 'Hi', pictures: [] });
@@ -89,7 +91,7 @@ describe('remote harnesses', () => {
         await thread.send('go');
         const sent = calls[1].messages.find(message => message.role === 'tool')!;
         expect(estimateTokens(sent.content)).toBeLessThanOrEqual(1000);
-        expect(thread.turns[1].toolCalls?.[0].result).toMatchObject({ truncated: true, text: sent.content });
+        expect(getToolCalls(thread.turns[1])[0].result).toMatchObject({ truncated: true, text: sent.content });
     });
 
     it('runs a harness on a host while the chat\'s tools run in the browser', async () => {
@@ -118,8 +120,8 @@ describe('remote harnesses', () => {
         expect(thread.vm.models.models).toEqual([{ id: 'm1', isDefault: true, harnessId: 'remote' }]);
 
         await thread.send('go');
-        expect(thread.turns[1]).toMatchObject({
-            content: 'Done',
+        expect(summarizeTurn(thread.turns[1])).toMatchObject({
+            text: 'Done',
             toolCalls: [{ id: 'c1', running: false, result: { ok: true, text: 'probed {"x":1}' } }],
         });
         expect(toolTurnIds).toEqual([thread.turns[1].id]);
@@ -165,7 +167,7 @@ describe('remote harnesses', () => {
         });
         const thread = await startRemoteChat(provider);
         const run = thread.send('go');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.content).toBe('Working'));
+        await vi.waitFor(() => expect(getTurnText(thread.turns.at(-1)!)).toBe('Working'));
         thread.stop();
         await run;
         expect(reasons).toEqual([new Error('the user stopped the agent')]);
@@ -212,7 +214,7 @@ describe('remote sessions between runs', () => {
         await vi.waitFor(() => expect(summarizeTurns(first.thread.turns)).toEqual([
             'go', 'A:', 'Bg done', 'A:Woke with 2 turns',
         ]));
-        await vi.waitFor(() => expect(first.thread.turns[1].toolCalls![0].agent?.status).toBe('done'));
+        await vi.waitFor(() => expect(getToolCalls(first.thread.turns[1])[0].agent?.status).toBe('done'));
 
         // A turn while no browser is connected waits for the conversation's next run
         first.client.close();
@@ -286,7 +288,7 @@ describe('remote harness robustness', () => {
         await vi.waitFor(() => expect(calls).toBe(2));
         gate.open();
         await second;
-        expect(thread.turns.at(-1)?.content).toBe('probe 2');
+        expect(getTurnText(thread.turns.at(-1)!)).toBe('probe 2');
     });
 
     it('Bug_2026_12_overlappingRuns refuses a second run of a conversation that is running', async () => {
@@ -354,7 +356,8 @@ describe('remote harness robustness', () => {
         thread.stopAgent('s1');
         await run;
         expect(seen).toEqual([{ turnId: 's1', reason: new Error('the user stopped this subagent') }]);
-        expect(thread.turns[1]).toMatchObject({ content: 'Main done', toolCalls: [{ agent: { status: 'stopped' } }] });
+        expect(summarizeTurn(thread.turns[1]))
+            .toMatchObject({ text: 'Main done', toolCalls: [{ agent: { status: 'stopped' } }] });
     });
 
     it('Bug_2026_12_malformedHostMessage closes the connection instead of throwing', async () => {
@@ -408,16 +411,16 @@ describe('makeClaudeCodeHarness', () => {
             store: makeMemoryStore(), autoTitle: false, plugins: [probe],
         });
         const run = thread.send('List files');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.questions).toHaveLength(1));
-        const question = thread.turns.at(-1)!.questions![0];
+        await vi.waitFor(() => expect(getQuestions(thread.turns.at(-1)!)).toHaveLength(1));
+        const question = getQuestions(thread.turns.at(-1)!)[0];
         expect(question).toMatchObject({ source: 'harness', question: 'Claude wants to run ls', status: 'pending' });
         await thread.answerQuestion(question.id, '', ['Allow']);
         await run;
 
         expect(fake.sessions[0]).toMatchObject({ cwd: '/repo', permissionMode: 'default' });
-        expect(thread.turns[1]).toMatchObject({
+        expect(summarizeTurn(thread.turns[1])).toMatchObject({
             reasoning: 'Hmm',
-            content: 'Allowed: allow',
+            text: 'Allowed: allow',
             toolCalls: [{ id: 't1', name: 'probe', running: false, result: { ok: true, text: 'probed 1' } }],
             metrics: { promptTokens: 110, outputTokens: 25, contextTokens: 115 },
         });
@@ -564,12 +567,13 @@ describe('Claude Code subagents', () => {
         release();
         await run;
 
-        expect(thread.turns[1].toolCalls).toMatchObject([{
+        expect(getToolCalls(thread.turns[1])).toMatchObject([{
             id: 'task1', result: { text: 'Stopped' }, agent: { id: 'tk1', name: 'Search', status: 'stopped' },
         }]);
-        const { threadId } = thread.turns[1].toolCalls![0].agent!;
+        const { threadId } = getToolCalls(thread.turns[1])[0].agent!;
         expect(thread.subagents[0].contextTokens).toBe(708);
-        expect(await loadTurns(thread.vm, threadId)).toMatchObject([{ role: 'assistant', content: 'sub text',
+        const subagentTurns = (await loadTurns(thread.vm, threadId)).map(summarizeTurn);
+        expect(subagentTurns).toMatchObject([{ role: 'assistant', text: 'sub text',
             toolCalls: [{ id: 'g1', name: 'Grep', result: { text: 'found' } }] }]);
     });
 });
@@ -657,11 +661,11 @@ describe('Claude Code background subagents', () => {
         // The session saw the turns of the wake, so it continues rather than starting over
         expect(fake.sessions).toHaveLength(1);
         expect(fake.received.at(-1)!.message.content).toEqual([{ type: 'text', text: 'next' }]);
-        const agent = thread.turns[1].toolCalls![0].agent!;
+        const agent = getToolCalls(thread.turns[1])[0].agent!;
         expect(agent).toMatchObject({ id: 'k1', status: 'done', background: true });
         const subagentTurns = await loadTurns(thread.vm, agent.threadId);
         expect(summarizeTurns(subagentTurns)).toEqual(['Color?', 'A:Blue']);
-        expect(subagentTurns[1].reasoning).toBe('Hmm');
+        expect(getTurnReasoning(subagentTurns[1])).toBe('Hmm');
     });
 
     it('adds a SendMessage resume to the subagent\'s conversation', async () => {
@@ -685,10 +689,10 @@ describe('Claude Code background subagents', () => {
         });
         await thread.send('first');
         await thread.send('second');
-        const [first, second] = [thread.turns[1], thread.turns[3]].map(turn => turn.toolCalls![0].agent!);
+        const [first, second] = [thread.turns[1], thread.turns[3]].map(turn => getToolCalls(turn)[0].agent!);
         expect(second).toMatchObject({ id: 'k1', threadId: first.threadId, status: 'done' });
-        expect(await loadTurns(thread.vm, first.threadId)).toMatchObject([
-            { content: 'Hello' }, { toolCalls: [{ id: 'a1-g' }] }, { content: 'Again' }, { toolCalls: [{ id: 'm1-g' }] },
+        expect((await loadTurns(thread.vm, first.threadId)).map(summarizeTurn)).toMatchObject([
+            { text: 'Hello' }, { toolCalls: [{ id: 'a1-g' }] }, { text: 'Again' }, { toolCalls: [{ id: 'm1-g' }] },
         ]);
     });
 
@@ -744,8 +748,8 @@ describe('makeCodexHarness', () => {
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
         const run = thread.send('List');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.questions).toHaveLength(1));
-        const question = thread.turns.at(-1)!.questions![0];
+        await vi.waitFor(() => expect(getQuestions(thread.turns.at(-1)!)).toHaveLength(1));
+        const question = getQuestions(thread.turns.at(-1)!)[0];
         expect(question).toMatchObject({ source: 'harness', detail: 'ls' });
         await thread.answerQuestion(question.id, '', ['Allow for this session']);
         await run;
@@ -753,8 +757,8 @@ describe('makeCodexHarness', () => {
         expect(codex.requests.find(request => request.method === 'thread/start')?.params).toMatchObject({
             cwd: '/repo', dynamicTools: [{ type: 'function', name: 'probe' }],
         });
-        expect(thread.turns[1]).toMatchObject({
-            content: 'Running.\n\n[{"decision":"acceptForSession"},'
+        expect(summarizeTurn(thread.turns[1])).toMatchObject({
+            text: 'Running.\n\n[{"decision":"acceptForSession"},'
                 + '{"success":true,"contentItems":[{"type":"inputText","text":"probed"}]}]',
             toolCalls: [{ id: 'i1', name: 'shell', arguments: { command: 'ls', cwd: '/repo' },
                 result: { ok: true, text: 'a.ts\n(exit code 0)' } }],
@@ -872,7 +876,7 @@ describe('Codex subagents', () => {
         };
         await thread.send('Start it');
 
-        const agent = thread.turns[1].toolCalls![0].agent!;
+        const agent = getToolCalls(thread.turns[1])[0].agent!;
         expect(agent.status).toBe('done');
         expect(summarizeTurns(await loadTurns(thread.vm, agent.threadId))).toEqual(['A:PONG']);
     });
@@ -903,22 +907,22 @@ describe('Codex subagents', () => {
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
         const run = thread.send('Spawn');
-        await vi.waitFor(() => expect(thread.turns.at(-1)?.questions).toHaveLength(1));
-        await thread.answerQuestion(thread.turns.at(-1)!.questions![0].id, '', ['Allow']);
+        await vi.waitFor(() => expect(getQuestions(thread.turns.at(-1)!)).toHaveLength(1));
+        await thread.answerQuestion(getQuestions(thread.turns.at(-1)!)[0].id, '', ['Allow']);
         await run;
 
-        expect(thread.turns[1]).toMatchObject({
-            content: 'It said PONG.',
+        expect(summarizeTurn(thread.turns[1])).toMatchObject({
+            text: 'It said PONG.',
             toolCalls: [
                 { id: 'call1', name: 'spawn_agent', arguments: { agent: '/root/pong', model: 'gpt-luna' },
                     result: { ok: true }, agent: { id: 'child1', name: 'pong', status: 'done', background: true } },
                 { id: 'w1', name: 'wait', result: { ok: true, text: 'child1: completed: PONG' } },
             ],
         });
-        const { threadId } = thread.turns[1].toolCalls![0].agent!;
+        const { threadId } = getToolCalls(thread.turns[1])[0].agent!;
         expect(thread.vm.catalog.getMeta(threadId)?.contextTokens).toBe(6);
-        expect(await loadTurns(thread.vm, threadId)).toMatchObject([{
-            role: 'assistant', content: '{"decision":"accept"}',
+        expect((await loadTurns(thread.vm, threadId)).map(summarizeTurn)).toMatchObject([{
+            role: 'assistant', text: '{"decision":"accept"}',
             toolCalls: [{ id: 'c1', name: 'shell', result: { text: 'a.ts\n(exit code 0)' } }],
         }]);
     });
@@ -936,7 +940,7 @@ describe('Codex subagents', () => {
         await vi.waitFor(() => expect(thread.isBusy).toBe(false));
         codex.notify('item/agentMessage/delta', { threadId: 'child1', delta: 'PONG' });
         codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct1', status: 'completed' } });
-        const agent = () => thread.turns[1].toolCalls![0].agent!;
+        const agent = () => getToolCalls(thread.turns[1])[0].agent!;
         await vi.waitFor(() => expect(agent().status).toBe('done'));
 
         codex.onTurn = async () => {
@@ -947,14 +951,14 @@ describe('Codex subagents', () => {
             codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
         };
         await thread.send('Again');
-        const resumed = thread.turns[3].toolCalls![0];
+        const resumed = getToolCalls(thread.turns[3])[0];
         expect(resumed).toMatchObject({ id: 'call2', name: 'send_input',
             agent: { id: 'child1', threadId: agent().threadId, status: 'running' } });
         thread.stopAgent('child1');
         expect(codex.requests.at(-1)).toMatchObject({
             method: 'turn/interrupt', params: { threadId: 'child1', turnId: 'ct2' } });
         codex.notify('turn/completed', { threadId: 'child1', turn: { id: 'ct2', status: 'interrupted' } });
-        await vi.waitFor(() => expect(thread.turns[3].toolCalls![0].agent!.status).toBe('stopped'));
+        await vi.waitFor(() => expect(getToolCalls(thread.turns[3])[0].agent!.status).toBe('stopped'));
         expect(summarizeTurns(await loadTurns(thread.vm, agent().threadId))).toEqual(['A:PONG', 'A:PING']);
     });
 
@@ -978,7 +982,7 @@ function makeRunRequest(): AgentRunRequest {
         openPane() {}, emitHtmlLink: () => { throw new Error('unused'); },
         emitInlineHtml: () => { throw new Error('unused'); },
     };
-    return { history: [{ id: 'u1', role: 'user', content: 'Hi', createdAt: 0 }], context };
+    return { history: [{ id: 'u1', role: 'user', parts: [{ kind: 'text', text: 'Hi' }], createdAt: 0 }], context };
 }
 
 async function drain(events: AsyncIterable<unknown>): Promise<void> {
@@ -996,7 +1000,7 @@ function makeGate(): { promise: Promise<void>; open(): void } {
 }
 
 function summarizeTurns(turns: readonly ChatTurn[]): string[] {
-    return turns.map(turn => (turn.role === 'user' ? turn.content : `A:${turn.content}`));
+    return turns.map(turn => (turn.role === 'user' ? getTurnText(turn) : `A:${getTurnText(turn)}`));
 }
 
 /** Makes a view model with settings in memory, initializes it, and returns its selected (new)

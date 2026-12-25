@@ -9,7 +9,9 @@ import { makeIndexedDBStore } from '../store/indexeddb-store.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeRemoteStore, serveThreadStore } from '../store/remote-store.js';
 import { findSearchMatches, searchThreadList } from '../store/thread-search.js';
+import { getTurnText } from '../turns.js';
 import type { ChatTurn, ThreadMeta, ThreadStore } from '../types.js';
+import { makeTextTurn } from './turn-helpers.js';
 
 const tempDirs: string[] = [];
 afterAll(async () => {
@@ -61,11 +63,11 @@ describe.each([
         expect(fullList.map(m => m.id)).toEqual(['t4', 't3', 't1', 't2']);
 
         const turns: ChatTurn[] = [
-            { id: 'u1', role: 'user', content: 'First message about widgets', createdAt: 1 },
-            { id: 'a1', role: 'assistant', content: 'Widgets are great!', createdAt: 2 },
-            { id: 'u2', role: 'user', content: 'Second message about gadgets', createdAt: 3 },
-            { id: 'a2', role: 'assistant', content: 'Gadgets reply', createdAt: 4 },
-            { id: 'u3', role: 'user', content: 'Third message about widgets again', createdAt: 5 },
+            makeTextTurn('user', 'First message about widgets', 'u1', 1),
+            makeTextTurn('assistant', 'Widgets are great!', 'a1', 2),
+            makeTextTurn('user', 'Second message about gadgets', 'u2', 3),
+            makeTextTurn('assistant', 'Gadgets reply', 'a2', 4),
+            makeTextTurn('user', 'Third message about widgets again', 'u3', 5),
         ];
         await store.saveTurns('t1', turns);
 
@@ -115,7 +117,7 @@ describe.each([
 
         const removed = await store.truncateFrom('t1', 'u2');
         expect(removed?.id).toBe('u2');
-        expect(removed?.content).toBe('Second message about gadgets');
+        expect(getTurnText(removed!)).toBe('Second message about gadgets');
 
         const remainingTurns = await store.loadAllTurns('t1');
         expect(remainingTurns.map(t => t.id)).toEqual(['u1', 'a1']);
@@ -144,7 +146,7 @@ describe('makeFileStore', () => {
         await first.saveAnnotations('t1', { blocks: { 'u1:b0': { highlight: 'yellow' } }, notes: [] });
 
         const turnsFile = JSON.parse(await readFile(join(dir, 't1', 'turns.json'), 'utf8')) as ChatTurn[];
-        expect(turnsFile.map(turn => turn.content)).toEqual(['Hello', 'Hi there, edited']);
+        expect(turnsFile.map(getTurnText)).toEqual(['Hello', 'Hi there, edited']);
 
         const second = makeFileStore(dir);
         expect((await second.listThreads()).map(meta => [meta.id, meta.turnCount])).toEqual([['t1', 2]]);
@@ -166,8 +168,8 @@ describe('makeFileStore', () => {
 
         const second = makeFileStore(dir);
         expect((await second.listThreads()).map(meta => meta.id).sort()).toEqual(['T1', 't1']);
-        expect((await second.loadAllTurns('t1'))[0].content).toBe('lower');
-        expect((await second.loadAllTurns('T1'))[0].content).toBe('upper');
+        expect(getTurnText((await second.loadAllTurns('t1'))[0])).toBe('lower');
+        expect(getTurnText((await second.loadAllTurns('T1'))[0])).toBe('upper');
     });
 
     it('forgets a change it could not save, rejecting the call', async () => {
@@ -246,7 +248,7 @@ function makeMeta(id: string): ThreadMeta {
 }
 
 function makeTurn(id: string, content: string): ChatTurn {
-    return { id, role: id.startsWith('u') ? 'user' : 'assistant', content, createdAt: 1 };
+    return makeTextTurn(id.startsWith('u') ? 'user' : 'assistant', content, id, 1);
 }
 
 describe('searchThreadList', () => {
@@ -300,10 +302,10 @@ describe('searchThreadList', () => {
     }
 
     function user(content: string): ChatTurn {
-        return { id: content, role: 'user', content, createdAt: 0 };
+        return makeTextTurn('user', content);
     }
 
     function agent(content: string): ChatTurn {
-        return { id: content, role: 'assistant', content, createdAt: 0 };
+        return makeTextTurn('assistant', content);
     }
 });

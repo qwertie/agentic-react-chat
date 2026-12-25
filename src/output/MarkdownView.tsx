@@ -32,7 +32,7 @@ export interface MarkdownViewProps extends PartStyle {
     turnId: string;
     turnIndex: number;
     renderers?: MarkdownRenderers;
-    /** Marks on ranges of the text, e.g. of `ChatTurn.content` with `decorationOffset`. */
+    /** Marks on ranges of the text, e.g. of a turn's (`getTurnText`) with `decorationOffset`. */
     decorations?: readonly TextDecoration[];
     /** Where `text` starts in the text that `decorations` decorate (default: 0). */
     decorationOffset?: number;

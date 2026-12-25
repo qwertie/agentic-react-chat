@@ -1,6 +1,7 @@
 import { getContextTokens } from '../harnesses/tool-result-limit.js';
 import { derivePreviewFromTurns } from '../store/memory-store.js';
 import { t } from '../translation.js';
+import { getToolCalls, mapToolCalls } from '../turns.js';
 import type {
     AgentEvent, AgentSession, AgentWake, ChatTurn, HtmlFileLink, InlineHtmlBlock, RunSettings, SubagentStatus,
     ThreadMeta, ToolCallRecord, ToolExecutionContext,
@@ -30,6 +31,8 @@ export class TurnRunner {
     protected readonly sessions = new Map<string, AgentSession>();
     /** The turns in progress of subagents' conversations, by conversation id. */
     protected readonly subagentTurns = new Map<string, ChatTurn>();
+    /** Those of `subagentTurns` whose next text starts a new response of the model. */
+    private readonly subagentNewSteps = new WeakSet<ChatTurn>();
 
     constructor(protected readonly vm: ArcViewModel) {}
 
@@ -49,7 +52,6 @@ export class TurnRunner {
             id: makeId('turn'),
             role: 'assistant',
             parts: [],
-            content: '',
             harness: settings.harness,
             model: settings.model,
             effort: settings.effort,
@@ -93,13 +95,10 @@ export class TurnRunner {
                     }
                     continue;
                 }
-                if (event.kind === 'content') {
-                    if (isNewStep && turn.content.length > 0) {
-                        turn.content += '\n\n';
-                    }
+                recordAgentEvent(turn, event, isNewStep);
+                if ((event.kind === 'content' || event.kind === 'reasoning') && event.text) {
                     isNewStep = false;
                 }
-                recordAgentEvent(turn, event);
                 sync();
                 // Tools of a step always finish; a Send soon message waits for `step_end`
                 if (event.kind !== 'tool_end' && this.isFollowupDue(conversation, event, stepStartedAt)) {
@@ -113,7 +112,7 @@ export class TurnRunner {
         } finally {
             turn.completedAt = Date.now();
             // Subagents in the background outlive the turn
-            for (const call of turn.toolCalls ?? []) {
+            for (const call of getToolCalls(turn)) {
                 if (call.agent?.status === 'running' && !call.agent.background) {
                     this.recordSubagentEvent(threadId, { kind: 'agent_end', agentId: call.agent.id, status: 'stopped' },
                         turn);
@@ -215,15 +214,13 @@ export class TurnRunner {
             openPane: pane => vm.getThread(threadId).panes.open(pane),
             emitHtmlLink: link => {
                 const full: HtmlFileLink = { ...link, id: makeId('html') };
-                turn.htmlLinks = [...(turn.htmlLinks ?? []), full];
-                recordPart(turn, { kind: 'htmlLinks', index: turn.htmlLinks.length - 1 });
+                recordPart(turn, { kind: 'html-link', link: full });
                 sync();
                 return full;
             },
             emitInlineHtml: (html, title) => {
                 const block: InlineHtmlBlock = { id: makeId('ihtml'), html, title };
-                turn.inlineHtml = [...(turn.inlineHtml ?? []), block];
-                recordPart(turn, { kind: 'inlineHtml', index: turn.inlineHtml.length - 1 });
+                recordPart(turn, { kind: 'inline-html', html: block });
                 sync();
                 return block;
             },
@@ -251,10 +248,17 @@ export class TurnRunner {
                 this.vm.findThread(threadId)?.syncTurn(turn);
             }
             this.finishSubagentRun(parentId, threadId, event.status, parentTurn, turn);
-        } else if (event.kind !== 'step_end') {
+        } else {
             const turn = this.subagentTurns.get(threadId);
             if (turn) {
-                recordAgentEvent(turn, event);
+                if (event.kind === 'step_end') {
+                    this.subagentNewSteps.add(turn);
+                    return;
+                }
+                recordAgentEvent(turn, event, this.subagentNewSteps.has(turn));
+                if ((event.kind === 'content' || event.kind === 'reasoning') && event.text) {
+                    this.subagentNewSteps.delete(turn);
+                }
                 this.vm.findThread(threadId)?.syncTurn(turn);
             }
             const meta = this.vm.catalog.getMeta(threadId);
@@ -277,8 +281,8 @@ export class TurnRunner {
         const now = Date.now();
         const userTurn: ChatTurn | undefined = prompt === undefined
             ? undefined
-            : { id: makeId('turn'), role: 'user', content: prompt, model, createdAt: now };
-        const turn: ChatTurn = { id: makeId('turn'), role: 'assistant', parts: [], content: '', model, createdAt: now };
+            : { id: makeId('turn'), role: 'user', parts: [{ kind: 'text', text: prompt }], model, createdAt: now };
+        const turn: ChatTurn = { id: makeId('turn'), role: 'assistant', parts: [], model, createdAt: now };
         const added = userTurn ? [userTurn, turn] : [turn];
         const previous = catalog.getMeta(threadId);
         const meta: ThreadMeta = {
@@ -298,7 +302,7 @@ export class TurnRunner {
         if (parentTurn) {
             const record = { id: agentId, threadId, name: meta.agent?.name, model, status: 'running' as const,
                 background };
-            parentTurn.toolCalls = parentTurn.toolCalls?.map(call => (call.id === event.parentToolCallId
+            parentTurn.parts = mapToolCalls(parentTurn.parts, call => (call.id === event.parentToolCallId
                 ? { ...call, agent: record }
                 : call));
             this.vm.findThread(parentId)?.syncTurn(parentTurn);
@@ -323,15 +327,15 @@ export class TurnRunner {
             ...previous,
             agent: { ...previous.agent, status },
             updatedAt: Date.now(),
-            preview: turn?.content ? derivePreviewFromTurns([turn]) : previous.preview,
+            preview: (turn && derivePreviewFromTurns([turn])) ?? previous.preview,
         });
         const isRunOf = (call: ToolCallRecord) => call.agent?.threadId === threadId && call.agent.status === 'running';
         const setStatus = (call: ToolCallRecord): ToolCallRecord => (isRunOf(call) && call.agent
             ? { ...call, agent: { ...call.agent, status } }
             : call);
-        const isInParentTurn = parentTurn?.toolCalls?.some(isRunOf);
+        const isInParentTurn = parentTurn && getToolCalls(parentTurn).some(isRunOf);
         if (parentTurn && isInParentTurn) {
-            parentTurn.toolCalls = parentTurn.toolCalls?.map(setStatus);
+            parentTurn.parts = mapToolCalls(parentTurn.parts, setStatus);
             this.vm.findThread(parentId)?.syncTurn(parentTurn);
         }
         void catalog.enqueueWrite(threadId, async () => {
@@ -344,8 +348,8 @@ export class TurnRunner {
             } else if (!isInParentTurn) {
                 // The call is in an earlier turn of the parent, e.g. a background subagent's
                 const changed = (await catalog.store.loadAllTurns(parentId))
-                    .filter(item => item.toolCalls?.some(isRunOf))
-                    .map(item => ({ ...item, toolCalls: item.toolCalls?.map(setStatus) }));
+                    .filter(item => getToolCalls(item).some(isRunOf))
+                    .map(item => ({ ...item, parts: mapToolCalls(item.parts, setStatus) }));
                 await catalog.store.saveTurns(parentId, changed);
                 const parent = this.vm.findThread(parentId);
                 for (const item of changed) {

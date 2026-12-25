@@ -18,9 +18,11 @@ import { UserMessageContent } from '../output/turn-renderers.js';
 import { measureToolSize, ToolCallCard } from '../output/ToolCallCard.js';
 import { findWorkGroups, formatWorkDuration } from '../output/work-groups.js';
 import { makeMemorySettingsStorage, SettingsStore } from '../store/settings-store.js';
+import { getTurnText } from '../turns.js';
 import type {
     ChatTurn, MarginNote, ParsedMarkdownTable, QuestionRecord, ToolCallRecord, TranscriptDecorationContext, TurnPart,
 } from '../types.js';
+import { makeTextTurn } from './turn-helpers.js';
 
 afterEach(() => {
     cleanup();
@@ -40,7 +42,7 @@ describe('makeRepeatDetector', () => {
         const marks = makeRepeatDetector().decorateTranscript(makeDecorationContext(turns, { firstTurnIndex: 10 }));
 
         const t3 = marks.get('t3') ?? [];
-        expect(t3.map(mark => turns[3].content.slice(mark.start, mark.end))).toEqual([
+        expect(t3.map(mark => getTurnText(turns[3]).slice(mark.start, mark.end))).toEqual([
             'Always validate user inputs before passing them to the query builder',
             'inspect every network error code carefully before retrying',
         ]);
@@ -70,7 +72,7 @@ describe('makeRepeatDetector', () => {
         ];
         const detector = makeRepeatDetector();
         const marks = detector.decorateTranscript(makeDecorationContext(turns, { isStreaming: true }));
-        expect((marks.get('t2') ?? []).map(mark => turns[2].content.slice(mark.start, mark.end))).toEqual([
+        expect((marks.get('t2') ?? []).map(mark => getTurnText(turns[2]).slice(mark.start, mark.end))).toEqual([
             'I will always **validate** user inputs before passing them to the `query` builder',
         ]);
         expect(marks.get('t1') ?? []).toEqual([]);
@@ -1111,19 +1113,21 @@ describe('findWorkGroups', () => {
     /** Finds the work groups of a turn whose part `i` starts at `i` seconds and is reasoning (`r`),
      *  a tool call (`t`), a question (`q`) or the given text. */
     function findGroups(pieces: string[], opt: { streaming?: boolean; completedAt?: number } = {}) {
-        const turn: ChatTurn = { id: 't1', role: 'assistant', content: '', createdAt: 0, completedAt: opt.completedAt };
         const parts = pieces.map((piece, i): TurnPart => {
             const at = i * 1000;
             if (piece === 'r') {
-                return { kind: 'reasoning', start: 0, end: 0, at };
+                return { kind: 'reasoning', text: '', at };
             }
-            if (piece === 't' || piece === 'q') {
-                return { kind: piece === 't' ? 'toolCalls' : 'questions', index: i, at };
+            if (piece === 't') {
+                return { kind: 'tool', call: { id: `c${i}`, name: 'look', arguments: {} }, at };
             }
-            turn.content += piece;
-            return { kind: 'content', start: turn.content.length - piece.length, end: turn.content.length, at };
+            if (piece === 'q') {
+                return { kind: 'question', question: { id: 'q', question: '?', createdAt: at, status: 'pending' }, at };
+            }
+            return { kind: 'text', text: piece, at };
         });
-        return findWorkGroups(turn, parts, Boolean(opt.streaming));
+        const turn: ChatTurn = { id: 't1', role: 'assistant', parts, createdAt: 0, completedAt: opt.completedAt };
+        return findWorkGroups(turn, Boolean(opt.streaming));
     }
 });
 
@@ -1268,7 +1272,7 @@ function hoverBlock(container: HTMLElement) {
 }
 
 function turn(id: string, content: string, role: ChatTurn['role'] = 'assistant'): ChatTurn {
-    return { id, role, content, createdAt: 0 };
+    return makeTextTurn(role, content, id);
 }
 
 function makeDecorationContext(

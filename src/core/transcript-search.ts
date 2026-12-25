@@ -1,7 +1,8 @@
+import { getTurnText } from '../turns.js';
 import type { ChatTurn } from '../types.js';
 import { extractWords, makeLooseText, type IndexedWord, type LooseText } from '../words.js';
 
-/** A range of a turn's text (`ChatTurn.content`) that a search found. */
+/** A range of a turn's text (`getTurnText`) that a search found. */
 export interface TranscriptMatch {
     turnId: string;
     /** The index of the turn among the turns searched. */
@@ -28,8 +29,9 @@ export interface TranscriptSearchOptions {
 /** Punctuation that ends a sentence or a line, which a closest match doesn't extend across. */
 const SENTENCE_BREAK_RE = /[.!?:;\n]/;
 
-const looseTexts = new WeakMap<ChatTurn, { content: string; loose: LooseText }>();
-const turnWords = new WeakMap<ChatTurn, { content: string; words: IndexedWord[] }>();
+/** The loose text and the words of each turn, by its parts (which are replaced when they change). */
+const looseTexts = new WeakMap<ChatTurn['parts'], LooseText>();
+const turnWords = new WeakMap<ChatTurn['parts'], IndexedWord[]>();
 
 /** Finds every occurrence of `needle` in the text of `turns` (not their reasoning or tool calls),
  *  in order. If there are no exact matches, it matches loosely (unless `options.matching` says
@@ -111,7 +113,7 @@ export function findClosestInTranscript(
             }
             const first = Math.max(0, i - wanted.length + 1);
             if (score >= (best?.score ?? wanted.length / 2) && (i + 1 >= wanted.length || i === words.length - 1)) {
-                const range = findClosestRange(turn.content, words, wanted, first);
+                const range = findClosestRange(getTurnText(turn), words, wanted, first);
                 if (!options.isExcluded?.(turn, range.start, range.end)) {
                     best = { score, match: { turnId: turn.id, turnIndex, ...range, isExact: false } };
                 }
@@ -157,7 +159,7 @@ function* findSearchedTurns(
     for (let turnIndex = 0; turnIndex <= lastIndex; turnIndex++) {
         const turn = turns[turnIndex];
         if (!options.roles || options.roles.includes(turn.role)) {
-            const limit = turnIndex === options.before?.turnIndex ? options.before.offset : turn.content.length;
+            const limit = turnIndex === options.before?.turnIndex ? options.before.offset : getTurnText(turn).length;
             yield { turn, turnIndex, limit };
         }
     }
@@ -183,7 +185,7 @@ function findIn(
     isExact: boolean,
 ): { start: number; end: number } | undefined {
     if (isExact) {
-        const index = needle ? turn.content.indexOf(needle, from) : -1;
+        const index = needle ? getTurnText(turn).indexOf(needle, from) : -1;
         return index >= 0 && index + needle.length <= limit ? { start: index, end: index + needle.length } : undefined;
     }
     const loose = getLooseText(turn);
@@ -201,22 +203,20 @@ function findIn(
 }
 
 function getLooseText(turn: ChatTurn): LooseText {
-    const cached = looseTexts.get(turn);
-    if (cached?.content === turn.content) {
-        return cached.loose;
+    let loose = looseTexts.get(turn.parts);
+    if (!loose) {
+        loose = makeLooseText(getTurnText(turn));
+        looseTexts.set(turn.parts, loose);
     }
-    const loose = makeLooseText(turn.content);
-    looseTexts.set(turn, { content: turn.content, loose });
     return loose;
 }
 
 function getWords(turn: ChatTurn): IndexedWord[] {
-    const cached = turnWords.get(turn);
-    if (cached?.content === turn.content) {
-        return cached.words;
+    let words = turnWords.get(turn.parts);
+    if (!words) {
+        words = extractWords(getTurnText(turn));
+        turnWords.set(turn.parts, words);
     }
-    const words = extractWords(turn.content);
-    turnWords.set(turn, { content: turn.content, words });
     return words;
 }
 

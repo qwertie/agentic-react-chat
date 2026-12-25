@@ -21,9 +21,11 @@ import { GROUP_WORKING_SETTING } from '../plugins/section-plugins.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeMemorySettingsStorage } from '../store/settings-store.js';
 import { InfoTip } from '../widgets/InfoTip.js';
+import { getToolCalls, getTurnText } from '../turns.js';
 import type {
     AgentHarness, ChatTurn, InferenceEvent, InferenceProvider, ThreadMeta, ToolPlugin, TranscriptDecorationContext,
 } from '../types.js';
+import { makeTextTurn } from './turn-helpers.js';
 
 afterEach(() => {
     cleanup();
@@ -100,7 +102,7 @@ describe('AgentChat end-to-end UI', () => {
             decorateTranscript(ctx) {
                 reveal = ctx.reveal;
                 return new Map(ctx.turns.map(turn => {
-                    const start = turn.content.indexOf('mark');
+                    const start = getTurnText(turn).indexOf('mark');
                     const id = `m-${turn.role}`;
                     return [turn.id, start < 0 ? [] : [{ id, start, end: start + 4, className: 'x-mark' }]];
                 }));
@@ -130,7 +132,7 @@ describe('AgentChat end-to-end UI', () => {
             id: 'footnoter',
             tools: [],
             decorateTranscript: ctx => new Map(ctx.turns.filter(turn => turn.role === 'assistant').map(turn => {
-                const start = turn.content.indexOf('foo');
+                const start = getTurnText(turn).indexOf('foo');
                 return [turn.id, [{ start, end: start + 3, after: <sup className="x-note">1</sup> }]];
             })),
         };
@@ -390,7 +392,7 @@ describe('AgentChat end-to-end UI', () => {
     it('labels work from turns recorded without part timestamps "Worked for awhile"', async () => {
         const vm = await startVm({ provider: makeWorkerProvider(), store: makeMemoryStore(), autoTitle: false });
         await vm.active!.send('test');
-        for (const part of vm.active!.turns[1].parts!) {
+        for (const part of vm.active!.turns[1].parts) {
             delete part.at;
         }
         const { container } = render(<AgentChat vm={vm} />);
@@ -625,7 +627,7 @@ describe('AgentChat end-to-end UI', () => {
         fireEvent.click(within(getPromptArea()).getByRole('button', { name: 'Stop' }));
         fireEvent.click(within(getPromptArea()).getByRole('button', { name: 'Stop all' }));
         await act(() => run);
-        expect(thread.turns[1].toolCalls?.[0].agent?.status).toBe('stopped');
+        expect(getToolCalls(thread.turns[1])[0].agent?.status).toBe('stopped');
     });
 
     it('replaces Generate titles with a Settings button that shows settings in place of the conversation', async () => {
@@ -1193,11 +1195,12 @@ describe('ThreadList rows', () => {
     });
 
     it('lists search hits by relevance with up to 3 snippets, showing matches in bold', async () => {
-        const turn = (role: ChatTurn['role'], content: string): ChatTurn => ({ id: content, role, content, createdAt: 0 });
         const vm = await makeVmWithThreads([
-            { title: 'agent', settled: true, turns: [turn('user', 'hi'), turn('assistant', 'Pixels: pix')] },
-            { title: 'prompt', turns: [turn('user', 'a\n\npix 1'), turn('user', 'pix 2'), turn('user', 'pix 3'),
-                turn('user', 'pix 4')] },
+            { title: 'agent', settled: true,
+                turns: [makeTextTurn('user', 'hi'), makeTextTurn('assistant', 'Pixels: pix')] },
+            { title: 'prompt',
+                turns: [makeTextTurn('user', 'a\n\npix 1'), makeTextTurn('user', 'pix 2'), makeTextTurn('user', 'pix 3'),
+                makeTextTurn('user', 'pix 4')] },
         ]);
         const { container } = render(<ThreadList vm={vm} />);
         await act(() => vm.catalog.setSearchQuery('pix'));
@@ -1495,7 +1498,7 @@ describe('view options', () => {
         await thread.send('First question');
         await thread.send('Second question');
         const indexes: number[] = [];
-        const secondIndex = thread.turns.findIndex(turn => turn.content === 'Second question');
+        const secondIndex = thread.turns.findIndex(turn => getTurnText(turn) === 'Second question');
         const { container, rerender } = render(<ThreadTranscript thread={thread} turnFilter={(turn, index) => {
             indexes.push(index);
             return index < secondIndex;
