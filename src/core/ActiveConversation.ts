@@ -6,7 +6,7 @@ import type {
     AgentWake, ChatTurn, ImageAttachment, QueuedFollowup, QuestionRecord, RunSettings, ThreadMeta,
 } from '../types.js';
 import type { ArcViewModel } from './ArcViewModel.js';
-import { findContextTokens, makeId, recordPart } from './turn-recording.js';
+import { findContextTokens, finishRunningTools, makeId, recordPart } from './turn-recording.js';
 
 /** What a run sends: a message from the user, or a notice from the harness (`ChatTurn.sender`). */
 export type UserInput = Pick<QueuedFollowup, 'text' | 'pictures'> & Pick<ChatTurn, 'sender'> & {
@@ -120,7 +120,7 @@ export class ActiveConversation {
             do {
                 const allTurns = inputs.length > 0
                     ? await this.appendUserTurns(inputs, captured)
-                    : await catalog.store.loadAllTurns(this.threadId);
+                    : await this.loadHistory();
                 const outcome = await this.vm.runner.runTurn(this, allTurns, captured, run, wake);
                 const next = this.wakes.shift();
                 if (outcome === 'interrupted' || (next && run.signal.aborted)) {
@@ -374,10 +374,24 @@ export class ActiveConversation {
             .catch(() => undefined);
     }
 
+    /** Loads all turns before a run, ending the last one if the app closed during it. */
+    private async loadHistory(): Promise<ChatTurn[]> {
+        const { store } = this.vm.catalog;
+        const turns = await store.loadAllTurns(this.threadId);
+        const last = turns.at(-1);
+        if (last?.role === 'assistant' && last.completedAt === undefined) {
+            last.completedAt = Math.max(last.createdAt, ...last.parts.map(part => part.at ?? 0));
+            finishRunningTools(last);
+            await store.saveTurns(this.threadId, [last]);
+            this.vm.findThread(this.threadId)?.syncTurn(last);
+        }
+        return turns;
+    }
+
     /** Saves `inputs` as user turns and returns all turns of the conversation. */
     private async appendUserTurns(inputs: readonly UserInput[], settings: RunSettings): Promise<ChatTurn[]> {
         const store = this.vm.catalog.store;
-        const existingTurns = await store.loadAllTurns(this.threadId);
+        const existingTurns = await this.loadHistory();
         const folderNote = inputs[0].sender ? undefined : makeFolderNote(existingTurns, settings.workingFolder);
         const userTurns = inputs.map((input, index): ChatTurn => ({
             id: makeId('turn'),

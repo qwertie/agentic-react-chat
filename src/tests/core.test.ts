@@ -6,6 +6,7 @@ import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js'
 import { makeFilePane, makeSearchPane } from '../core/panes.js';
 import { buildSystemPrompt, DEFAULT_CALLOUT_GUIDANCE } from '../core/system-prompt.js';
 import { ThreadViewModel } from '../core/ThreadViewModel.js';
+import { TurnRunner } from '../core/TurnRunner.js';
 import { executeToolCall, makeApiHarness } from '../harnesses/api-harness.js';
 import {
     estimateTokens, getToolResultBudget, limitToolResult, MAX_TOOL_RESULT_TOKENS,
@@ -1948,6 +1949,48 @@ describe('conversations kept across leaving them and restarts', () => {
         expect(restarted.followups).toEqual([]);
         expect(restarted.isResumable).toBe(false);
         expect(restarted.draftText).toBe('unsent');
+    });
+
+    it('keeps most of a turn that was cut off by closing the app, and ends it when it resumes', async () => {
+        const store = makeMemoryStore();
+        const gate = makeGate();
+        const { provider } = makeScriptedProvider(async function* () {
+            yield { kind: 'content', text: 'Let me look.' };
+            yield { kind: 'tool_call', id: 'c1', name: 'look', arguments: {} };
+            yield { kind: 'done', finish: 'tool_calls', metrics: {} };
+        });
+        const look = makeToolPlugin('look', async () => {
+            await gate.promise;
+            return { ok: true, text: 'Seen' };
+        });
+        class EagerRunner extends TurnRunner {
+            protected override readonly saveDelayMs = 1;
+        }
+        const thread = await startChat({
+            provider, store, autoTitle: false, plugins: [look], make: { turnRunner: vm => new EagerRunner(vm) },
+        });
+        void thread.send('Go');
+        await vi.waitFor(async () => {
+            const [, turn] = await store.loadAllTurns(thread.id);
+            expect(turn && summarizeTurn(turn)).toMatchObject({ text: 'Let me look.', toolCalls: [{ running: true }] });
+        });
+
+        // As if the app was closed here and opened again
+        const { provider: next, calls } = makeScriptedProvider(async function* () {
+            yield { kind: 'content', text: 'Continuing.' };
+            yield { kind: 'done', finish: 'stop', metrics: {} };
+        });
+        const restarted = await startChat({ provider: next, store, autoTitle: false });
+        expect(restarted.isResumable).toBe(true);
+        await restarted.resume();
+        expect(calls[0].messages.map(message => message.content))
+            .toEqual([expect.any(String), 'Go', 'Let me look.', 'Ended without a result.']);
+        expect(summarizeTurn(restarted.turns[1])).toMatchObject({
+            completedAt: expect.any(Number), toolCalls: [{ running: false }],
+        });
+        expect(getTurnText(restarted.turns[2])).toBe('Continuing.');
+        await thread.vm.dispose();
+        gate.open();
     });
 
     it('continues a run that was cut off by closing the app', async () => {

@@ -33,6 +33,9 @@ export class TurnRunner {
     protected readonly subagentTurns = new Map<string, ChatTurn>();
     /** Those of `subagentTurns` whose next text starts a new response of the model. */
     private readonly subagentNewSteps = new WeakSet<ChatTurn>();
+    /** How long a change to a turn in progress may stay unsaved, in case the app is closed. */
+    protected readonly saveDelayMs: number = 5000;
+    private readonly saveTimers = new Map<ChatTurn, ReturnType<typeof setTimeout>>();
 
     constructor(protected readonly vm: ArcViewModel) {}
 
@@ -61,6 +64,7 @@ export class TurnRunner {
         const sync = () => {
             conversation.setLiveTurn(turn);
             this.vm.findThread(threadId)?.syncTurn(turn);
+            this.saveSoon(threadId, turn);
         };
         conversation.setLiveTurn(turn);
         await catalog.store.saveTurns(threadId, [turn]);
@@ -119,9 +123,10 @@ export class TurnRunner {
                 }
             }
             finishRunningTools(turn);
+            sync();
+            this.cancelSave(turn);
             await catalog.store.saveTurns(threadId, [turn]);
             await catalog.update(threadId, makeMetaAfterTurns([...priorTurns, turn], settings));
-            sync();
             for (const hooks of this.vm.hooks) {
                 hooks.onTurnEnd?.(this.vm, threadId, turn);
             }
@@ -169,6 +174,9 @@ export class TurnRunner {
     }
 
     async dispose(): Promise<void> {
+        for (const turn of [...this.saveTimers.keys()]) {
+            this.cancelSave(turn);
+        }
         await Promise.allSettled([...this.sessions.values()].map(session => session.close?.()));
         this.sessions.clear();
     }
@@ -246,6 +254,7 @@ export class TurnRunner {
                 turn.completedAt = Date.now();
                 finishRunningTools(turn);
                 this.vm.findThread(threadId)?.syncTurn(turn);
+                this.cancelSave(turn);
             }
             this.finishSubagentRun(parentId, threadId, event.status, parentTurn, turn);
         } else {
@@ -260,6 +269,7 @@ export class TurnRunner {
                     this.subagentNewSteps.delete(turn);
                 }
                 this.vm.findThread(threadId)?.syncTurn(turn);
+                this.saveSoon(threadId, turn);
             }
             const meta = this.vm.catalog.getMeta(threadId);
             const contextTokens = event.kind === 'metrics' ? getContextTokens(event.metrics) : undefined;
@@ -357,6 +367,22 @@ export class TurnRunner {
                 }
             }
         }).catch(() => undefined);
+    }
+
+    /** Saves `turn`, which is in progress, within `saveDelayMs`. */
+    private saveSoon(threadId: string, turn: ChatTurn): void {
+        if (!this.saveTimers.has(turn)) {
+            this.saveTimers.set(turn, setTimeout(() => {
+                this.saveTimers.delete(turn);
+                // The final save reports errors
+                void this.vm.catalog.store.saveTurns(threadId, [turn]).catch(() => undefined);
+            }, this.saveDelayMs));
+        }
+    }
+
+    private cancelSave(turn: ChatTurn): void {
+        clearTimeout(this.saveTimers.get(turn));
+        this.saveTimers.delete(turn);
     }
 
     private isFollowupDue(conversation: ActiveConversation, event: AgentEvent, stepStartedAt: number): boolean {

@@ -58,7 +58,9 @@ export function makeDiskFiles(dir: string): StoreFiles {
 }
 
 function ignoreMissing(error: unknown): undefined {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+    const { code } = error as NodeJS.ErrnoException;
+    // ENOTDIR: a file is where a folder would be
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') {
         throw error;
     }
     return undefined;
