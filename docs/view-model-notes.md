@@ -7,7 +7,11 @@ Why the view-model layer looks the way it does (December 2026), for later work o
 `ChatController` (2,600 lines) became `ArcViewModel` and its parts, so that apps can understand,
 extend and replace pieces of it (`ArcViewModelOptions.make`, `hooks`, `protected` internals):
 
-- **`ArcViewModel`** (the outermost; holds the parts, navigation and app-wide settings).
+- **`ArcEngine`**: keeps conversations and runs their agents for any number of viewers. `LocalEngine`
+  does so itself and holds the parts that need no viewer (`ThreadCatalog`, `ActiveConversation`,
+  `TurnRunner`, `ModelCatalog`, `SettingsStore`); it runs in the page, a terminal app or a backend.
+- **`ArcViewModel`**: what one viewer sees: which conversation is selected, and a `ThreadViewModel`
+  for each one in use. It learns of changes to turns from `ArcEngine.subscribe`.
 - **`ThreadCatalog`**: conversations' metadata, search, ordered metadata writes. `patch`
   applies a change in memory at once, so follow-ups (stored in `ThreadMeta.followups`) can be taken
   synchronously while their write waits.
@@ -27,15 +31,20 @@ extend and replace pieces of it (`ArcViewModelOptions.make`, `hooks`, `protected
   `makeReactiveState`); the plain adapter got a small dependency tracker so it needs no library.
   Components read view models inside `reactive()` components; code that renders inside another
   library's components (e.g. `TreeList.renderItem`) wraps its output in `Observer`.
-- **New conversations are normal conversations** (no drafts map or `__new__` keys). New chat saves
-  a conversation at once; leaving one that has no turns, unsent prompt or follow-ups deletes it,
+- **New conversations are normal conversations** (no drafts map or `__new__` keys), but
+  `ThreadCatalog` keeps one only in memory until it has a turn, unsent prompt or follow-up, so
+  nothing is left of it when its browser tab is closed, and another tab never shows or deletes it.
+  Leaving one that is empty deletes it,
   except when the user goes to an unlisted conversation such as Settings, so Back returns to it
-  (it goes once another listed conversation is selected, since it stays `activeThread`).
+  (it goes once another listed conversation is selected).
   `ThreadCatalog.threads` leaves such empty chats out (`isEmptyThread`), so a new chat
-  joins the list once its prompt is started and leaves it if the prompt is cleared. The user
-  asked for this; it is a filter rather than keeping new chats in memory until typed in, so that
-  nothing moves between stores while the prompt is being saved. Startup deletes the empty chat
-  selected last, which would otherwise stay hidden in the store.
+  joins the list once its prompt is started and leaves it if the prompt is cleared.
+- **The selected conversation belongs to the tab** (`ArcViewModelOptions.tabStorage`), so that
+  reloading one of several tabs doesn't switch it to the conversation of another. A new tab opens
+  the one selected last in any tab.
+- **The chosen harness, model, effort and folder are only in `ThreadMeta`**, from which
+  `getRunSettings` resolves what the next prompt runs with, as an engine also needs this for runs
+  that no viewer starts.
 - **No selection sequence number.** Each `ThreadViewModel` loads into itself, and every navigation
   sets `activeId` synchronously when called (the catalog knows a new conversation before it is
   saved), so the latest navigation wins without counting.

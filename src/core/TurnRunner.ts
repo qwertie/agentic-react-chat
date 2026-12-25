@@ -1,5 +1,5 @@
 import { getContextTokens } from '../harnesses/tool-result-limit.js';
-import { derivePreviewFromTurns } from '../store/thread-data.js';
+import { derivePreviewFromTurns, makeThreadMeta } from '../store/thread-data.js';
 import { t } from '../translation.js';
 import { getToolCalls, mapToolCalls } from '../turns.js';
 import type {
@@ -9,7 +9,7 @@ import type {
 import {
     FOLLOWUP_INTERRUPT, makeMetaAfterTurns, type ActiveConversation, type AgentTurnOutcome,
 } from './ActiveConversation.js';
-import type { ArcViewModel } from './ArcViewModel.js';
+import type { LocalEngine } from './LocalEngine.js';
 import { buildSystemPrompt } from './system-prompt.js';
 import { finishRunningParts, makeId, recordAgentEvent, recordPart } from './turn-recording.js';
 
@@ -19,7 +19,7 @@ export interface FollowupPointContext {
     event: AgentEvent;
     /** Milliseconds since the current step of the turn began. */
     elapsedMs: number;
-    /** `ArcViewModelOptions.followupDelayMs`. */
+    /** `LocalEngineOptions.followupDelayMs`. */
     delayMs: number;
 }
 
@@ -34,7 +34,7 @@ export interface TurnOptions {
 /** Runs single agent turns through the harnesses: it keeps each conversation's sessions (one per
  *  harness), streams a turn's events into its assistant turn, gives tools their context, records
  *  the conversations of subagents, and interrupts at safe points to deliver follow-ups. An app can
- *  replace it (`ArcViewModelOptions.make.turnRunner`), e.g. to run turns elsewhere. */
+ *  replace it (`LocalEngineOptions.make.turnRunner`), e.g. to run turns elsewhere. */
 export class TurnRunner {
     protected readonly sessions = new Map<string, AgentSession>();
     /** The turns in progress of subagents' conversations, by conversation id. */
@@ -45,7 +45,7 @@ export class TurnRunner {
     protected readonly saveDelayMs: number = 5000;
     private readonly saveTimers = new Map<ChatTurn, ReturnType<typeof setTimeout>>();
 
-    constructor(protected readonly vm: ArcViewModel) {}
+    constructor(protected readonly engine: LocalEngine) {}
 
     /** Runs one agent turn of `conversation` after `priorTurns`, adding and saving its assistant
      *  turn. Never throws: errors end up on the turn. */
@@ -57,8 +57,8 @@ export class TurnRunner {
         { wake, compact }: TurnOptions = {},
     ): Promise<AgentTurnOutcome> {
         const threadId = conversation.threadId;
-        const catalog = this.vm.catalog;
-        const harnessId = settings.harness ?? this.vm.models.harnesses[0].id;
+        const catalog = this.engine.catalog;
+        const harnessId = settings.harness ?? this.engine.models.harnesses[0].id;
         const turn: ChatTurn = {
             id: makeId('turn'),
             role: 'assistant',
@@ -71,7 +71,7 @@ export class TurnRunner {
         };
         const sync = () => {
             conversation.setLiveTurn(turn);
-            this.vm.findThread(threadId)?.syncTurn(turn);
+            this.engine.emit({ kind: 'turn', threadId, turn });
             this.saveSoon(threadId, turn);
         };
         conversation.setLiveTurn(turn);
@@ -87,11 +87,11 @@ export class TurnRunner {
                 ? wake.run(context, [...notice, turn.id])
                 : this.getSession(threadId, harnessId).run({
                     history: priorTurns,
-                    maxContext: this.vm.models.getCapabilities(harnessId, settings.model).maxContext,
+                    maxContext: this.engine.models.getCapabilities(harnessId, settings.model).maxContext,
                     model: settings.model,
                     effort: settings.effort,
-                    temperature: settings.temperature,
-                    maxTokens: settings.maxTokens,
+                    temperature: settings.temperature ?? this.engine.temperature,
+                    maxTokens: settings.maxTokens ?? this.engine.maxTokens,
                     compact,
                     context,
                 });
@@ -136,8 +136,8 @@ export class TurnRunner {
             this.cancelSave(turn);
             await catalog.store.saveTurns(threadId, [turn]);
             await catalog.update(threadId, makeMetaAfterTurns([...priorTurns, turn], settings));
-            for (const hooks of this.vm.hooks) {
-                hooks.onTurnEnd?.(this.vm, threadId, turn);
+            for (const hooks of this.engine.hooks) {
+                hooks.onTurnEnd?.(this.engine, threadId, turn);
             }
         }
         if (run.signal.aborted) {
@@ -154,14 +154,14 @@ export class TurnRunner {
 
     /** Stops one running subagent (`SubagentRecord.id`) of conversation `threadId`. */
     stopAgent(threadId: string, agentId: string): void {
-        for (const harness of this.vm.models.harnesses) {
+        for (const harness of this.engine.models.harnesses) {
             this.sessions.get(makeSessionKey(threadId, harness.id))?.stopAgent?.(agentId);
         }
     }
 
     /** Closes the sessions of conversation `threadId`, e.g. when it is deleted. */
     closeSessions(threadId: string): void {
-        for (const harness of this.vm.models.harnesses) {
+        for (const harness of this.engine.models.harnesses) {
             const key = makeSessionKey(threadId, harness.id);
             void this.sessions.get(key)?.close?.();
             this.sessions.delete(key);
@@ -173,7 +173,7 @@ export class TurnRunner {
     async recoverSubagentTurns(metas: readonly ThreadMeta[]): Promise<void> {
         for (const meta of metas) {
             if (meta.parentId !== undefined && meta.agent?.status === 'running' && !this.subagentTurns.has(meta.id)) {
-                const turns = await this.vm.catalog.store.loadAllTurns(meta.id);
+                const turns = await this.engine.catalog.store.loadAllTurns(meta.id);
                 const turn = turns[turns.length - 1];
                 if (turn?.role === 'assistant' && turn.completedAt === undefined) {
                     this.subagentTurns.set(meta.id, turn);
@@ -195,18 +195,18 @@ export class TurnRunner {
         const key = makeSessionKey(threadId, harnessId);
         let session = this.sessions.get(key);
         if (!session) {
-            const vm = this.vm;
-            session = vm.models.findHarness(harnessId).openSession({
+            const { engine } = this;
+            session = engine.models.findHarness(harnessId).openSession({
                 threadId,
-                systemPrompt: buildSystemPrompt(vm.systemPrompt, vm.plugins, vm.workspace),
-                tools: vm.plugins.flatMap(plugin => plugin.tools),
+                systemPrompt: buildSystemPrompt(engine.systemPrompt, engine.plugins, engine.workspace),
+                tools: engine.plugins.flatMap(plugin => plugin.tools),
                 onEvent: event => {
                     if (event.agentId !== undefined) {
                         this.recordSubagentEvent(threadId, { ...event, agentId: event.agentId },
-                            vm.findConversation(threadId)?.liveTurn);
+                            engine.findConversation(threadId)?.liveTurn);
                     }
                 },
-                onWake: wake => vm.getConversation(threadId).acceptWake(harnessId, wake),
+                onWake: wake => engine.getConversation(threadId).acceptWake(harnessId, wake),
             });
             this.sessions.set(key, session);
         }
@@ -220,15 +220,14 @@ export class TurnRunner {
         signal: AbortSignal,
         sync: () => void,
     ): ToolExecutionContext {
-        const vm = this.vm;
-        const threadId = conversation.threadId;
+        const { threadId } = conversation;
         return {
             threadId,
             turnId: turn.id,
             workingFolder: settings.workingFolder,
             signal,
-            workspace: vm.workspace,
-            openPane: pane => vm.getThread(threadId).panes.open(pane),
+            workspace: this.engine.workspace,
+            openPane: pane => this.engine.emit({ kind: 'openPane', threadId, pane }),
             emitHtmlLink: link => {
                 const full: HtmlFileLink = { ...link, id: makeId('html') };
                 recordPart(turn, { kind: 'html-link', link: full });
@@ -262,7 +261,7 @@ export class TurnRunner {
                 this.subagentTurns.delete(threadId);
                 turn.completedAt = Date.now();
                 finishRunningParts(turn);
-                this.vm.findThread(threadId)?.syncTurn(turn);
+                this.engine.emit({ kind: 'turn', threadId, turn });
                 this.cancelSave(turn);
             }
             this.finishSubagentRun(parentId, threadId, event.status, parentTurn, turn);
@@ -277,14 +276,14 @@ export class TurnRunner {
                 if ((event.kind === 'content' || event.kind === 'reasoning') && event.text) {
                     this.subagentNewSteps.delete(turn);
                 }
-                this.vm.findThread(threadId)?.syncTurn(turn);
+                this.engine.emit({ kind: 'turn', threadId, turn });
                 this.saveSoon(threadId, turn);
             }
-            const meta = this.vm.catalog.getMeta(threadId);
+            const meta = this.engine.catalog.getMeta(threadId);
             const contextTokens = event.kind === 'metrics' ? getContextTokens(event.metrics) : undefined;
             if (meta && contextTokens !== undefined) {
                 // In memory only: saved when the run finishes
-                this.vm.catalog.setSubagentMeta({ ...meta, contextTokens });
+                this.engine.catalog.setSubagentMeta({ ...meta, contextTokens });
             }
         }
     }
@@ -295,7 +294,7 @@ export class TurnRunner {
         event: Extract<AgentEvent, { kind: 'agent_start' }> & { agentId: string },
         parentTurn: ChatTurn | undefined,
     ): void {
-        const catalog = this.vm.catalog;
+        const catalog = this.engine.catalog;
         const { agentId, name, model, prompt, background } = event;
         const now = Date.now();
         const userTurn: ChatTurn | undefined = prompt === undefined
@@ -305,7 +304,7 @@ export class TurnRunner {
         const added = userTurn ? [userTurn, turn] : [turn];
         const previous = catalog.getMeta(threadId);
         const meta: ThreadMeta = {
-            ...previous ?? this.vm.makeMeta(threadId, name ?? t('Subagent')),
+            ...previous ?? makeThreadMeta(threadId, name ?? t('Subagent')),
             parentId,
             agent: { id: agentId, name: name ?? previous?.agent?.name, model, status: 'running' },
             updatedAt: now,
@@ -313,9 +312,8 @@ export class TurnRunner {
         };
         catalog.setSubagentMeta(meta);
         this.subagentTurns.set(threadId, turn);
-        const thread = this.vm.findThread(threadId);
         for (const item of added) {
-            thread?.syncTurn(item);
+            this.engine.emit({ kind: 'turn', threadId, turn: item });
         }
         void catalog.enqueueWrite(threadId, () => catalog.store.saveTurns(threadId, added)).catch(() => undefined);
         if (parentTurn) {
@@ -324,7 +322,7 @@ export class TurnRunner {
             parentTurn.parts = mapToolCalls(parentTurn.parts, call => (call.id === event.parentToolCallId
                 ? { ...call, agent: record }
                 : call));
-            this.vm.findThread(parentId)?.syncTurn(parentTurn);
+            this.engine.emit({ kind: 'turn', threadId: parentId, turn: parentTurn });
         }
     }
 
@@ -337,7 +335,7 @@ export class TurnRunner {
         parentTurn: ChatTurn | undefined,
         turn: ChatTurn | undefined,
     ): void {
-        const catalog = this.vm.catalog;
+        const catalog = this.engine.catalog;
         const previous = catalog.getMeta(threadId);
         if (!previous?.agent) {
             return;
@@ -355,7 +353,7 @@ export class TurnRunner {
         const isInParentTurn = parentTurn && getToolCalls(parentTurn).some(isRunOf);
         if (parentTurn && isInParentTurn) {
             parentTurn.parts = mapToolCalls(parentTurn.parts, setStatus);
-            this.vm.findThread(parentId)?.syncTurn(parentTurn);
+            this.engine.emit({ kind: 'turn', threadId: parentId, turn: parentTurn });
         }
         void catalog.enqueueWrite(threadId, async () => {
             if (turn) {
@@ -370,9 +368,8 @@ export class TurnRunner {
                     .filter(item => getToolCalls(item).some(isRunOf))
                     .map(item => ({ ...item, parts: mapToolCalls(item.parts, setStatus) }));
                 await catalog.store.saveTurns(parentId, changed);
-                const parent = this.vm.findThread(parentId);
                 for (const item of changed) {
-                    parent?.updateTurn(item.id, () => item);
+                    this.engine.emit({ kind: 'turn', threadId: parentId, turn: item, isOld: true });
                 }
             }
         }).catch(() => undefined);
@@ -384,7 +381,7 @@ export class TurnRunner {
             this.saveTimers.set(turn, setTimeout(() => {
                 this.saveTimers.delete(turn);
                 // The final save reports errors
-                void this.vm.catalog.store.saveTurns(threadId, [turn]).catch(() => undefined);
+                void this.engine.catalog.store.saveTurns(threadId, [turn]).catch(() => undefined);
             }, this.saveDelayMs));
         }
     }
@@ -395,10 +392,10 @@ export class TurnRunner {
     }
 
     private isFollowupDue(conversation: ActiveConversation, event: AgentEvent, stepStartedAt: number): boolean {
-        return conversation.hasSoonFollowups() && this.vm.isFollowupPoint({
+        return conversation.hasSoonFollowups() && this.engine.isFollowupPoint({
             event,
             elapsedMs: performance.now() - stepStartedAt,
-            delayMs: this.vm.followupDelayMs,
+            delayMs: this.engine.followupDelayMs,
         });
     }
 }

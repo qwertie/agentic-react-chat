@@ -3,7 +3,7 @@ import { c, m } from '@loyc/hydral/react';
 import React, { useId, useState, type ReactNode } from 'react';
 
 import { Slot, useChatConfig } from '../config.js';
-import type { FollowupMode } from '../core/ActiveConversation.js';
+import type { FollowupMode } from '../core/ArcEngine.js';
 import type { ArcViewModel } from '../core/ArcViewModel.js';
 import { ScrollArea } from '../layout/ScrollArea.js';
 import { makeDefaultThreadListPlugins, type ThreadListPlugin } from '../plugins/thread-list-plugin.js';

@@ -52,6 +52,9 @@ export * from './core/system-prompt.js';
 export * from './core/ArcViewModel.js';
 export * from './turns.js';
 
+export * from './core/ArcEngine.js';
+export * from './core/LocalEngine.js';
+export * from './core/run-settings.js';
 export * from './core/ActiveConversation.js';
 export * from './core/ThreadCatalog.js';
 export * from './core/ModelCatalog.js';

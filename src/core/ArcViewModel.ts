@@ -1,82 +1,47 @@
-import { makeApiHarness } from '../harnesses/api-harness.js';
 import { t } from '../translation.js';
 import { makeReactiveState } from '../reactivity.js';
-import { makeIndexedDBStore } from '../store/indexeddb-store.js';
-import { makeMemoryStore } from '../store/memory-store.js';
-import { makeLocalSettingsStorage, SettingsStore, type SettingsStorage } from '../store/settings-store.js';
+import {
+    makeLocalSettingsStorage, SettingsStore, type SettingsStorage,
+} from '../store/settings-store.js';
+import { makeThreadMeta } from '../store/thread-data.js';
 import type { TerminalBackend } from '../terminals/terminal-types.js';
-import type {
-    AgentHarness, ChatTurn, InferenceProvider, SystemPromptConfig, ThreadMeta, ThreadStatus, ThreadStore, ToolPlugin,
-    WorkspaceTools,
-} from '../types.js';
-import { ActiveConversation, type FollowupMode } from './ActiveConversation.js';
-import { makeAutoTitleHooks } from './auto-title.js';
-import { ThreadCatalog, isEmptyThread } from './ThreadCatalog.js';
-import { ModelCatalog } from './ModelCatalog.js';
+import type { ThreadMeta, ThreadStatus, ToolPlugin, WorkspaceTools } from '../types.js';
+import type { ArcEngine, EngineEvent, FollowupMode } from './ArcEngine.js';
+import { LocalEngine, type EngineFactories, type LocalEngineOptions } from './LocalEngine.js';
+import type { ModelCatalog } from './ModelCatalog.js';
 import { makeSubagentPane } from './panes.js';
+import { isEmptyThread, type ThreadCatalog } from './ThreadCatalog.js';
 import { ThreadViewModel } from './ThreadViewModel.js';
 import { makeId } from './turn-recording.js';
-import { isDefaultFollowupPoint, TurnRunner, type FollowupPointContext } from './TurnRunner.js';
 
 const DEFAULT_WINDOW_SIZE = 20;
-const DEFAULT_FOLLOWUP_DELAY_MS = 10_000;
 
-/** Configuration options for `ArcViewModel`. */
-export interface ArcViewModelOptions {
-    /** Run the agent turns; the user can switch between their models, even mid-conversation. The
-     *  first is the default. Required unless `provider` is given. */
-    harnesses?: readonly AgentHarness[];
-    /** Shorthand for `harnesses: [makeApiHarness(provider)]`. */
-    provider?: InferenceProvider;
-    /** Where conversations are kept (default: IndexedDB if available, else memory). */
-    store?: ThreadStore;
-    /** Where settings are kept (default: `makeLocalSettingsStorage()`). */
-    settingsStorage?: SettingsStorage;
-    plugins?: readonly ToolPlugin[];
-    systemPrompt?: SystemPromptConfig;
-    /** Default of `autoTitleEnabled` (default `true`); `'auto'` enables it only when
-     *  `harness.getCapabilities().maxConcurrency > 1`. */
-    autoTitle?: 'auto' | boolean;
+/** Configuration options for `ArcViewModel`: those of the `LocalEngine` that it makes, unless
+ *  `engine` is given, and its own. */
+export interface ArcViewModelOptions extends Omit<LocalEngineOptions, 'make'> {
+    /** Runs the agents and keeps the conversations, e.g. a `RemoteEngine`. Of the options of
+     *  `LocalEngine`, only `plugins` is used then, for what they show. */
+    engine?: ArcEngine;
     /** Default of `groupByFolder`. */
     groupByFolder?: boolean;
     /** Number of turns loaded at a time. */
     windowSize?: number;
     /** Working folder of the first conversation. */
     initialWorkingFolder?: string;
-    temperature?: number;
-    maxTokens?: number;
     /** Default of `followupMode` (default `'queue'`). */
     followupMode?: FollowupMode;
-    /** Age in ms a response must reach before a Send soon message may cut it short (default
-     *  10000). */
-    followupDelayMs?: number;
-    /** Decides whether a Send soon message may cut the streaming response short after `ctx.event`
-     *  (default `isDefaultFollowupPoint`). Messages always go after the tool results of a round. */
-    isFollowupPoint?(ctx: FollowupPointContext): boolean;
+    /** Where this browser tab's own settings are kept, such as the conversation it shows (default:
+     *  `sessionStorage`). */
+    tabStorage?: SettingsStorage;
     /** Opens shells for the user, in panes such as the bottom tray. */
     terminals?: TerminalBackend;
-    /** Called as conversations progress, after the built-in hooks (which generate titles). */
-    hooks?: readonly ConversationHooks[];
     /** Makes the parts of the view model, e.g. to use subclasses of them. */
     make?: ArcFactories;
 }
 
 /** Makes the parts of an `ArcViewModel` (see `ArcViewModelOptions.make`). */
-export interface ArcFactories {
-    settings?(storage: SettingsStorage): SettingsStore;
-    models?(harnesses: readonly AgentHarness[], settings: SettingsStore): ModelCatalog;
-    catalog?(store: ThreadStore, settings: SettingsStore, workspace: WorkspaceTools | undefined): ThreadCatalog;
-    turnRunner?(vm: ArcViewModel): TurnRunner;
+export interface ArcFactories extends EngineFactories {
     thread?(vm: ArcViewModel, threadId: string): ThreadViewModel;
-    conversation?(vm: ArcViewModel, threadId: string): ActiveConversation;
-}
-
-/** Callbacks as conversations progress, e.g. to name them (`ArcViewModelOptions.hooks`). */
-export interface ConversationHooks {
-    /** Called once user turns (`added`) were saved after the turns `earlier`. */
-    onUserTurns?(vm: ArcViewModel, threadId: string, added: readonly ChatTurn[], earlier: readonly ChatTurn[]): void;
-    /** Called once an assistant turn has ended and been saved. */
-    onTurnEnd?(vm: ArcViewModel, threadId: string, turn: ChatTurn): void;
 }
 
 /** Options for `ArcViewModel.newThread`. */
@@ -88,66 +53,47 @@ export interface NewThreadOptions {
     workingFolder?: string;
 }
 
-/** The view model of a whole chat app: its parts (settings, models, the conversation catalog and
- *  the turn runner), a `ThreadViewModel` for each conversation used, an `ActiveConversation` for
- *  each one whose agent is at work, and which conversation is selected. */
+/** The view model of a whole chat app: a `ThreadViewModel` for each conversation used, and which
+ *  conversation is selected. Its `engine` keeps the conversations and runs the agents. */
 export class ArcViewModel {
+    readonly engine: ArcEngine;
     readonly settings: SettingsStore;
     readonly models: ModelCatalog;
     readonly catalog: ThreadCatalog;
-    readonly runner: TurnRunner;
+    /** Draw their tools' cards, their settings and decorations. */
     readonly plugins: readonly ToolPlugin[];
-    readonly systemPrompt: SystemPromptConfig | undefined;
     /** The workspace of the first plugin that has one. */
     readonly workspace: WorkspaceTools | undefined;
     /** Opens shells for the user (`ArcViewModelOptions.terminals`). */
     readonly terminals: TerminalBackend | undefined;
-    readonly hooks: readonly ConversationHooks[];
     readonly windowSize: number;
-    readonly temperature: number | undefined;
-    readonly maxTokens: number | undefined;
-    readonly followupDelayMs: number;
-    readonly isFollowupPoint: (ctx: FollowupPointContext) => boolean;
     protected readonly state = makeReactiveState({
         activeId: undefined as string | undefined,
         /** Conversations the user navigated away from, most recent last. */
         history: [] as readonly string[],
         threads: {} as Readonly<Record<string, ThreadViewModel>>,
-        conversations: {} as Readonly<Record<string, ActiveConversation>>,
     });
+    private readonly tabSettings: SettingsStore;
+    private readonly unsubscribe: () => void;
 
     constructor(protected readonly options: ArcViewModelOptions) {
-        const make = options.make ?? {};
-        const storage = options.settingsStorage ?? makeLocalSettingsStorage();
-        this.settings = make.settings?.(storage) ?? new SettingsStore(storage);
-        const harnesses = resolveHarnesses(options);
-        this.models = make.models?.(harnesses, this.settings) ?? new ModelCatalog(harnesses, this.settings);
+        this.engine = options.engine ?? new LocalEngine(options);
+        this.settings = this.engine.settings;
+        this.models = this.engine.models;
+        this.catalog = this.engine.catalog;
         this.plugins = [...options.plugins ?? []];
         this.workspace = this.plugins.find(plugin => plugin.workspace)?.workspace;
-        const store = options.store ?? (typeof indexedDB !== 'undefined' ? makeIndexedDBStore() : makeMemoryStore());
-        this.catalog = make.catalog?.(store, this.settings, this.workspace)
-            ?? new ThreadCatalog(store, this.settings, this.workspace);
-        this.systemPrompt = options.systemPrompt;
         this.terminals = options.terminals;
-        this.hooks = [makeAutoTitleHooks(), ...options.hooks ?? []];
         this.windowSize = options.windowSize ?? DEFAULT_WINDOW_SIZE;
-        this.temperature = options.temperature;
-        this.maxTokens = options.maxTokens;
-        this.followupDelayMs = options.followupDelayMs ?? DEFAULT_FOLLOWUP_DELAY_MS;
-        this.isFollowupPoint = options.isFollowupPoint ?? isDefaultFollowupPoint;
-        this.runner = make.turnRunner?.(this) ?? new TurnRunner(this);
+        this.tabSettings = new SettingsStore(options.tabStorage ?? makeLocalSettingsStorage('arc.tab', 'session'));
+        this.unsubscribe = this.engine.subscribe(event => this.handleEvent(event));
     }
 
-    /** Loads settings, models and conversations, and selects the conversation that was selected
-     *  last time (else the latest, else a new one). An empty chat selected last time is deleted
-     *  rather than selected, since `ThreadCatalog.threads` leaves it out. */
+    /** Loads settings, models and conversations, and selects the conversation that this tab (or
+     *  else any tab) selected last, else the latest, else a new one. */
     async init(): Promise<void> {
-        await this.settings.load();
-        const models = this.models.load();
-        await this.catalog.refresh();
-        void this.runner.recoverSubagentTurns(this.catalog.allMetas);
-        await models;
-        const last = this.settings.get('activeThread', '');
+        await Promise.all([this.engine.init(), this.tabSettings.load()]);
+        const last = this.tabSettings.get('activeThread', '') || this.settings.get('activeThread', '');
         const id = last && this.catalog.threads.some(meta => meta.id === last) ? last : this.catalog.threads[0]?.id;
         if (id !== undefined) {
             await this.activate(id);
@@ -156,24 +102,17 @@ export class ArcViewModel {
         }
     }
 
-    /** Ends the runs, waits for writes, and disposes the plugins. */
+    /** Ends the engine too. */
     async dispose(): Promise<void> {
-        for (const conversation of Object.values(this.state.conversations)) {
-            conversation.dispose();
-        }
-        await this.catalog.settleWrites();
-        await this.runner.dispose();
-        for (const plugin of this.plugins) {
-            await plugin.dispose?.();
-        }
+        this.unsubscribe();
+        await this.engine.dispose();
     }
 
     // ---- Settings ----
 
     /** Whether conversations are named by the model after their first prompt. */
     get autoTitleEnabled(): boolean {
-        const fallback = resolveInitialAutoTitle(this.options.autoTitle, this.models.harnesses[0]);
-        return this.settings.get('autoTitle', fallback);
+        return this.engine.autoTitleEnabled;
     }
 
     setAutoTitle(enabled: boolean): void {
@@ -227,38 +166,14 @@ export class ArcViewModel {
         return this.state.threads[threadId];
     }
 
-    /** Gets the agent's work in conversation `threadId`, starting it if needed. */
-    getConversation(threadId: string): ActiveConversation {
-        let conversation = this.state.conversations[threadId];
-        if (!conversation) {
-            conversation = this.options.make?.conversation?.(this, threadId) ?? new ActiveConversation(this, threadId);
-            this.state.conversations = { ...this.state.conversations, [threadId]: conversation };
-        }
-        return conversation;
-    }
-
-    /** Gets the agent's work in conversation `threadId`, if any is going on. */
-    findConversation(threadId: string): ActiveConversation | undefined {
-        return this.state.conversations[threadId];
-    }
-
-    /** Forgets the `ActiveConversation` of `threadId` once it is idle. */
-    releaseConversationIfIdle(threadId: string): void {
-        const conversation = this.state.conversations[threadId];
-        if (conversation?.isIdle) {
-            const { [threadId]: _released, ...rest } = this.state.conversations;
-            this.state.conversations = rest;
-        }
-    }
-
     /** What the conversation `id` is doing, or `undefined` if there's nothing to report. */
     getThreadStatus(id: string): ThreadStatus | undefined {
-        const conversation = this.findConversation(id);
-        if (conversation?.hasPendingQuestion) {
+        const activity = this.engine.getActivity(id);
+        if (activity?.hasPendingQuestion) {
             return 'question';
         }
-        if (conversation?.isBusy) {
-            return conversation.isToolRunning ? 'waiting' : 'working';
+        if (activity?.isBusy) {
+            return activity.isToolRunning ? 'waiting' : 'working';
         }
         const meta = this.catalog.getMeta(id);
         if (meta?.agent?.status === 'running') {
@@ -285,7 +200,8 @@ export class ArcViewModel {
     async newThread(options: NewThreadOptions = {}): Promise<ThreadViewModel> {
         const from = this.active;
         const meta: ThreadMeta = {
-            ...this.makeMeta(makeId('thr'), options.title ?? t('New chat'), options.type),
+            ...makeThreadMeta(makeId('thr'), options.title ?? t('New chat')),
+            type: options.type,
             workingFolder: options.workingFolder ?? from?.workingFolder ?? this.options.initialWorkingFolder,
             harness: from?.harness.id,
             model: from?.model,
@@ -299,7 +215,9 @@ export class ArcViewModel {
     /** Selects a conversation that is kept in memory and left out of the list, e.g. a settings
      *  page, starting it over in the current working folder. */
     async openUnlisted(meta: Pick<ThreadMeta, 'id' | 'title' | 'type'>): Promise<void> {
-        const adding = this.catalog.addUnlisted(this.makeMeta(meta.id, meta.title, meta.type));
+        const adding = this.catalog.addUnlisted(makeThreadMeta(meta.id, meta.title, {
+            type: meta.type, workingFolder: this.active?.workingFolder,
+        }));
         await Promise.all([this.select(meta.id), adding]);
     }
 
@@ -331,20 +249,13 @@ export class ArcViewModel {
         }
     }
 
-    /** Deletes a conversation unless its agent is running. */
+    /** Deletes a conversation unless its agent is running. If it is selected, another one is. */
     async deleteThread(id: string): Promise<void> {
-        const conversation = this.findConversation(id);
-        if (conversation?.isBusy) {
+        if (this.engine.getActivity(id)?.isBusy) {
             return;
         }
-        conversation?.dispose();
         this.forget(id);
-        for (const subagent of this.catalog.getSubagents(id)) {
-            this.forget(subagent.id);
-        }
-        this.runner.closeSessions(id);
-        this.state.history = this.state.history.filter(item => item !== id);
-        await this.catalog.delete(id);
+        await this.engine.deleteThread(id);
         if (this.state.activeId === id) {
             await this.selectNext();
         }
@@ -359,18 +270,10 @@ export class ArcViewModel {
         }
     }
 
-    /** Makes the metadata of a new conversation. */
-    makeMeta(id: string, title: string, type?: string): ThreadMeta {
-        const now = Date.now();
-        return {
-            id, title, type, createdAt: now, updatedAt: now, workingFolder: this.active?.workingFolder,
-            usedFolders: [], turnCount: 0,
-        };
-    }
-
     /** Shows conversation `id` without recording history. */
     protected async activate(id: string): Promise<void> {
         this.state.activeId = id;
+        this.engine.setShown(this, id);
         if (!this.catalog.getMeta(id) && !await this.catalog.fetchMeta(id)) {
             return;
         }
@@ -379,10 +282,10 @@ export class ArcViewModel {
         }
         const thread = this.getThread(id);
         // Leaving an empty chat deletes it, but not for an unlisted conversation (e.g. Settings),
-        // so Back can return to it; it is deleted when another listed one is selected, even after
-        // a restart (`init`), since it stays the one selected last
+        // so Back can return to it; it is deleted when another listed one is selected
         if (!this.catalog.isUnlisted(id)) {
-            const left = this.settings.get('activeThread', '');
+            const left = this.tabSettings.get('activeThread', '');
+            this.tabSettings.set('activeThread', id);
             this.settings.set('activeThread', id);
             if (left && left !== id) {
                 void this.deleteIfEmpty(left).catch(() => undefined);
@@ -406,7 +309,7 @@ export class ArcViewModel {
     /** Deletes conversation `id` if it is an empty chat (`isEmptyThread`) that isn't selected. */
     protected async deleteIfEmpty(id: string): Promise<void> {
         const meta = this.catalog.getMeta(id);
-        const isEmpty = meta && isEmptyThread(meta) && !this.findConversation(id)?.isBusy
+        const isEmpty = meta && isEmptyThread(meta) && !this.engine.getActivity(id)?.isBusy
             && !this.catalog.isUnlisted(id) && id !== this.state.activeId;
         // Deleting removes it from memory before awaiting anything, so the user can't return to it
         // and start using it while it is deleted
@@ -415,33 +318,35 @@ export class ArcViewModel {
         }
     }
 
+    private handleEvent(event: EngineEvent): void {
+        const thread = this.state.threads[event.threadId];
+        if (event.kind === 'turn') {
+            thread?.syncTurn(event.turn, event.isOld);
+        } else if (event.kind === 'turnsRemoved') {
+            thread?.removeTurns(event.turnId);
+        } else if (event.kind === 'openPane') {
+            thread?.panes.open(event.pane);
+        } else if (thread) {
+            // Deleted by another viewer, as `deleteThread` forgets it first
+            this.forget(event.threadId);
+            if (this.state.activeId === event.threadId) {
+                void this.selectNext().catch(() => undefined);
+            }
+        }
+    }
+
+    /** Forgets conversation `id` and its subagents' conversations, which are being deleted. */
     private forget(id: string): void {
-        this.state.threads[id]?.dispose();
-        const { [id]: _thread, ...threads } = this.state.threads;
-        this.state.threads = threads;
-        const { [id]: _conversation, ...conversations } = this.state.conversations;
-        this.state.conversations = conversations;
+        for (const gone of [id, ...this.catalog.getSubagents(id).map(meta => meta.id)]) {
+            this.state.threads[gone]?.dispose();
+            const { [gone]: _thread, ...threads } = this.state.threads;
+            this.state.threads = threads;
+        }
+        this.state.history = this.state.history.filter(item => item !== id);
     }
 }
 
 /** Parses a saved `FollowupMode`, defaulting to `'queue'`. */
 export function parseFollowupMode(value: string): FollowupMode {
     return value === 'soon' || value === 'now' ? value : 'queue';
-}
-
-function resolveHarnesses(options: ArcViewModelOptions): readonly AgentHarness[] {
-    const harnesses = options.provider
-        ? [makeApiHarness(options.provider), ...options.harnesses ?? []]
-        : options.harnesses ?? [];
-    if (harnesses.length === 0) {
-        throw new Error('ArcViewModel requires harnesses or a provider.');
-    }
-    return harnesses;
-}
-
-function resolveInitialAutoTitle(mode: 'auto' | boolean = true, harness: AgentHarness): boolean {
-    if (typeof mode === 'boolean') {
-        return mode;
-    }
-    return (harness.getCapabilities?.().maxConcurrency ?? 1) > 1;
 }

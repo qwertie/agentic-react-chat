@@ -5,7 +5,9 @@ import { getToolCalls } from '../turns.js';
 import type {
     AgentWake, ChatTurn, ImageAttachment, QueuedFollowup, QuestionRecord, RunSettings, ThreadMeta,
 } from '../types.js';
-import type { ArcViewModel } from './ArcViewModel.js';
+import type { FollowupMode } from './ArcEngine.js';
+import type { LocalEngine } from './LocalEngine.js';
+import { getRunSettings } from './run-settings.js';
 import { findContextTokens, finishRunningParts, makeId, recordPart } from './turn-recording.js';
 
 /** What a run sends: a message from the user, or a notice from the harness (`ChatTurn.sender`). */
@@ -17,10 +19,6 @@ export type UserInput = Pick<QueuedFollowup, 'text' | 'pictures'> & Pick<ChatTur
 /** How a `TurnRunner` turn ended: normally, with an error, by Stop, or by an interrupt that
  *  delivers follow-ups. */
 export type AgentTurnOutcome = 'done' | 'failed' | 'stopped' | 'interrupted';
-
-/** How a message sent while the agent works is delivered: when the agent stops (`'queue'`),
- *  at the next safe point (`'soon'`), or at once, interrupting tool calls (`'now'`). */
-export type FollowupMode = 'queue' | 'soon' | 'now';
 
 /** Options for `ActiveConversation.run`. */
 export interface RunOptions {
@@ -51,7 +49,7 @@ interface PendingQuestion {
 /** A conversation whose agent is at work: it runs turns (through the `TurnRunner`), delivers
  *  follow-ups and turns the agent starts on its own, and holds the agent's open questions. It
  *  exists while it has any of these, whether or not the conversation is shown
- *  (`ArcViewModel.getConversation`). Follow-ups are stored with the conversation
+ *  (`LocalEngine.getConversation`). Follow-ups are stored with the conversation
  *  (`ThreadMeta.followups`), so they outlive it. */
 export class ActiveConversation {
     protected readonly state = makeReactiveState({
@@ -66,7 +64,7 @@ export class ActiveConversation {
     /** Runs the user stopped, which may have been aborted earlier by an interrupt. */
     private readonly stoppedRuns = new WeakSet<AbortController>();
 
-    constructor(protected readonly vm: ArcViewModel, readonly threadId: string) {}
+    constructor(protected readonly engine: LocalEngine, readonly threadId: string) {}
 
     /** Whether the agent is running (or about to). */
     get isBusy(): boolean {
@@ -95,7 +93,7 @@ export class ActiveConversation {
 
     /** Messages sent while the agent worked, awaiting delivery. */
     get followups(): readonly QueuedFollowup[] {
-        return this.vm.catalog.getMeta(this.threadId)?.followups ?? NO_FOLLOWUPS;
+        return this.engine.catalog.getMeta(this.threadId)?.followups ?? NO_FOLLOWUPS;
     }
 
     /** Called by the `TurnRunner` as the live turn changes. */
@@ -115,7 +113,7 @@ export class ActiveConversation {
         let run = new AbortController();
         this.state.run = run;
         let wake = options.wake;
-        const catalog = this.vm.catalog;
+        const catalog = this.engine.catalog;
         void catalog.patch(this.threadId, { running: true }).catch(() => undefined);
         try {
             let captured = await settings;
@@ -128,7 +126,7 @@ export class ActiveConversation {
                 const allTurns = inputs.length > 0 && !compact
                     ? await this.appendUserTurns(inputs, captured)
                     : await this.loadHistory();
-                const outcome = await this.vm.runner.runTurn(this, allTurns, captured, run, { wake, compact });
+                const outcome = await this.engine.runner.runTurn(this, allTurns, captured, run, { wake, compact });
                 const next = this.wakes.shift();
                 if (outcome === 'interrupted' || (next && run.signal.aborted)) {
                     run = new AbortController();
@@ -138,7 +136,7 @@ export class ActiveConversation {
                 if (next) {
                     wake = next.wake;
                     inputs = makeNoticeInputs(wake);
-                    captured = this.vm.getThread(this.threadId).captureRunSettings({ harness: next.harnessId });
+                    captured = this.getSettings(next.harnessId);
                     continue;
                 }
                 wake = undefined;
@@ -151,10 +149,10 @@ export class ActiveConversation {
         } finally {
             this.state.run = undefined;
             this.setLiveTurn(undefined);
-            const isShown = this.threadId === this.vm.activeId;
+            const isShown = this.engine.isShown(this.threadId);
             await catalog.update(this.threadId, { running: undefined, ...!isShown && { unread: true } })
                 .catch(() => undefined);
-            this.vm.releaseConversationIfIdle(this.threadId);
+            this.engine.releaseConversationIfIdle(this.threadId);
         }
     }
 
@@ -165,9 +163,9 @@ export class ActiveConversation {
             this.stoppedRuns.add(run);
             run.abort(USER_STOP);
             // A run that an interrupt already aborted spared its subagents
-            for (const meta of this.vm.catalog.getSubagents(this.threadId)) {
+            for (const meta of this.engine.catalog.getSubagents(this.threadId)) {
                 if (meta.agent?.status === 'running') {
-                    this.vm.runner.stopAgent(this.threadId, meta.agent.id);
+                    this.engine.runner.stopAgent(this.threadId, meta.agent.id);
                 }
             }
         }
@@ -184,7 +182,7 @@ export class ActiveConversation {
             this.wakes.push({ harnessId, wake });
             return;
         }
-        const settings = this.vm.getThread(this.threadId).captureRunSettings({ harness: harnessId });
+        const settings = this.getSettings(harnessId);
         void this.run(makeNoticeInputs(wake), settings, { wake }).catch(() => undefined);
     }
 
@@ -260,8 +258,8 @@ export class ActiveConversation {
         const now = Date.now();
         const record: QuestionRecord = { ...input, id: makeId('q'), createdAt: now, status: 'pending' };
         recordPart(turn, { kind: 'question', question: { ...record } });
-        this.vm.findThread(this.threadId)?.syncTurn(turn);
-        void this.vm.catalog.store.saveTurns(this.threadId, [turn]).catch(() => undefined);
+        this.engine.emit({ kind: 'turn', threadId: this.threadId, turn });
+        void this.engine.catalog.store.saveTurns(this.threadId, [turn]).catch(() => undefined);
 
         const entry: PendingQuestion = { turnId: turn.id, record };
         if (record.expiresAt !== undefined) {
@@ -309,7 +307,7 @@ export class ActiveConversation {
                 entry.resolve?.({ ...entry.record });
             }
         }
-        this.vm.releaseConversationIfIdle(this.threadId);
+        this.engine.releaseConversationIfIdle(this.threadId);
     }
 
     /** Aborts the run and cancels the pending questions. */
@@ -339,16 +337,16 @@ export class ActiveConversation {
         await this.persistQuestion(entry);
         if (entry.resolve) {
             entry.resolve({ ...entry.record });
-        } else if (status !== 'cancelled' && this.vm.catalog.getMeta(this.threadId)) {
+        } else if (status !== 'cancelled' && this.engine.catalog.getMeta(this.threadId)) {
             const text = formatAsyncQuestionOutcome(entry.record);
-            const settings = this.vm.getThread(this.threadId).captureRunSettings();
+            const settings = this.getSettings();
             if (this.isBusy) {
                 this.setFollowups([...this.followups, { id: makeId('followup'), text, soon: true, settings }]);
             } else {
                 await this.run([{ text }], settings);
             }
         }
-        this.vm.releaseConversationIfIdle(this.threadId);
+        this.engine.releaseConversationIfIdle(this.threadId);
     }
 
     private dropQuestion(entry: PendingQuestion): void {
@@ -358,7 +356,7 @@ export class ActiveConversation {
     }
 
     private async persistQuestion({ turnId, record }: PendingQuestion): Promise<void> {
-        const store = this.vm.catalog.store;
+        const store = this.engine.catalog.store;
         const replace = (turn: ChatTurn): ChatTurn => ({
             ...turn,
             parts: turn.parts.map(part => (part.kind === 'question' && part.question.id === record.id
@@ -368,14 +366,15 @@ export class ActiveConversation {
         const live = this.liveTurn?.id === turnId ? this.liveTurn : undefined;
         if (live) {
             live.parts = replace(live).parts;
-            this.vm.findThread(this.threadId)?.syncTurn(live);
+            this.engine.emit({ kind: 'turn', threadId: this.threadId, turn: live });
             await store.saveTurns(this.threadId, [live]);
         } else {
             const stored = (await store.loadAllTurns(this.threadId)).find(turn => turn.id === turnId);
             if (stored) {
-                await store.saveTurns(this.threadId, [replace(stored)]);
+                const turn = replace(stored);
+                this.engine.emit({ kind: 'turn', threadId: this.threadId, turn, isOld: true });
+                await store.saveTurns(this.threadId, [turn]);
             }
-            this.vm.findThread(this.threadId)?.updateTurn(turnId, replace);
         }
     }
 
@@ -387,28 +386,34 @@ export class ActiveConversation {
         }
     }
 
+    /** Gets the settings of a run that the user doesn't start, with the chosen harness or another. */
+    private getSettings(harness?: string): RunSettings {
+        const { catalog, models } = this.engine;
+        return getRunSettings(catalog.getMeta(this.threadId), models, { harness });
+    }
+
     private setFollowups(followups: readonly QueuedFollowup[]): void {
-        void this.vm.catalog.patch(this.threadId, { followups: followups.length > 0 ? [...followups] : undefined })
+        void this.engine.catalog.patch(this.threadId, { followups: followups.length > 0 ? [...followups] : undefined })
             .catch(() => undefined);
     }
 
     /** Loads all turns before a run, ending the last one if the app closed during it. */
     private async loadHistory(): Promise<ChatTurn[]> {
-        const { store } = this.vm.catalog;
+        const { store } = this.engine.catalog;
         const turns = await store.loadAllTurns(this.threadId);
         const last = turns.at(-1);
         if (last?.role === 'assistant' && last.completedAt === undefined) {
             last.completedAt = Math.max(last.createdAt, ...last.parts.map(part => part.at ?? 0));
             finishRunningParts(last);
             await store.saveTurns(this.threadId, [last]);
-            this.vm.findThread(this.threadId)?.syncTurn(last);
+            this.engine.emit({ kind: 'turn', threadId: this.threadId, turn: last });
         }
         return turns;
     }
 
     /** Saves `inputs` as user turns and returns all turns of the conversation. */
     private async appendUserTurns(inputs: readonly UserInput[], settings: RunSettings): Promise<ChatTurn[]> {
-        const store = this.vm.catalog.store;
+        const store = this.engine.catalog.store;
         const existingTurns = await this.loadHistory();
         const folderNote = inputs[0].sender ? undefined : makeFolderNote(existingTurns, settings.workingFolder);
         const userTurns = inputs.map((input, index): ChatTurn => ({
@@ -426,13 +431,12 @@ export class ActiveConversation {
         const allTurns = [...existingTurns, ...userTurns];
         await store.saveTurns(this.threadId, userTurns);
         this.removeDelivered(inputs);
-        await this.vm.catalog.update(this.threadId, makeMetaAfterTurns(allTurns, settings));
-        const thread = this.vm.findThread(this.threadId);
+        await this.engine.catalog.update(this.threadId, makeMetaAfterTurns(allTurns, settings));
         for (const turn of userTurns) {
-            thread?.syncTurn(turn);
+            this.engine.emit({ kind: 'turn', threadId: this.threadId, turn });
         }
-        for (const hooks of this.vm.hooks) {
-            hooks.onUserTurns?.(this.vm, this.threadId, userTurns, existingTurns);
+        for (const hooks of this.engine.hooks) {
+            hooks.onUserTurns?.(this.engine, this.threadId, userTurns, existingTurns);
         }
         return allTurns;
     }

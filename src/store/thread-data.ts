@@ -6,6 +6,12 @@ export function makeEmptyAnnotations(): ThreadAnnotations {
     return { blocks: {}, notes: [] };
 }
 
+/** Makes the metadata of a new conversation. */
+export function makeThreadMeta(id: string, title: string, fields?: Partial<ThreadMeta>): ThreadMeta {
+    const now = Date.now();
+    return { id, title, createdAt: now, updatedAt: now, usedFolders: [], turnCount: 0, ...fields };
+}
+
 /**
  * Sorts threads (active before settled, newest `updatedAt` first) and optionally excludes archived.
  */

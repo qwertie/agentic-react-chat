@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { FollowupMode } from '../core/ActiveConversation.js';
+import type { FollowupMode } from '../core/ArcEngine.js';
 import { ArcViewModel, type ArcViewModelOptions } from '../core/ArcViewModel.js';
 import { makeFilePane, makeSearchPane } from '../core/panes.js';
 import { buildSystemPrompt, DEFAULT_CALLOUT_GUIDANCE } from '../core/system-prompt.js';
 import { ThreadViewModel } from '../core/ThreadViewModel.js';
+import type { LocalEngine } from '../core/LocalEngine.js';
 import { TurnRunner } from '../core/TurnRunner.js';
 import { executeToolCall, makeApiHarness } from '../harnesses/api-harness.js';
 import {
@@ -1491,12 +1492,12 @@ describe('conversation isolation', () => {
         });
         const thread = await startChat({ provider, autoTitle: false });
         const vm = thread.vm;
-        expect(vm.findConversation(thread.id)).toBeUndefined();
+        expect(vm.engine.getActivity(thread.id)).toBeUndefined();
         const run = thread.send('go');
-        expect(vm.findConversation(thread.id)?.isBusy).toBe(true);
+        expect(vm.engine.getActivity(thread.id)?.isBusy).toBe(true);
         gate.open();
         await run;
-        expect(vm.findConversation(thread.id)).toBeUndefined();
+        expect(vm.engine.getActivity(thread.id)).toBeUndefined();
         expect(summarizeTurns(thread.turns)).toEqual(['go', 'A:Done']);
     });
 });
@@ -1892,14 +1893,14 @@ describe('conversations kept across leaving them and restarts', () => {
         expect(getThreadIds(thread.vm)).toEqual([thread.id]);
     });
 
-    it('deletes an empty chat that was selected when the app closed', async () => {
+    it('forgets an empty chat that was selected when the app closed', async () => {
         const options = makeRestartableOptions({ provider: makeSimpleProvider({}, () => 'Hi'), autoTitle: false });
         const first = await startChat(options);
         await first.send('Hi');
         const empty = await first.vm.newThread();
         const restarted = await restartChat(empty, options);
         expect(restarted.id).toBe(first.id);
-        await vi.waitFor(async () => expect(await options.store!.getThreadMeta(empty.id)).toBeUndefined());
+        expect(await options.store!.getThreadMeta(empty.id)).toBeUndefined();
     });
 
     it('keeps an empty chat while an unlisted conversation shows, and deletes it on leaving that for '
@@ -1967,7 +1968,7 @@ describe('conversations kept across leaving them and restarts', () => {
             protected override readonly saveDelayMs = 1;
         }
         const thread = await startChat({
-            provider, store, autoTitle: false, plugins: [look], make: { turnRunner: vm => new EagerRunner(vm) },
+            provider, store, autoTitle: false, plugins: [look], make: { turnRunner: engine => new EagerRunner(engine) },
         });
         void thread.send('Go');
         await vi.waitFor(async () => {
@@ -2499,8 +2500,8 @@ describe('subagents in the background and turns the agent starts on its own', ()
         await thread.send('go');
         await vm.deleteThread(thread.id);
         expect(vm.catalog.getSubagents(thread.id)).toEqual([]);
-        // Only the new conversation that took the deleted one's place is left
-        expect((await store.listThreads()).map(meta => meta.id)).toEqual([vm.activeId]);
+        // The new conversation that took the deleted one's place is empty, so it isn't stored
+        expect(await store.listThreads()).toEqual([]);
     });
 
     it('Bug_2026_12_lateChildStatus persists a completion during the parent\'s final metadata write', async () => {
@@ -2886,7 +2887,7 @@ describe('writes that race with each other', () => {
             await gate.promise;
             return save(meta);
         };
-        const conversation = thread.vm.getConversation(thread.id);
+        const conversation = (thread.vm.engine as LocalEngine).getConversation(thread.id);
         conversation.queueFollowup('f1', undefined, {}, 'queue');
         await thread.vm.catalog.refresh();
         conversation.queueFollowup('f2', undefined, {}, 'queue');
@@ -2925,7 +2926,7 @@ describe('writes that race with each other', () => {
     it('Regression_2026_12_I keeps a follow-up queued if saving it as a turn fails', async () => {
         const store = makeMemoryStore();
         const thread = await startChat({ provider: makeIdleProvider(), store });
-        thread.vm.getConversation(thread.id).queueFollowup('later', undefined, thread.captureRunSettings(), 'queue');
+        (thread.vm.engine as LocalEngine).getConversation(thread.id).queueFollowup('later', undefined, thread.captureRunSettings(), 'queue');
         store.saveTurns = async () => {
             throw new Error('disk full');
         };
@@ -2965,7 +2966,7 @@ describe('writes that race with each other', () => {
             }
             return loadWindow(id, options);
         };
-        const view = new ThreadViewModel(thread.vm, thread.id);
+        const view = new ThreadViewModel(thread.vm, 'stored');
         await expect(view.load()).rejects.toThrow('offline');
         isOffline = false;
         await view.load();

@@ -1444,7 +1444,9 @@ describe('Slot', () => {
             ...await loadWindow(id, options), damage: { folder: 'C:/chats/x', problems: ['Bad line', 'Bad notes'] },
         });
         const vm = await startVm({ provider: makeMockProvider(), store, autoTitle: false });
-        render(<ThreadTranscript thread={vm.active!} />);
+        const thread = vm.getThread('stored');
+        await thread.load();
+        render(<ThreadTranscript thread={thread} />);
         await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/C:\/chats\/x:• Bad line• Bad notes$/));
 
         store.loadWindow = () => Promise.reject(new Error('Disk is offline'));

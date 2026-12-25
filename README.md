@@ -19,11 +19,11 @@ model that runs entirely in your browser.
 - **Pluggable inference providers** with **OpenAI** (`makeOpenAIProvider`) and **Anthropic**
   (`makeAnthropicProvider`) built in, preserving strict append-only multi-turn conversation history
   for local KV-cache prefix reuse.
-- **Replaceable view models:** `ArcViewModel` holds the app's parts: `SettingsStore` (with a
-  pluggable `SettingsStorage`), `ModelCatalog`, `ThreadCatalog` and `TurnRunner`, a
-  `ThreadViewModel` per conversation in use (transcript window, unsent prompt, annotations, panes,
-  model and folder) and an `ActiveConversation` per conversation whose agent is at work. Each part
-  can be subclassed or replaced through `ArcViewModelOptions.make`, and `hooks` follow
+- **Replaceable engine and view models:** a `LocalEngine` keeps the conversations and runs their
+  agents, with a `SettingsStore` (whose `SettingsStorage` is pluggable), `ModelCatalog`,
+  `ThreadCatalog` and `TurnRunner`, and an `ActiveConversation` per conversation whose agent is at
+  work. An `ArcViewModel` shows them, with a `ThreadViewModel` per conversation in use (transcript
+  window, unsent prompt, annotations, panes). Each part can be subclassed or replaced through `ArcViewModelOptions.make`, and `hooks` follow
   conversations as they progress. State lives in reactive boxes (`makeReactiveState`), so
   components re-render without listeners.
 - **Unlimited panes:** each conversation's `ThreadPanes` holds panes of any kind (files, HTML
@@ -31,7 +31,7 @@ model that runs entirely in your browser.
   `AgentChat` shows `'right'` and `'bottom'`, and `PaneGroup` shows any placement anywhere.
 - **Resumable conversations:** follow-ups and unsent prompts are stored with the conversation, so
   they survive Stop and restarts, and a run cut off by closing the app can be resumed.
-- **Pluggable agent harnesses:** `ArcViewModel` runs turns through `AgentHarness`es;
+- **Pluggable agent harnesses:** `LocalEngine` runs turns through `AgentHarness`es;
   `makeApiHarness(provider)` (used when you pass `provider`) runs the tool loop for an inference
   API, and other harnesses can run their own loop and tools. Pass several `harnesses` to let the
   user switch between them (and their models) mid-conversation. Subagents (Claude Code's, Codex's, or

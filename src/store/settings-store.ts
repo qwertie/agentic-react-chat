@@ -80,22 +80,25 @@ export class SettingsStore {
     }
 }
 
-/** Keeps settings in `localStorage` under `key` (in memory only where there is no
- *  `localStorage`). */
-export function makeLocalSettingsStorage(key = 'arc.settings'): SettingsStorage {
-    if (typeof localStorage === 'undefined') {
+/** Keeps settings under `key` in `localStorage`, or in `sessionStorage` for a browser tab's own
+ *  settings (in memory only where there is no such storage). */
+export function makeLocalSettingsStorage(key = 'arc.settings', scope: 'local' | 'session' = 'local'): SettingsStorage {
+    const storage = scope === 'local'
+        ? typeof localStorage === 'undefined' ? undefined : localStorage
+        : typeof sessionStorage === 'undefined' ? undefined : sessionStorage;
+    if (!storage) {
         return makeMemorySettingsStorage();
     }
     return {
         load: () => {
             try {
-                const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
+                const parsed: unknown = JSON.parse(storage.getItem(key) ?? '{}');
                 return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...parsed } : {};
             } catch {
                 return {};
             }
         },
-        save: values => localStorage.setItem(key, JSON.stringify(values)),
+        save: values => storage.setItem(key, JSON.stringify(values)),
     };
 }
 

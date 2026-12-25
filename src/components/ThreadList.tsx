@@ -277,7 +277,7 @@ export const ThreadList = reactive(function ThreadList(p: ThreadListProps) {
     }
 
     function getMenuItems(thread: ThreadMeta): MenuItem[] {
-        const isBusy = !!vm.findConversation(thread.id)?.isBusy;
+        const isBusy = !!vm.engine.getActivity(thread.id)?.isBusy;
         return toMenuItems([
             {
                 label: thread.unread ? t('Mark as read') : t('Mark as unread'),

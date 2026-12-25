@@ -6,8 +6,8 @@ building agentic chat interfaces:
 `MarkdownView`, `PromptArea`, `ModelPicker`, `QuestionCard`,
 `RightSidebar`, `FreshRightSidebarMenu`, `ChatToolbar`, `BottomTray`, `HtmlSidebar`, `FileEditorTab`,
 `SearchTab`, `ContextMeter`, `SplitPane`, `OverhangSplitPane`, `Draggable`, `Toggle`, `InfoTip`,
-`Tabs`, `TerminalView`, `PaneGroup`, `ArcViewModel` (with `ThreadCatalog`, `ThreadViewModel`,
-`ActiveConversation`, `TurnRunner`, `ModelCatalog`, `ThreadPanes`), terminals (`makeRemoteTerminals`, `makeTerminalHost`),
+`Tabs`, `TerminalView`, `PaneGroup`, `ArcViewModel` (with `ThreadViewModel`, `ThreadPanes`),
+`LocalEngine` (with `ThreadCatalog`, `ModelCatalog`, `ActiveConversation`, `TurnRunner`), terminals (`makeRemoteTerminals`, `makeTerminalHost`),
 inference provider plugins (OpenAI & Anthropic built in), tool and workspace plugins (browser
 QuickJS/IndexedDB sandbox and remote/desktop workspace), output plugins, transcript decorators
 (e.g. the repeat detector and `makeHousekeepingPlugin`), adornments, and pluggable
@@ -38,7 +38,10 @@ storage and translation.
   transcript (no hidden injected messages), and anything shown that the model can't see (e.g.
   reasoning by an earlier model after a handoff) is marked with the tooltip "This isn't visible to
   the agent".
-- **Harnesses:** `ArcViewModel`'s `TurnRunner` runs turns through an `AgentHarness` (`makeApiHarness` for
+- **Engine and view model:** an `ArcEngine` keeps the conversations and runs their agents; an
+  `ArcViewModel` holds what one viewer sees (navigation, panes, unsent prompts). They meet only through
+  the `ArcEngine` interface, whose data can cross a socket.
+- **Harnesses:** `LocalEngine`'s `TurnRunner` runs turns through an `AgentHarness` (`makeApiHarness` for
   inference APIs; Claude Code / Codex adapters in `./harness-node`). Design decisions and open
   questions for the harness work are logged in `docs/harness-notes.md`.
 

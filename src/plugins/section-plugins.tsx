@@ -29,7 +29,7 @@ export function makeSettlePlugin(): ThreadListPlugin {
         return {
             label: thread.settled ? t('Unsettle') : t('Settle'),
             icon: thread.settled ? 'restore' : undefined,
-            disabled: !!vm.findConversation(thread.id)?.isBusy,
+            disabled: !!vm.engine.getActivity(thread.id)?.isBusy,
             onSelect: () => void vm.catalog.setSettled(thread.id, !thread.settled),
         };
     }
@@ -59,7 +59,7 @@ export function makeArchivePlugin(): ThreadListPlugin {
         return {
             label: thread.archived ? t('Unarchive') : t('Archive'),
             icon: thread.archived ? 'restore' : undefined,
-            disabled: !!vm.findConversation(thread.id)?.isBusy,
+            disabled: !!vm.engine.getActivity(thread.id)?.isBusy,
             onSelect: () => void vm.archiveThread(thread.id, !thread.archived),
         };
     }

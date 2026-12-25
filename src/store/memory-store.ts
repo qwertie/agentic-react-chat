@@ -9,8 +9,11 @@ export function makeMemoryStore(): ThreadStore {
 
 /** Wraps `store` so that threads whose ids are in `unlisted` live in memory instead, left out of
  *  `listThreads` and `searchThreads`. */
-export function makeUnlistedOverlay(store: ThreadStore, unlisted: ReadonlySet<string>): ThreadStore {
-    const memory = makeMemoryStore();
+export function makeUnlistedOverlay(
+    store: ThreadStore,
+    unlisted: ReadonlySet<string>,
+    memory: ThreadStore,
+): ThreadStore {
     const pick = (id: string) => (unlisted.has(id) ? memory : store);
     return {
         listThreads: options => store.listThreads(options),

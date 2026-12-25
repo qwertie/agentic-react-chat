@@ -1,6 +1,7 @@
 import { makeReactiveState } from '../reactivity.js';
-import { makeUnlistedOverlay } from '../store/memory-store.js';
+import { makeMemoryStore, makeUnlistedOverlay } from '../store/memory-store.js';
 import type { SettingsStore } from '../store/settings-store.js';
+import { sortAndFilterThreads } from '../store/thread-data.js';
 import type { ThreadMeta, ThreadSearchHit, ThreadStore, WorkspaceTools } from '../types.js';
 import { findFolderIconUrl } from './folder-icon.js';
 
@@ -17,8 +18,10 @@ export type ThreadMetaChange =
  *  and changes to metadata. Changes to one conversation's metadata are written in order, and
  *  `getMeta` sees each change as soon as it is written. */
 export class ThreadCatalog {
-    /** The store, in which conversations opened with `addUnlisted` stay in memory. */
+    /** The store, in which conversations opened with `addUnlisted`, and new ones that are still empty,
+     *  stay in memory. */
     readonly store: ThreadStore;
+    private readonly memory = makeMemoryStore();
     protected readonly state = makeReactiveState({
         /** The listed conversations, including empty ones. */
         stored: [] as readonly ThreadMeta[],
@@ -28,7 +31,12 @@ export class ThreadCatalog {
         searchHits: [] as readonly ThreadSearchHit[],
         folderIcons: {} as Readonly<Record<string, string>>,
     });
+    /** The conversations kept in memory. */
     private readonly unlistedIds = new Set<string>();
+    /** Those of `unlistedIds` that will be stored once they aren't empty. */
+    private readonly newIds = new Set<string>();
+    /** New conversations being stored, which the store may not list yet. */
+    private readonly startedIds = new Set<string>();
     private readonly writes = new Map<string, Promise<void>>();
     /** Conversations being deleted, which `refresh` leaves out. */
     private readonly deletingIds = new Set<string>();
@@ -38,11 +46,11 @@ export class ThreadCatalog {
     private readonly iconLookups = new Set<string>();
 
     constructor(
-        store: ThreadStore,
+        protected readonly permanentStore: ThreadStore,
         protected readonly settings: SettingsStore,
         protected readonly workspace?: WorkspaceTools,
     ) {
-        this.store = makeUnlistedOverlay(store, this.unlistedIds);
+        this.store = makeUnlistedOverlay(permanentStore, this.unlistedIds, this.memory);
     }
 
     /** The listed conversations, without subagents' (see `getSubagents`) and empty chats
@@ -88,7 +96,7 @@ export class ThreadCatalog {
 
     /** Whether conversation `id` was added with `addUnlisted`. */
     isUnlisted(id: string): boolean {
-        return this.unlistedIds.has(id);
+        return this.unlistedIds.has(id) && !this.newIds.has(id);
     }
 
     /** Gets the subagents' conversations of `parentId`, oldest first. */
@@ -100,7 +108,9 @@ export class ThreadCatalog {
 
     /** Lists the stored conversations again. */
     async refresh(): Promise<void> {
-        const listed = await this.store.listThreads({ includeArchived: this.showArchived });
+        const stored = await this.store.listThreads({ includeArchived: this.showArchived });
+        const missing = [...this.startedIds].filter(id => !stored.some(meta => meta.id === id));
+        const listed = sortAndFilterThreads([...stored, ...missing.flatMap(id => this.state.metas[id] ?? [])], true);
         const threads = listed.filter(meta => !this.deletingIds.has(meta.id)).map(meta => {
             // Metadata in memory is newer than the store's while changes to it are unwritten, and a
             // subagent's always is (it is written when its run ends)
@@ -115,11 +125,14 @@ export class ThreadCatalog {
         this.setStored(threads.filter(thread => thread.parentId === undefined));
     }
 
-    /** Saves a new conversation's metadata and lists it (unless it is unlisted). */
+    /** Adds a new conversation. While it is empty (`isEmptyThread`), it is only kept in memory, so
+     *  that nothing is left of one that isn't used, e.g. when its browser tab is closed. */
     async create(meta: ThreadMeta): Promise<void> {
+        this.unlistedIds.add(meta.id);
+        this.newIds.add(meta.id);
         this.remember(meta);
-        await this.enqueueWrite(meta.id, () => this.store.saveThreadMeta(meta));
-        await this.refresh();
+        await this.memory.saveThreadMeta(meta);
+        await this.storeIfStarted(meta.id);
     }
 
     /** Keeps conversation `meta` in memory and out of `threads`, e.g. a settings page. */
@@ -147,6 +160,7 @@ export class ThreadCatalog {
         const localChanges = local && resolveChange(local, change);
         if (local && localChanges) {
             this.remember({ ...local, ...localChanges });
+            void this.storeIfStarted(id).catch(() => undefined);
         }
         let isChanged = false;
         this.pendingPatches.set(id, (this.pendingPatches.get(id) ?? 0) + 1);
@@ -223,6 +237,7 @@ export class ThreadCatalog {
                 this.deletingIds.delete(gone);
             }
             this.unlistedIds.delete(id);
+            this.newIds.delete(id);
         }
         await this.refresh();
     }
@@ -311,7 +326,30 @@ export class ThreadCatalog {
         return [...folders].filter((folder): folder is string => Boolean(folder));
     }
 
-    private remember(meta: ThreadMeta): void {
+    /** Moves the new conversation `id` from memory to the store unless it is still empty. */
+    private async storeIfStarted(id: string): Promise<void> {
+        const meta = this.state.metas[id];
+        if (!meta || !this.newIds.has(id) || isEmptyThread(meta)) {
+            return;
+        }
+        this.startedIds.add(id);
+        this.newIds.delete(id);
+        this.unlistedIds.delete(id);
+        this.setStored(sortAndFilterThreads([...this.state.stored, meta], true));
+        try {
+            await Promise.all([
+                this.enqueueWrite(id, () => this.permanentStore.saveThreadMeta(meta)),
+                this.enqueueWrite(getAnnotationsKey(id), async () => {
+                    await this.permanentStore.saveAnnotations(id, await this.memory.loadAnnotations(id));
+                }),
+            ]);
+            await this.refresh();
+        } finally {
+            this.startedIds.delete(id);
+        }
+    }
+
+    protected remember(meta: ThreadMeta): void {
         this.state.metas = { ...this.state.metas, [meta.id]: meta };
         if (this.state.stored.some(thread => thread.id === meta.id)) {
             this.setStored(this.state.stored.map(thread => (thread.id === meta.id ? meta : thread)));
@@ -331,6 +369,12 @@ export class ThreadCatalog {
             this.state.searchHits = hits;
         }
     }
+}
+
+/** Gets the key under which the writes of a conversation's annotations are ordered (see
+ *  `ThreadCatalog.enqueueWrite`). */
+export function getAnnotationsKey(threadId: string): string {
+    return `annotations:${threadId}`;
 }
 
 /** Whether conversation `meta` is a chat that has nothing yet (no turns, unsent prompt, follow-ups
