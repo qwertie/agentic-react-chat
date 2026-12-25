@@ -1,12 +1,12 @@
 import type {} from '@loyc/hydral-html';
 import { c, m } from '@loyc/hydral/react';
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
-import type { DeviceInfo, MachineInfo, PairingCode } from '../core/backend-protocol.js';
+import { getMirrorSetting, type DeviceInfo, type MachineInfo, type PairingCode } from '../core/backend-protocol.js';
 import type { RemoteEngine } from '../core/RemoteEngine.js';
 import { reactive } from '../reactivity.js';
 import { t } from '../translation.js';
-import { SettingRow, SettingTextField } from './SettingControls.js';
+import { SettingRow, SettingTextField, SettingToggle } from './SettingControls.js';
 
 /** Props for `MachineSettings`. */
 export interface MachineSettingsProps {
@@ -41,9 +41,15 @@ export const MachineSettings = reactive(function MachineSettings({ engine }: Mac
 
             <c.Div className="arc-settings-subtitle">{t('Other machines')}</c.Div>
             {machines.map(({ name, url }) => (
-                <SettingRow key={name} label={name} description={url}>
-                    {renderButton(t('Remove'), () => engine.callBackend('removeMachine', name))}
-                </SettingRow>
+                <React.Fragment key={name}>
+                    <SettingRow label={name} description={url}>
+                        {renderButton(t('Remove'), () => engine.callBackend('removeMachine', name))}
+                    </SettingRow>
+                    <SettingToggle label={t('Copy conversations to {machine}', { machine: name })}
+                        info={t('Keeps copies there, which can be continued on either machine.')}
+                        checked={engine.settings.get(getMirrorSetting(name), false)}
+                        onChange={on => engine.settings.set(getMirrorSetting(name), on)} />
+                </React.Fragment>
             ))}
             <SettingTextField label={t('Address')} value={added.url} type="url"
                 placeholder="ws://desktop:8787/api/engine"

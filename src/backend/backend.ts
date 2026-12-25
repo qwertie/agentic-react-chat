@@ -12,6 +12,7 @@ import { makeFileStore } from '../store/file-store.js';
 import { makeDevices } from './devices.js';
 import { makeFileSettingsStorage } from './file-settings.js';
 import { makeMachines, type Machines, type MachinesOptions } from './machines.js';
+import { makeMirror, type Mirror } from './mirror.js';
 import { makeNodeWorkspace } from './node-workspace.js';
 import { makeTerminalHost, type TerminalHostOptions } from './terminal-host.js';
 
@@ -38,6 +39,8 @@ export interface Backend {
     readonly engine: LocalEngine;
     /** The other machines whose backends this one can use. */
     readonly machines: Machines;
+    /** Keeps copies of the conversations on other machines, if the user wants that. */
+    readonly mirror: Mirror;
     /** Serves one connection of a `RemoteEngine` or another backend until it closes. The device at
      *  the other end must be paired (`makePairingCode`), unless `isTrusted`: then it can run any
      *  command on this computer, so trust only e.g. an app's own page on this computer. */
@@ -70,6 +73,7 @@ export function makeBackend(options: BackendOptions): Backend {
             machines: { ownName: name, list: () => machines.list().map(machine => machine.name) },
         }), ...options.plugins ?? []],
     });
+    const mirror = makeMirror({ engine, machines, ownName: name, file: path.join(dataDir, 'mirror.json') });
     const terminalHost = makeTerminalHost({ cwd: defaultFolder, ...terminals });
     const devices = makeDevices(path.join(dataDir, 'devices.json'));
     /** The connections of paired devices, by device id. */
@@ -88,8 +92,8 @@ export function makeBackend(options: BackendOptions): Backend {
         removeMachine: machineName => machines.remove(machineName),
     };
     // Failures show in the apps that connect, as they wait for this too
-    void engine.init().catch(() => undefined);
-    return { engine, machines, serve, makePairingCode: () => devices.makeCode().code, close };
+    void engine.init().then(() => mirror.syncAll()).catch(() => undefined);
+    return { engine, machines, mirror, serve, makePairingCode: () => devices.makeCode().code, close };
 
     function serve(socket: MessageSocket, { isTrusted = false }: { isTrusted?: boolean } = {}): void {
         let isAllowed = false;
@@ -108,7 +112,7 @@ export function makeBackend(options: BackendOptions): Backend {
         };
         serveEngine(engine, socket, {
             methods: {
-                ...methods, ...getWorkspaceMethods(workspace), ...backendMethods, ...openMethods,
+                ...methods, ...getWorkspaceMethods(workspace), ...mirror.methods, ...backendMethods, ...openMethods,
             },
             isAllowed: method => isAllowed || Object.hasOwn(openMethods, method),
         });
@@ -126,6 +130,7 @@ export function makeBackend(options: BackendOptions): Backend {
     }
 
     async function close(): Promise<void> {
+        mirror.close();
         terminalHost.close();
         machines.close();
         await engine.dispose();

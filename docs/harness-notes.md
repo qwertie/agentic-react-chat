@@ -96,7 +96,7 @@ entries last within each step.
 ## Several machines
 
 - **No named configurations.** Where a conversation runs and is stored is one machine: the backend it
-  was started on. Where its tools work is a property of each folder.
+  was started on. Where its tools work is a property of each folder. Copies elsewhere are optional.
   Every combination follows from these.
 - **A folder's name can include its machine** (`folder-ref.ts`): `C:\project @ Desktop`. So everything
   that keeps or passes on a working folder works for other machines without a second field, and the
@@ -118,6 +118,19 @@ entries last within each step.
   is paired with, so a page needs only one address, and tokens stay with the backends.
 - **Not done:** one list with the conversations of several machines (the demo switches between them),
   and terminals on other machines except through their own backends.
+
+## Mirroring
+
+- `makeMirror` keeps copies of conversations on machines that the user chose, when they change (once the
+  agent stops) and every five minutes. Any copy can be continued.
+- It remembers the version (a hash of the shared metadata) on which two machines last agreed. If one
+  side changed since, the other takes it over. If both did, the other machine's version becomes a
+  conversation of its own, with a note where they part. Only turns that differ are sent.
+- Deleting a copy leaves the others alone, and it comes back only if the conversation goes on.
+- While a copy is stored, no run can start in the conversation (`ActiveConversation.hold`).
+- Subagents of a version that was split off stay with the original conversation.
+- Harness sessions, follow-ups and drafts stay with their machine. The first prompt on another machine
+  starts a session there with a transcript.
 
 ## Claude Code and Codex adapters
 

@@ -159,6 +159,30 @@ export class ActiveConversation {
         }
     }
 
+    /** Does `action` while no run can start, e.g. to replace the turns. Messages sent meanwhile are
+     *  delivered afterwards. Throws if a run is in progress. */
+    async hold<T>(action: () => Promise<T>): Promise<T> {
+        if (this.isBusy) {
+            throw new Error('The agent is running in this conversation.');
+        }
+        const waitingCount = this.followups.length;
+        this.state.run = new AbortController();
+        this.engine.reportActivity(this.threadId);
+        try {
+            return await action();
+        } finally {
+            this.state.run = undefined;
+            for (const { harnessId, wake } of this.wakes.splice(0)) {
+                this.acceptWake(harnessId, wake);
+            }
+            if (!this.isBusy && this.followups.length > waitingCount) {
+                void this.deliverFollowups().catch(() => undefined);
+            }
+            this.engine.reportActivity(this.threadId);
+            this.engine.releaseConversationIfIdle(this.threadId);
+        }
+    }
+
     /** Aborts the run and the conversation's running subagents, leaving follow-ups queued. */
     stop(): void {
         const run = this.state.run;

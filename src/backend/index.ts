@@ -8,6 +8,7 @@ export * from './devices.js';
 export * from './file-settings.js';
 export * from './handoff.js';
 export * from './machines.js';
+export * from './mirror.js';
 export * from './node-workspace.js';
 export * from './terminal-host.js';
 export * from '../store/file-store.js';

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 
 import { MachineSettings } from '../components/MachineSettings.js';
-import type { BackendMethods, MachineInfo } from '../core/backend-protocol.js';
+import { getMirrorSetting, type BackendMethods, type MachineInfo } from '../core/backend-protocol.js';
 import { LocalEngine } from '../core/LocalEngine.js';
 import { connectEngine } from '../core/RemoteEngine.js';
 import { serveEngine } from '../core/serve-engine.js';
@@ -12,7 +12,7 @@ import { makeSocketPair } from './fake-socket.js';
 
 afterEach(cleanup);
 
-it('shows a pairing code, and adds and removes machines', async () => {
+it('shows a pairing code, and adds, mirrors to and removes machines', async () => {
     let machines: MachineInfo[] = [];
     const methods: BackendMethods = {
         listDevices: () => [{ id: 'd1', name: 'Phone', pairedAt: 0 }],
@@ -51,7 +51,8 @@ it('shows a pairing code, and adds and removes machines', async () => {
     expect(await screen.findByText('The pairing code is wrong.')).toBeTruthy();
     type('Pairing code', '87654321');
     fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
-    await screen.findByText('ws://desktop');
+    fireEvent.click(await screen.findByRole('switch', { name: 'Copy conversations to Desktop' }));
+    expect(engine.settings.get(getMirrorSetting('Desktop'), false)).toBe(true);
     expect(screen.queryByText('The pairing code is wrong.')).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]);
     await expect.poll(() => screen.queryByText('ws://desktop')).toBeNull();

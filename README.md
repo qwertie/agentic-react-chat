@@ -206,7 +206,8 @@ Backends can use each other. After you add a machine in the settings (or with `b
 - a working folder can be on it: type it as `C:\project @ Desktop`. Agents can also open folders there
   themselves (`openFolder`), run code in them, and copy files between the machines (`copy`) without
   passing them through the model's context;
-- `engine.connectMachine(name)` connects a page to its backend through this one.
+- `engine.connectMachine(name)` connects a page to its backend through this one;
+- it can keep copies of this machine's conversations, which can be continued on either.
 
 To free disk space, you can delete the `work.*.gz` files (tool output and reasoning) in the folders
 of old conversations; the conversations still work, and the agent is told what it lost.

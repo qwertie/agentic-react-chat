@@ -64,3 +64,8 @@ export function getMachineChannel(name: string): string {
 export function parseMachineChannel(channel: string): string | undefined {
     return channel.startsWith(MACHINE_CHANNEL_PREFIX) ? channel.slice(MACHINE_CHANNEL_PREFIX.length) : undefined;
 }
+
+/** Gets the key of the setting that has the machine `name` keep copies of the conversations. */
+export function getMirrorSetting(name: string): string {
+    return `mirrorTo:${name}`;
+}
