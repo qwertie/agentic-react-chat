@@ -67,7 +67,8 @@ export function getTurnsSinceSummary(turns: readonly ChatTurn[]): { summary?: st
         const index = parts.findLastIndex(part => part.kind === 'compaction' && part.summary);
         const part = parts[index];
         if (part?.kind === 'compaction') {
-            return { summary: part.summary, turns: [{ ...turns[i], parts: parts.slice(index + 1) }, ...turns.slice(i + 1)] };
+            const rest = { ...turns[i], parts: parts.slice(index + 1) };
+            return { summary: part.summary, turns: [rest, ...turns.slice(i + 1)] };
         }
     }
     return { turns };

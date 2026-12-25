@@ -445,6 +445,8 @@ function makeTranslator() {
     const thinkingBlocks = new Set<string>();
     const unfinishedTools = new Set<string>();
     let usage: ResponseUsage | undefined;
+    /** Whether the next message that Claude Code makes up is the summary of a compaction. */
+    let isSummaryNext = false;
 
     return { translate, stopAgents };
 
@@ -498,6 +500,13 @@ function makeTranslator() {
                     yield { event: { kind: 'tool_start', id: block.id, name, arguments: args, ...agent } };
                 }
             }
+        } else if (message.type === 'system' && message.subtype === 'compact_boundary') {
+            isSummaryNext = true;
+        } else if (message.type === 'user' && message.isSynthetic && isSummaryNext) {
+            isSummaryNext = false;
+            const { content } = message.message;
+            const summary = typeof content === 'string' ? content : describeContent(content);
+            yield { event: { kind: 'compaction', summary, ...agent } };
         } else if (message.type === 'user' && Array.isArray(message.message.content)) {
             let hadResults = false;
             for (const block of message.message.content) {

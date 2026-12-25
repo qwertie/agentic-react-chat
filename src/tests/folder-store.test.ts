@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import { makeDiskFiles } from '../store/file-store.js';
+import { makeDiskFiles } from '../harness-node/index.js';
 import { makeFolderStore } from '../store/folder-store.js';
 import { makeIndexedDBFiles } from '../store/indexeddb-store.js';
 import { concatBytes, makeMemoryFiles, type StoreFiles } from '../store/store-files.js';
@@ -113,7 +113,8 @@ describe('makeFolderStore', () => {
         await store.saveTurns('t', [makeTextTurn('user', 'Go'), reply]);
 
         const lines = await readLines(files, `${folder}/turns.1.jsonl`);
-        expect(lines.map(line => Object.keys(line)[0])).toEqual(['turn', 'part', 'turn', 'part', 'part', 'piece', 'part']);
+        expect(lines.map(line => Object.keys(line)[0]))
+            .toEqual(['turn', 'part', 'turn', 'part', 'part', 'piece', 'part']);
         const { call } = lines[4].part as { call: ToolCallRecord };
         expect(call.arguments.command).toBe('cat x');
         expect(call.result?.text).toBe(output.slice(0, 200));
@@ -133,7 +134,8 @@ describe('makeFolderStore', () => {
             await store.saveTurns('t', [makeReply('a1', [...parts])]);
             parts[parts.length - 1] = { kind: 'text', text: `Text ${i} is longer` };
             const { result: _none, ...call } = makeCall(`c${i}`, {}, '').call;
-            await store.saveTurns('t', [makeReply('a1', [...parts, { kind: 'tool', call: { ...call, running: true } }])]);
+            const running: TurnPart = { kind: 'tool', call: { ...call, running: true } };
+            await store.saveTurns('t', [makeReply('a1', [...parts, running])]);
             parts.push(makeCall(`c${i}`, {}, makeOutput(i)));
             const now = (await files.read(`${folder}/turns.1.jsonl`))!;
             expect(text(now.slice(0, previous.length))).toBe(text(previous));
@@ -323,7 +325,8 @@ describe('makeFolderStore', () => {
         const third = makeFolderStore(files);
         const turns = await third.loadAllTurns('t');
         expect(turns[0].pictures).toEqual([icon]);
-        expect(getToolCalls(turns[1])[0].result).toMatchObject({ pictures: [], note: expect.stringMatching(/^1 picture/) });
+        expect(getToolCalls(turns[1])[0].result)
+            .toMatchObject({ pictures: [], note: expect.stringMatching(/^1 picture/) });
         expect((await third.loadAnnotations('t')).draft?.pictures).toEqual([]);
     });
 
@@ -380,7 +383,8 @@ describe('makeFolderStore', () => {
         }
         const turns = await one.loadAllTurns('t');
         expect(turns.map(turn => turn.id)).toEqual(['a0', 'a1', 'a2', 'a3', 'a4', 'a5']);
-        expect(turns.map(turn => getToolCalls(turn)[0].result?.text)).toEqual([100, 101, 102, 103, 104, 105].map(makeOutput));
+        expect(turns.map(turn => getToolCalls(turn)[0].result?.text))
+            .toEqual([100, 101, 102, 103, 104, 105].map(makeOutput));
         expect(await two.loadAllTurns('t')).toEqual(turns);
     });
 
@@ -443,7 +447,8 @@ function makeReply(id: string, parts: TurnPart[], completedAt?: number): ChatTur
 }
 
 function makeCall(id: string, args: Record<string, unknown>, output: string) {
-    const call: ToolCallRecord = { id, name: 'run', arguments: args, running: false, result: { ok: true, text: output } };
+    const result = { ok: true, text: output };
+    const call: ToolCallRecord = { id, name: 'run', arguments: args, running: false, result };
     return { kind: 'tool' as const, call };
 }
 

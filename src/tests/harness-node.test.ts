@@ -705,6 +705,29 @@ describe('Claude Code background subagents', () => {
         ]);
     });
 
+    it('reports a compaction with its summary, from which another harness continues', async () => {
+        const fake = makeFakeClaude(async function* () {
+            yield sdk({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto' } });
+            yield sdk({ type: 'user', isSynthetic: true, parent_tool_use_id: null,
+                message: { role: 'user', content: 'This session is being continued. They like cats.' } });
+            yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
+                type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Go on.' } } });
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+        });
+        const thread = await startChat({
+            harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
+        });
+        await thread.send('I like cats');
+        expect(thread.turns[1].parts).toMatchObject([
+            { kind: 'compaction', summary: 'This session is being continued. They like cats.' },
+            { kind: 'text', text: 'Go on.' },
+        ]);
+        const { text } = planHarnessInput([], [...thread.turns, makeTextTurn('user', 'Next')]);
+        expect(text).toContain('Summary of the first part: This session is being continued. They like cats.');
+        expect(text).not.toContain('User: I like cats');
+        expect(text).toContain('Assistant: Go on.');
+    });
+
     it('Bug_2026_12_claudeSetterFailure replaces a query whose model change failed', async () => {
         const fake = makeFakeClaude(async function* () {
             yield sdk({ type: 'result', subtype: 'success', errors: [] });
@@ -773,6 +796,21 @@ describe('makeCodexHarness', () => {
                 result: { ok: true, text: 'a.ts\n(exit code 0)' } }],
             metrics: { promptTokens: 20, outputTokens: 7 },
         });
+    });
+
+    it('reports a compaction', async () => {
+        const codex = makeFakeCodex();
+        codex.onTurn = async () => {
+            codex.notify('item/started', { item: { type: 'contextCompaction', id: 'i1' } });
+            codex.notify('item/completed', { item: { type: 'contextCompaction', id: 'i1' } });
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        const thread = await startChat({
+            harnesses: [makeCodexHarness({ connect: () => codex.transport })], store: makeMemoryStore(),
+            autoTitle: false,
+        });
+        await thread.send('one');
+        expect(thread.turns[1].parts).toMatchObject([{ kind: 'compaction' }]);
     });
 
     it('keeps its thread when the folder changes, and moves the next turn there', async () => {

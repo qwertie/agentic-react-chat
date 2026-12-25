@@ -65,6 +65,18 @@ describe('makeApiHarness', () => {
         expect(sent.at(-1)).toEqual({ role: 'assistant', content: 'Done.' });
     });
 
+    it('starts from the summary of the last compaction that has one', async () => {
+        const turn = record([
+            { kind: 'content', text: 'Old' }, { kind: 'compaction', summary: 'They said hi' },
+            { kind: 'content', text: 'New' }, { kind: 'compaction' }, { kind: 'content', text: 'Newer' },
+        ]);
+        expect(await getSentMessages([makeTextTurn('user', 'Hi'), turn, makeTextTurn('user', 'More')])).toMatchObject([
+            { role: 'user', content: 'Summary of the conversation so far:\n\nThey said hi' },
+            { role: 'assistant', content: 'New\n\nNewer' },
+            { role: 'user', content: 'More' },
+        ]);
+    });
+
     async function getSentMessages(history: readonly ChatTurn[]) {
         let sent: readonly ProviderMessage[] = [];
         const harness = makeApiHarness({

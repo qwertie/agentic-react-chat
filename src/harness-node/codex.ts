@@ -407,6 +407,9 @@ function makeNotificationTranslator(handlers: TurnHandlers) {
         } else if (method === 'item/completed' && item) {
             if (item.type === 'reasoning') {
                 handlers.emit({ kind: 'reasoning_end' });
+            } else if (item.type === 'contextCompaction') {
+                // Its summary is encrypted
+                handlers.emit({ kind: 'compaction' });
             } else if (runningTools.delete(item.id)) {
                 handlers.emit({ kind: 'tool_end', id: item.id, result: getItemResult(item) });
                 if (runningTools.size === 0) {
