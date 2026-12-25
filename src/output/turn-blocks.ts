@@ -49,7 +49,7 @@ export interface TurnBlockKinds {
     tool: { call: ToolCallRecord };
     question: { question: QuestionRecord };
     /** Marks where the agent's context was replaced by a summary. */
-    compaction: { summary?: string; annotationKey: string };
+    compaction: { summary?: string; isRunning?: boolean; annotationKey: string };
     'html-link': { link: HtmlFileLink };
     'inline-html': { html: InlineHtmlBlock };
     /** A "Worked for..." group of reasoning, tool calls and short paragraphs (its children). */
@@ -230,7 +230,10 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
                 case 'html-link':
                     return { ...base, key: `${turn.id}:link:${part.link.id}`, kind: 'html-link', link: part.link };
                 case 'compaction':
-                    return { ...base, key, kind: 'compaction', summary: part.summary, annotationKey: `compaction:${i}` };
+                    return {
+                        ...base, key, kind: 'compaction', summary: part.summary, isRunning: part.running,
+                        annotationKey: `compaction:${i}`,
+                    };
                 case 'inline-html':
                     return { ...base, key: `${turn.id}:html:${part.html.id}`, kind: 'inline-html', html: part.html };
             }

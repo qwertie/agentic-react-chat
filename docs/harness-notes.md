@@ -309,8 +309,7 @@ attachment limits) from that shared code, with one shared component drawing them
   it from `AgentRunRequest.maxContext` (the model's `ProviderCapabilities.maxContext`, which
   `TurnRunner` passes, including over the remote protocol): a result may take no more than an
   eighth of a window smaller than 200K tokens, nor more than its share of what is left after room
-  for the next response, split among the step's remaining calls. When space left is the limit, the
-  notice says how much is left and asks the agent to finish up. `spawn_agent` reports get the same
+  for the next response, split among the step's remaining calls. `spawn_agent` reports get the same
   budget. The room kept for the response is `maxTokens` (4096 when unset), but at most half the
   window, so that a `maxTokens` as big as the window can't squeeze every result to nothing.
   Omission notices count toward the result budget; if even the notice cannot fit, it is shortened
@@ -325,8 +324,28 @@ attachment limits) from that shared code, with one shared component drawing them
   cannot ensure that a series of results fits in the remaining window. These limits reduce the
   risk of context overflow but do not guarantee that every provider request fits.
 - **Not built:** saving the full output somewhere the agent can page through it (as Claude Code
-  does), since not every chat has a workspace; and compacting old history, which is a separate
-  problem from any one tool call.
+  does), since not every chat has a workspace.
+
+## Compaction
+
+Claude Code and Codex compact their own conversations. `makeApiHarness` does it for inference APIs
+(`harnesses/compaction.ts`):
+
+- **When:** before a request, once the context leaves less room than a response plus an eighth of the
+  window (so any one tool result still fits); or after the server says that a request was too long,
+  as ARC may not know the window, or misjudge tokens; or when the user sends `/compact`, which every
+  harness supports (`AgentRunRequest.compact`).
+- **How:** the request for a summary is the last request plus one message, so a server with a prefix
+  cache (e.g. Strata's) has little new to read. If it wouldn't fit, long messages are cut in their
+  middle, and then the oldest are left out.
+- **What stays:** the system prompt, the summary, and the user's latest messages. These come before
+  the summary if the agent was already working on them, so that it doesn't start over, and after it
+  otherwise. The transcript keeps everything and shows the summary where it was made.
+  `getTurnsSinceSummary` rebuilds the same messages from it later.
+- **Not used:** Anthropic's compaction on demand (beta). Its advantage over a summary of our own is
+  keeping recent turns with their thinking, but we replace the whole history and don't send thinking
+  back. OpenAI's needs the Responses API, and its result is encrypted, so the transcript couldn't
+  show what the model sees.
 
 ## Workspace tools: `run`, `write`, `edit`
 

@@ -1,8 +1,11 @@
-import type { HarnessBilling, ToolExecutionContext } from '../types.js';
+import type { AgentEvent, HarnessBilling, ToolExecutionContext } from '../types.js';
 
 const ALLOW = 'Allow';
 const ALLOW_ALWAYS = 'Allow for this session';
 const DENY = 'Deny';
+
+/** Answers a request to compact a conversation that the harness has no session of. */
+export const NOTHING_TO_COMPACT: AgentEvent = { kind: 'notice', text: 'There is nothing to compact yet.' };
 
 /** The user's answer to `askPermission`. */
 export type PermissionAnswer = { allow: true; always: boolean } | { allow: false; reason: string };

@@ -28,7 +28,9 @@ import type {
     ToolExecutionContext,
 } from '../types.js';
 import { planHarnessInput } from './handoff.js';
-import { askPermission, assertSubscription, formatPlanName, getEnvWithout, toRecord } from './harness-utils.js';
+import {
+    askPermission, assertSubscription, formatPlanName, getEnvWithout, NOTHING_TO_COMPACT, toRecord,
+} from './harness-utils.js';
 
 const TOOL_SERVER = 'arc';
 const CLAUDE_EFFORTS: readonly ClaudeEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -148,13 +150,22 @@ export function makeClaudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): A
             const cwd = request.context.workingFolder ?? options.cwd ?? process.cwd();
             // A new Claude Code process has seen nothing
             const input = planHarnessInput(live ? seen : [], request.history);
-            seen = [...request.history.map(turn => turn.id), request.context.turnId];
+            if (request.compact && input.fresh) {
+                yield NOTHING_TO_COMPACT;
+                return;
+            }
+            // A compaction doesn't tell the session about turns that it missed
+            if (!request.compact || seen.length === request.history.length) {
+                seen = [...request.history.map(turn => turn.id), request.context.turnId];
+            }
             try {
                 const current = await prepareQuery(input.fresh, cwd, request);
                 // A turn the agent started on its own ends first
                 await current.pump.whenIdle();
                 const turn = current.pump.beginTurn();
-                current.input.push(makeUserMessage(input.text, input.pictures));
+                current.input.push(request.compact
+                    ? makeUserMessage('/compact', [])
+                    : makeUserMessage(input.text, input.pictures));
                 yield* readTurn(turn, request.context.signal, () => void current.query.interrupt());
             } catch (error) {
                 // The next run starts a new Claude Code process

@@ -554,12 +554,12 @@ function forgetWorkFrom(entry: Entry, from: number): void {
     }
 }
 
-/** Counts the parts of a turn in progress before the first that may still change: a tool call that
- *  is running, or the last text. */
+/** Counts the parts of a turn in progress before the first that may still change: a tool call or
+ *  compaction that is running, or the last text. */
 function countFinishedParts(parts: readonly TurnPart[]): number {
     const index = parts.findIndex((part, i) => (part.kind === 'tool'
         ? part.call.running
-        : (part.kind === 'text' || part.kind === 'reasoning') && i === parts.length - 1));
+        : part.kind === 'compaction' ? part.running : (part.kind === 'text' || part.kind === 'reasoning') && i === parts.length - 1));
     return index < 0 ? parts.length : index;
 }
 

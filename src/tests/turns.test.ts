@@ -71,7 +71,8 @@ describe('makeApiHarness', () => {
             { kind: 'content', text: 'New' }, { kind: 'compaction' }, { kind: 'content', text: 'Newer' },
         ]);
         expect(await getSentMessages([makeTextTurn('user', 'Hi'), turn, makeTextTurn('user', 'More')])).toMatchObject([
-            { role: 'user', content: 'Summary of the conversation so far:\n\nThey said hi' },
+            { role: 'user', content: 'Hi' },
+            { role: 'user', content: expect.stringMatching(/They said hi$/) },
             { role: 'assistant', content: 'New\n\nNewer' },
             { role: 'user', content: 'More' },
         ]);

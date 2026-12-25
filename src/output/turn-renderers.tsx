@@ -83,9 +83,11 @@ export function makeTurnPlugins(): BlockPlugins<TurnBlock, TurnRenderContext> {
                     </BlockGutter>
                 );
             },
-            compaction: ({ turn, summary, annotationKey }, ctx) => {
+            compaction: ({ turn, summary, isRunning, annotationKey }, ctx) => {
                 const collapsed = getAnnotation(ctx, turn, annotationKey)?.collapsed ?? true;
-                const label = t('Compacted: the agent now has only a summary of what came before');
+                const label = isRunning
+                    ? t('Compacting: the agent is summarizing the conversation...')
+                    : t('Compacted: the agent now has only a summary of what came before');
                 return summary ? (
                     <BlockGutter
                         collapsed={collapsed}

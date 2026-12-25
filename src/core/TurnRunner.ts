@@ -11,7 +11,7 @@ import {
 } from './ActiveConversation.js';
 import type { ArcViewModel } from './ArcViewModel.js';
 import { buildSystemPrompt } from './system-prompt.js';
-import { finishRunningTools, makeId, recordAgentEvent, recordPart } from './turn-recording.js';
+import { finishRunningParts, makeId, recordAgentEvent, recordPart } from './turn-recording.js';
 
 /** What decides whether a Send soon message may cut the streaming response short. */
 export interface FollowupPointContext {
@@ -21,6 +21,14 @@ export interface FollowupPointContext {
     elapsedMs: number;
     /** `ArcViewModelOptions.followupDelayMs`. */
     delayMs: number;
+}
+
+/** Options for `TurnRunner.runTurn`. */
+export interface TurnOptions {
+    /** Supplies the turn, which the agent started on its own. */
+    wake?: AgentWake;
+    /** Just compacts the conversation. */
+    compact?: boolean;
 }
 
 /** Runs single agent turns through the harnesses: it keeps each conversation's sessions (one per
@@ -40,13 +48,13 @@ export class TurnRunner {
     constructor(protected readonly vm: ArcViewModel) {}
 
     /** Runs one agent turn of `conversation` after `priorTurns`, adding and saving its assistant
-     *  turn; `wake`, if given, supplies the turn. Never throws: errors end up on the turn. */
+     *  turn. Never throws: errors end up on the turn. */
     async runTurn(
         conversation: ActiveConversation,
         priorTurns: readonly ChatTurn[],
         settings: RunSettings,
         run: AbortController,
-        wake?: AgentWake,
+        { wake, compact }: TurnOptions = {},
     ): Promise<AgentTurnOutcome> {
         const threadId = conversation.threadId;
         const catalog = this.vm.catalog;
@@ -84,6 +92,7 @@ export class TurnRunner {
                     effort: settings.effort,
                     temperature: settings.temperature,
                     maxTokens: settings.maxTokens,
+                    compact,
                     context,
                 });
             for await (const event of events) {
@@ -122,7 +131,7 @@ export class TurnRunner {
                         turn);
                 }
             }
-            finishRunningTools(turn);
+            finishRunningParts(turn);
             sync();
             this.cancelSave(turn);
             await catalog.store.saveTurns(threadId, [turn]);
@@ -252,7 +261,7 @@ export class TurnRunner {
             if (turn) {
                 this.subagentTurns.delete(threadId);
                 turn.completedAt = Date.now();
-                finishRunningTools(turn);
+                finishRunningParts(turn);
                 this.vm.findThread(threadId)?.syncTurn(turn);
                 this.cancelSave(turn);
             }

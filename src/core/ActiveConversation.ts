@@ -6,7 +6,7 @@ import type {
     AgentWake, ChatTurn, ImageAttachment, QueuedFollowup, QuestionRecord, RunSettings, ThreadMeta,
 } from '../types.js';
 import type { ArcViewModel } from './ArcViewModel.js';
-import { findContextTokens, finishRunningTools, makeId, recordPart } from './turn-recording.js';
+import { findContextTokens, finishRunningParts, makeId, recordPart } from './turn-recording.js';
 
 /** What a run sends: a message from the user, or a notice from the harness (`ChatTurn.sender`). */
 export type UserInput = Pick<QueuedFollowup, 'text' | 'pictures'> & Pick<ChatTurn, 'sender'> & {
@@ -30,6 +30,9 @@ export interface RunOptions {
      *  turn. */
     prepare?(): Promise<void>;
 }
+
+/** A message that has the agent compact the conversation rather than reply. */
+export const COMPACT_COMMAND = '/compact';
 
 /** Abort reasons, which harnesses pass on to the agent (e.g. for tools that didn't run). */
 export const FOLLOWUP_INTERRUPT = new FollowupInterrupt('the user interrupted to send a new message');
@@ -118,10 +121,14 @@ export class ActiveConversation {
             let captured = await settings;
             await options.prepare?.();
             do {
-                const allTurns = inputs.length > 0
+                const compact = inputs.some(isCompactCommand);
+                if (compact) {
+                    this.removeDelivered(inputs);
+                }
+                const allTurns = inputs.length > 0 && !compact
                     ? await this.appendUserTurns(inputs, captured)
                     : await this.loadHistory();
-                const outcome = await this.vm.runner.runTurn(this, allTurns, captured, run, wake);
+                const outcome = await this.vm.runner.runTurn(this, allTurns, captured, run, { wake, compact });
                 const next = this.wakes.shift();
                 if (outcome === 'interrupted' || (next && run.signal.aborted)) {
                     run = new AbortController();
@@ -231,10 +238,13 @@ export class ActiveConversation {
         return this.followups.some(f => f.soon);
     }
 
-    /** Finds the queued follow-ups due for delivery (all, or only Send soon ones). They stay
-     *  queued until `run` has saved them as turns. */
+    /** Finds the queued follow-ups to deliver next (of all, or only of the Send soon ones): those up
+     *  to a `COMPACT_COMMAND`, which is delivered by itself. They stay queued until `run` has saved
+     *  them as turns. */
     findDueFollowups(soonOnly: boolean): QueuedFollowup[] {
-        return this.followups.filter(f => f.soon || !soonOnly);
+        const due = this.followups.filter(f => f.soon || !soonOnly);
+        const index = due.findIndex(isCompactCommand);
+        return index < 0 ? due : due.slice(0, Math.max(1, index));
     }
 
     // ---- Questions ----
@@ -369,6 +379,14 @@ export class ActiveConversation {
         }
     }
 
+    /** Removes the follow-ups that `inputs` deliver from the queue. */
+    private removeDelivered(inputs: readonly UserInput[]): void {
+        const delivered = new Set(inputs.flatMap(input => input.followupId ?? []));
+        if (delivered.size > 0) {
+            this.setFollowups(this.followups.filter(f => !delivered.has(f.id)));
+        }
+    }
+
     private setFollowups(followups: readonly QueuedFollowup[]): void {
         void this.vm.catalog.patch(this.threadId, { followups: followups.length > 0 ? [...followups] : undefined })
             .catch(() => undefined);
@@ -381,7 +399,7 @@ export class ActiveConversation {
         const last = turns.at(-1);
         if (last?.role === 'assistant' && last.completedAt === undefined) {
             last.completedAt = Math.max(last.createdAt, ...last.parts.map(part => part.at ?? 0));
-            finishRunningTools(last);
+            finishRunningParts(last);
             await store.saveTurns(this.threadId, [last]);
             this.vm.findThread(this.threadId)?.syncTurn(last);
         }
@@ -407,10 +425,7 @@ export class ActiveConversation {
         }));
         const allTurns = [...existingTurns, ...userTurns];
         await store.saveTurns(this.threadId, userTurns);
-        const delivered = new Set(inputs.flatMap(input => input.followupId ?? []));
-        if (delivered.size > 0) {
-            this.setFollowups(this.followups.filter(f => !delivered.has(f.id)));
-        }
+        this.removeDelivered(inputs);
         await this.vm.catalog.update(this.threadId, makeMetaAfterTurns(allTurns, settings));
         const thread = this.vm.findThread(this.threadId);
         for (const turn of userTurns) {
@@ -440,6 +455,10 @@ export function makeMetaAfterTurns(turns: readonly ChatTurn[], settings: RunSett
             ...(workingFolder ? [workingFolder] : []),
         ])],
     });
+}
+
+function isCompactCommand({ text }: Pick<UserInput, 'text'>): boolean {
+    return text.trim() === COMPACT_COMMAND;
 }
 
 function makeFollowupInput(followup: QueuedFollowup): UserInput {

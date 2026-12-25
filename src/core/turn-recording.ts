@@ -30,7 +30,9 @@ export function recordAgentEvent(turn: ChatTurn, event: AgentEvent, isNewStep = 
     } else if (event.kind === 'tool_discard') {
         turn.parts = turn.parts.filter(part => part.kind !== 'tool' || part.call.id !== event.id);
     } else if (event.kind === 'compaction') {
-        recordPart(turn, { kind: 'compaction', summary: event.summary });
+        const { summary, running } = event;
+        turn.parts = turn.parts.filter(part => part.kind !== 'compaction' || !part.running);
+        recordPart(turn, { kind: 'compaction', summary, ...running && { running } });
     } else if (event.kind === 'metrics') {
         turn.metrics = addResponseMetrics(turn.metrics, event.metrics);
     } else if (event.kind === 'notice') {
@@ -43,9 +45,11 @@ export function recordPart(turn: ChatTurn, part: TurnPart): void {
     turn.parts = [...turn.parts, { ...part, at: Date.now() }];
 }
 
-/** Ends the tool calls of a finished `turn` (in place) that never reported a result. */
-export function finishRunningTools(turn: ChatTurn): void {
-    turn.parts = mapToolCalls(turn.parts, call => (call.running
+/** Ends the tool calls of a finished `turn` (in place) that never reported a result, and removes a
+ *  compaction that didn't finish. */
+export function finishRunningParts(turn: ChatTurn): void {
+    const parts = turn.parts.filter(part => part.kind !== 'compaction' || !part.running);
+    turn.parts = mapToolCalls(parts, call => (call.running
         ? { ...call, running: false, result: call.result ?? { ok: false, text: t('Ended without a result.') } }
         : call));
 }

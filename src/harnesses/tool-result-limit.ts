@@ -21,8 +21,6 @@ const HEAD_SHARE = 2 / 3;
 export interface ToolResultBudget {
     /** Most tokens the result may take, by `estimateTokens`. */
     maxTokens: number;
-    /** Set when the space left in the context window is what limits the result. */
-    contextTokensLeft?: number;
 }
 
 /** The budget of a tool result when nothing is known about the context window. */
@@ -41,11 +39,15 @@ export function getToolResultBudget(
     if (!maxContext) {
         return DEFAULT_TOOL_RESULT_BUDGET;
     }
-    const response = Math.min(responseTokens ?? DEFAULT_RESPONSE_TOKENS, maxContext * MAX_RESPONSE_SHARE);
-    const left = Math.max(0, Math.floor(maxContext - usedTokens - response));
-    const share = Math.floor(Math.min(MAX_TOOL_RESULT_TOKENS, maxContext * MAX_CONTEXT_SHARE));
-    const fair = Math.floor(left / Math.max(1, resultCount));
-    return fair < share ? { maxTokens: fair, contextTokensLeft: left } : { maxTokens: share };
+    const left = Math.max(0, maxContext - usedTokens - getResponseReserve(maxContext, responseTokens));
+    const share = Math.min(MAX_TOOL_RESULT_TOKENS, maxContext * MAX_CONTEXT_SHARE);
+    return { maxTokens: Math.floor(Math.min(share, left / Math.max(1, resultCount))) };
+}
+
+/** Gets the room to keep in a context window of `maxContext` tokens for a response of up to
+ *  `responseTokens`. */
+export function getResponseReserve(maxContext: number, responseTokens: number | undefined): number {
+    return Math.min(responseTokens ?? DEFAULT_RESPONSE_TOKENS, maxContext * MAX_RESPONSE_SHARE);
 }
 
 /** Shortens `result` to fit `budget`, keeping the start and end of its text and its first pictures,
@@ -58,10 +60,10 @@ export function limitToolResult(result: ToolCallResult, budget: ToolResultBudget
     const pictures = result.pictures ?? [];
     const keptPictures = pictures.slice(0, Math.floor(maxTokens / 2 / PICTURE_TOKENS));
     const maxChars = (maxTokens - keptPictures.length * PICTURE_TOKENS) * CHARS_PER_TOKEN;
-    const omission = { pictures: pictures.length - keptPictures.length, budget };
+    const omitted = pictures.length - keptPictures.length;
     return {
         ...result,
-        text: elideMiddle(result.text, maxChars, omission),
+        text: elideMiddle(result.text, maxChars, chars => describeOmission(chars, result.text.length, omitted)),
         pictures: keptPictures.length > 0 ? keptPictures : undefined,
         truncated: true,
     };
@@ -96,19 +98,14 @@ function estimateResultTokens({ text, pictures }: Pick<ToolCallResult, 'text' | 
     return estimateTokens(text) + (pictures?.length ?? 0) * PICTURE_TOKENS;
 }
 
-/** Details for the notice inserted into a shortened tool result. */
-interface Omission {
-    pictures: number;
-    budget: ToolResultBudget;
-}
-
-/** Cuts the middle out of `text` if needed to fit `maxChars` along with a notice of what was cut. */
-function elideMiddle(text: string, maxChars: number, omission: Omission): string {
-    const pictureNotice = describeOmission(0, text.length, omission);
-    if (text.length + pictureNotice.length + 1 <= maxChars) {
-        return joinParts([text, pictureNotice]);
+/** Cuts the middle out of `text` if needed to fit `maxChars`, along with a notice of how many
+ *  characters were cut. The notice is added even if none were, unless it is empty then. */
+export function elideMiddle(text: string, maxChars: number, describe: (omittedChars: number) => string): string {
+    const extra = describe(0);
+    if (text.length + (extra ? extra.length + 1 : 0) <= maxChars) {
+        return joinParts([text, extra]);
     }
-    const notice = describeOmission(text.length, text.length, omission);
+    const notice = describe(text.length);
     if (notice.length > maxChars) {
         const brief = '[Tool result omitted]';
         return brief.length <= maxChars ? brief : '';
@@ -117,20 +114,16 @@ function elideMiddle(text: string, maxChars: number, omission: Omission): string
     const head = text.slice(0, findHeadEnd(text, Math.max(0, Math.floor(room * HEAD_SHARE))));
     const tailSize = Math.max(0, room - head.length);
     const tail = tailSize > 0 ? text.slice(findTailStart(text, text.length - tailSize)) : '';
-    return joinParts([head, describeOmission(text.length - head.length - tail.length, text.length, omission), tail]);
+    return joinParts([head, describe(text.length - head.length - tail.length), tail]);
 }
 
-function describeOmission(chars: number, totalChars: number, { pictures, budget }: Omission): string {
+function describeOmission(chars: number, totalChars: number, pictures: number): string {
     const parts = [
         ...chars > 0 ? [`${chars} of ${totalChars} characters`] : [],
         ...pictures > 0 ? [`${pictures} ${pictures === 1 ? 'picture' : 'pictures'}`] : [],
     ];
-    const left = budget.contextTokensLeft;
-    const why = left === undefined
-        ? 'to keep your context window from filling up. To see what was left out, ask for less at a time '
-            + '(e.g. a smaller range, a filter or a summary).'
-        : `because your context window is nearly full (about ${left} tokens left). Finish up soon.`;
-    return `[${parts.join(' and ')} omitted here ${why}]`;
+    return parts.length === 0 ? '' : `[${parts.join(' and ')} omitted here to keep your context window from `
+        + 'filling up. To see what was left out, ask for less at a time (e.g. a smaller range, a filter or a summary).]';
 }
 
 function joinParts(parts: string[]): string {

@@ -59,19 +59,38 @@ export function mapToolCalls(
     return changed ? mapped : parts;
 }
 
-/** Gets the turns that an agent new to a conversation needs: those since the last compaction that
- *  has a summary, starting with the rest of its turn, and that summary. */
-export function getTurnsSinceSummary(turns: readonly ChatTurn[]): { summary?: string; turns: readonly ChatTurn[] } {
+/** What an agent new to a conversation needs of it: the `summary` of the last compaction that has
+ *  one, and the turns after it. */
+export interface CompactedTurns {
+    /** The user turns that the agent was replying to when it was compacted halfway; it sees them
+     *  before the summary. */
+    prompts: readonly ChatTurn[];
+    summary?: string;
+    /** The turns after the compaction, starting with the rest of its turn. If that turn starts with
+     *  the compaction, the user turns it replies to come first, as they aren't in the summary. */
+    turns: readonly ChatTurn[];
+}
+
+/** Gets what an agent new to a conversation needs of `turns`. */
+export function getTurnsSinceSummary(turns: readonly ChatTurn[]): CompactedTurns {
     for (let i = turns.length - 1; i >= 0; i--) {
         const { parts } = turns[i];
         const index = parts.findLastIndex(part => part.kind === 'compaction' && part.summary);
         const part = parts[index];
         if (part?.kind === 'compaction') {
-            const rest = { ...turns[i], parts: parts.slice(index + 1) };
-            return { summary: part.summary, turns: [rest, ...turns.slice(i + 1)] };
+            const rest = [{ ...turns[i], parts: parts.slice(index + 1) }, ...turns.slice(i + 1)];
+            const prompts = getLastPrompts(turns.slice(0, i));
+            return index === 0
+                ? { prompts: [], summary: part.summary, turns: [...prompts, ...rest] }
+                : { prompts, summary: part.summary, turns: rest };
         }
     }
-    return { turns };
+    return { prompts: [], turns };
+}
+
+/** Gets the user turns at the end of `turns`. */
+export function getLastPrompts(turns: readonly ChatTurn[]): readonly ChatTurn[] {
+    return turns.slice(turns.findLastIndex(turn => turn.role !== 'user') + 1);
 }
 
 function joinParts(turn: Pick<ChatTurn, 'parts'>, kind: 'text' | 'reasoning'): string {

@@ -74,7 +74,7 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
             const key = makeSessionKey(id, session.threadId);
             sessions.set(key, session);
             return {
-                run: ({ context, history, model, effort, temperature, maxTokens, maxContext }) => {
+                run: ({ context, history, model, effort, temperature, maxTokens, maxContext, compact }) => {
                     const runId = nextId++;
                     return streamRun(runId, session, context, {
                         type: 'run',
@@ -86,7 +86,7 @@ export function makeRemoteHarnesses(options: RemoteHarnessOptions): AgentHarness
                             name: tool, description, parameters,
                         })),
                         request: {
-                            history, model, effort, temperature, maxTokens, maxContext,
+                            history, model, effort, temperature, maxTokens, maxContext, compact,
                             turnId: context.turnId, workingFolder: context.workingFolder,
                         },
                     });

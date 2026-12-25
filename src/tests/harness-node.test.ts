@@ -705,6 +705,28 @@ describe('Claude Code background subagents', () => {
         ]);
     });
 
+    it('compacts its session when told to', async () => {
+        const fake = makeFakeClaude(async function* ({ message }) {
+            if (message.content === '/compact' || JSON.stringify(message.content).includes('/compact')) {
+                yield sdk({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });
+                yield sdk({ type: 'user', isSynthetic: true, parent_tool_use_id: null,
+                    message: { role: 'user', content: 'They like cats.' } });
+            }
+            yield sdk({ type: 'result', subtype: 'success', errors: [] });
+        });
+        const thread = await startChat({
+            harnesses: [makeClaudeCodeHarness({ query: fake.query })], store: makeMemoryStore(), autoTitle: false,
+        });
+        await thread.send('/compact');
+        expect(thread.turns[0].notice).toContain('nothing to compact');
+        expect(fake.received).toHaveLength(0);
+        await thread.send('I like cats');
+        await thread.send('/compact');
+        expect(thread.turns.at(-1)?.parts).toMatchObject([{ kind: 'compaction', summary: 'They like cats.' }]);
+        await thread.send('Next');
+        expect(JSON.stringify(fake.received.at(-1)?.message.content)).not.toContain('earlier-conversation');
+    });
+
     it('reports a compaction with its summary, from which another harness continues', async () => {
         const fake = makeFakeClaude(async function* () {
             yield sdk({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto' } });
@@ -724,7 +746,8 @@ describe('Claude Code background subagents', () => {
         ]);
         const { text } = planHarnessInput([], [...thread.turns, makeTextTurn('user', 'Next')]);
         expect(text).toContain('Summary of the first part: This session is being continued. They like cats.');
-        expect(text).not.toContain('User: I like cats');
+        // It may not be in the summary
+        expect(text).toContain('User: I like cats');
         expect(text).toContain('Assistant: Go on.');
     });
 
@@ -811,6 +834,53 @@ describe('makeCodexHarness', () => {
         });
         await thread.send('one');
         expect(thread.turns[1].parts).toMatchObject([{ kind: 'compaction' }]);
+        expect(thread.turns[1].parts[0]).not.toHaveProperty('running');
+
+        await thread.send('/compact');
+        expect(codex.requests.at(-1)).toMatchObject({ method: 'thread/compact/start', params: { threadId: 'thread1' } });
+        expect(thread.turns[2].parts).toMatchObject([{ kind: 'compaction' }]);
+    });
+
+    it('Bug_2026_12_codexInterrupt uses the response turn id before a started notification', async () => {
+        const codex = makeFakeCodex();
+        codex.onTurn = async () => {
+            codex.notify('item/agentMessage/delta', { delta: 'Working' });
+        };
+        const thread = await startChat({
+            harnesses: [makeCodexHarness({ connect: () => codex.transport })], store: makeMemoryStore(),
+            autoTitle: false,
+        });
+        const sending = thread.send('one');
+        await vi.waitFor(() => expect(getTurnText(thread.turns.at(-1)!)).toBe('Working'));
+        thread.stop();
+        await vi.waitFor(() => expect(codex.requests.find(request => request.method === 'turn/interrupt'))
+            .toMatchObject({ params: { threadId: 'thread1', turnId: 'turn1' } }));
+        codex.notify('turn/completed', { turn: { id: 'turn1', status: 'interrupted' } });
+        await sending;
+    });
+
+    it('Bug_2026_12_codexCompactInterrupt waits for the compaction turn id', async () => {
+        const codex = makeFakeCodex();
+        codex.onTurn = async () => {
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        const thread = await startChat({
+            harnesses: [makeCodexHarness({ connect: () => codex.transport })], store: makeMemoryStore(),
+            autoTitle: false,
+        });
+        await thread.send('one');
+        codex.onTurn = async () => {
+            codex.notify('item/started', { item: { type: 'contextCompaction', id: 'i1' } });
+        };
+        const compacting = thread.send('/compact');
+        await vi.waitFor(() => expect(thread.turns.at(-1)?.parts[0]).toMatchObject({ running: true }));
+        thread.stop();
+        codex.notify('turn/started', { turn: { id: 'compact1', status: 'inProgress' } });
+        await vi.waitFor(() => expect(codex.requests.find(request => request.method === 'turn/interrupt'))
+            .toMatchObject({ params: { threadId: 'thread1', turnId: 'compact1' } }));
+        codex.notify('turn/completed', { turn: { id: 'compact1', status: 'interrupted' } });
+        await compacting;
+        expect(thread.turns.at(-1)?.parts).toEqual([]);
     });
 
     it('keeps its thread when the folder changes, and moves the next turn there', async () => {
@@ -1246,7 +1316,7 @@ function makeFakeCodex() {
             'turn/start': { turn: { id: 'turn1' } },
         };
         emit({ id, result: results[method] ?? {} });
-        if (method === 'turn/start') {
+        if (method === 'turn/start' || method === 'thread/compact/start') {
             void fake.onTurn();
         }
     }

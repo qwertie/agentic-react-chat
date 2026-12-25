@@ -21,7 +21,7 @@ export type AskUserInput = Omit<QuestionRecord, 'id' | 'createdAt' | 'status'>;
 
 /** An `AgentRunRequest` as sent over a socket. */
 export interface RemoteRunRequest extends Pick<AgentRunRequest,
-    'model' | 'effort' | 'temperature' | 'maxTokens' | 'maxContext'> {
+    'model' | 'effort' | 'temperature' | 'maxTokens' | 'maxContext' | 'compact'> {
     history: readonly ChatTurn[];
     turnId: string;
     workingFolder?: string;

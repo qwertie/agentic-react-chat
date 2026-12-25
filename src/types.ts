@@ -127,8 +127,8 @@ export type TurnPart = (
     | { kind: 'html-link'; link: HtmlFileLink }
     | { kind: 'inline-html'; html: InlineHtmlBlock }
     /** Here the agent replaced what it had in context by a summary, which some harnesses don't
-     *  reveal. */
-    | { kind: 'compaction'; summary?: string }
+     *  reveal. `running` while the summary is being written. */
+    | { kind: 'compaction'; summary?: string; running?: boolean }
 ) & {
     /** Unix ms when the part began. */
     at?: number;
@@ -469,8 +469,11 @@ export interface AgentSession {
 export interface AgentRunRequest extends Pick<InferenceRequest, 'model' | 'effort' | 'temperature' | 'maxTokens'> {
     /** The whole conversation, ending with the new user turns. */
     history: readonly ChatTurn[];
-    /** The model's context window in tokens, if known, for budgeting tool results. */
+    /** The model's context window in tokens, if known, for deciding when to compact and how long tool
+     *  results may be. */
     maxContext?: number;
+    /** Just compacts the conversation, as the user asked; `history` ends with the agent's turn. */
+    compact?: boolean;
     /** Context for tool calls; its `signal` stops the run and its `turnId` names the assistant
      *  turn being filled. */
     context: ToolExecutionContext;
@@ -489,8 +492,9 @@ type AgentEventBody =
     /** Withdraws a started tool call that will never run because its response broke off. */
     | { kind: 'tool_discard'; id: string }
     | { kind: 'metrics'; metrics: TurnMetrics }
-    /** The harness replaced what the agent had in context by a summary (absent if it is secret). */
-    | { kind: 'compaction'; summary?: string }
+    /** The harness replaced what the agent had in context by a summary (absent if it is secret), or
+     *  begins to (`running`). */
+    | { kind: 'compaction'; summary?: string; running?: boolean }
     /** Ends a step of the turn (a model call and its tool calls), a safe point to interrupt. */
     | { kind: 'step_end' }
     /** Non-fatal notice shown on the turn. */

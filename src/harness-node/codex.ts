@@ -17,7 +17,9 @@ import type {
     ToolExecutionContext,
 } from '../types.js';
 import { planHarnessInput } from './handoff.js';
-import { askPermission, assertSubscription, formatPlanName, getEnvWithout, toRecord } from './harness-utils.js';
+import {
+    askPermission, assertSubscription, formatPlanName, getEnvWithout, NOTHING_TO_COMPACT, toRecord,
+} from './harness-utils.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const CODEX_SIGN_IN = 'codex login';
@@ -213,6 +215,10 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
             const cwd = context.workingFolder ?? options.cwd ?? process.cwd();
             // A new Codex thread has seen nothing
             const input = planHarnessInput(thread?.client === codex ? seen : [], request.history);
+            if (request.compact && input.fresh) {
+                yield NOTHING_TO_COMPACT;
+                return;
+            }
             if (input.fresh || !thread) {
                 const started = await codex.request<{ thread: { id: string } }>('thread/start', {
                     cwd,
@@ -227,15 +233,26 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
                 forgetSubagents();
                 thread = { id: started.thread.id, client: codex };
             }
-            seen = [...request.history.map(turn => turn.id), context.turnId];
+            // A compaction doesn't tell the session about turns that it missed
+            if (!request.compact || seen.length === request.history.length) {
+                seen = [...request.history.map(turn => turn.id), context.turnId];
+            }
 
             const threadId = thread.id;
             const events = makeAsyncQueue<AgentEvent>();
             const afterTurn: AgentEvent[] = [];
+            let turnId: string | undefined;
+            let interrupted = false;
             pushRunEvent = event => events.push(event);
             const stopHandling = codex.handleThread(threadId, {
                 notify: makeNotificationTranslator({
                     emit: event => events.push(event),
+                    start(id) {
+                        turnId = id;
+                        if (signal.aborted) {
+                            interrupt();
+                        }
+                    },
                     end(turn, unfinished) {
                         // Between-run events must follow the events still queued for this run.
                         pushRunEvent = event => afterTurn.push(event);
@@ -254,21 +271,23 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
             });
             let removeAbortListener = () => {};
             try {
-                const { turn } = await codex.request<{ turn: { id: string } }>('turn/start', {
-                    threadId,
-                    input: [
-                        { type: 'text', text: input.text },
-                        ...input.pictures.map(picture => ({ type: 'image', url: picture.url })),
-                    ],
-                    // A thread can change folders between turns
-                    cwd,
-                    model: request.model,
-                    effort: request.effort,
-                    summary: 'auto',
-                });
-                removeAbortListener = makeAbortListener(signal, () => {
-                    codex.request('turn/interrupt', { threadId, turnId: turn.id }).catch(() => undefined);
-                });
+                const started = await codex.request<{ turn?: { id: string } }>(
+                    request.compact ? 'thread/compact/start' : 'turn/start', {
+                        threadId,
+                        ...!request.compact && {
+                            input: [
+                                { type: 'text', text: input.text },
+                                ...input.pictures.map(picture => ({ type: 'image', url: picture.url })),
+                            ],
+                            // A thread can change folders between turns
+                            cwd,
+                            model: request.model,
+                            effort: request.effort,
+                            summary: 'auto',
+                        },
+                    });
+                turnId ??= started.turn?.id;
+                removeAbortListener = makeAbortListener(signal, interrupt);
                 yield* events;
             } finally {
                 pushRunEvent = undefined;
@@ -276,6 +295,13 @@ export function makeCodexHarness(options: CodexHarnessOptions = {}): AgentHarnes
                 removeAbortListener();
                 for (const event of afterTurn) {
                     session.onEvent?.(event);
+                }
+            }
+
+            function interrupt(): void {
+                if (turnId && !interrupted) {
+                    interrupted = true;
+                    codex.request('turn/interrupt', { threadId, turnId }).catch(() => undefined);
                 }
             }
         }
@@ -395,6 +421,8 @@ function makeNotificationTranslator(handlers: TurnHandlers) {
             handlers.emit({ kind: 'content', text: params.delta });
         } else if (method === 'item/reasoning/summaryTextDelta' && params.delta) {
             handlers.emit({ kind: 'reasoning', text: params.delta });
+        } else if (method === 'item/started' && item?.type === 'contextCompaction') {
+            handlers.emit({ kind: 'compaction', running: true });
         } else if (method === 'item/started' && item) {
             const call = describeToolItem(item);
             if (call) {

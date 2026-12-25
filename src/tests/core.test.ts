@@ -2175,7 +2175,7 @@ describe('tool results that would fill the context window', () => {
     });
 
     it('Bug_2026_12_responseReserve keeps room for the response, up to half the window', () => {
-        expect(getToolResultBudget(8000, 4500, 3000)).toEqual({ maxTokens: 500, contextTokensLeft: 500 });
+        expect(getToolResultBudget(8000, 4500, 3000)).toEqual({ maxTokens: 500 });
         expect(getToolResultBudget(8000, 1000, 8000)).toEqual({ maxTokens: 1000 });
     });
 
@@ -2183,8 +2183,8 @@ describe('tool results that would fill the context window', () => {
         expect(getToolResultBudget(undefined, 0, undefined)).toEqual({ maxTokens: MAX_TOOL_RESULT_TOKENS });
         expect(getToolResultBudget(1_000_000, 10_000, 4000)).toEqual({ maxTokens: MAX_TOOL_RESULT_TOKENS });
         expect(getToolResultBudget(100_000, 10_000, 4000)).toEqual({ maxTokens: 12_500 });
-        expect(getToolResultBudget(100_000, 80_000, 4000, 2)).toEqual({ maxTokens: 8000, contextTokensLeft: 16_000 });
-        expect(getToolResultBudget(100_000, 99_000, 4000)).toEqual({ maxTokens: 0, contextTokensLeft: 0 });
+        expect(getToolResultBudget(100_000, 80_000, 4000, 2)).toEqual({ maxTokens: 8000 });
+        expect(getToolResultBudget(100_000, 99_000, 4000)).toEqual({ maxTokens: 0 });
     });
 
     it('limits every tool result even when the context window is unknown', async () => {
@@ -2225,8 +2225,8 @@ describe('tool results that would fill the context window', () => {
             plugins: [makeToolPlugin('dump', async () => ({ ok: true, text: lines(100_000) }))],
         });
         await thread.send('Go');
+        // Then the conversation is compacted
         const sent = calls[1].messages.filter(message => message.role === 'tool').map(message => message.content);
-        expect(sent[0]).toContain('nearly full (about 1000 tokens left)');
         expect(estimateTokens(sent[0]) + estimateTokens(sent[1])).toBeLessThanOrEqual(1000);
     });
 

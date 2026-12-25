@@ -32,8 +32,9 @@ export function planHarnessInput(seenTurnIds: readonly string[], history: readon
 }
 
 function formatTranscript(history: readonly ChatTurn[]): string {
-    const { summary, turns } = getTurnsSinceSummary(history);
-    return [...summary ? [`Summary of the first part: ${summary}`] : [], ...turns.map(turn => {
+    const { prompts, summary, turns } = getTurnsSinceSummary(history);
+    const start = summary ? [`Summary of the first part: ${summary}`] : [];
+    return [...prompts.map(turn => `User: ${getTurnText(turn)}`), ...start, ...turns.map(turn => {
         if (turn.role === 'user') {
             const pictures = turn.pictures?.length ? ` [${turn.pictures.length} picture(s)]` : '';
             return `${turn.sender === 'harness' ? 'Harness' : 'User'}: ${getTurnText(turn)}${pictures}`;
