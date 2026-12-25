@@ -208,6 +208,8 @@ describe('makeFolderStore', () => {
         await files.append(`${folder}/turns.1.jsonl`, bytes('{"part":{"kind":"te'));
         const reopened = makeFolderStore(files);
         expect(await reopened.loadAllTurns('t')).toEqual([longer]);
+        expect((await reopened.loadWindow('t', { limit: 9 })).damage?.problems)
+            .toEqual(['The last line of turns.1.jsonl was incomplete, so it was removed']);
         await reopened.saveTurns('t', [makeTextTurn('user', 'Next')]);
         expect((await makeFolderStore(files).loadAllTurns('t')).map(turn => turn.id)).toEqual(['a1', 'Next']);
     });
@@ -355,14 +357,213 @@ describe('makeFolderStore', () => {
         expect(await reopened.loadAllTurns('sub')).toEqual([]);
     });
 
-    it('skips a conversation whose metadata is broken', async () => {
+    it.each([0, 1])('Regression_2026_12_stalePending respects newer shortening (%i)', async count => {
         const { files, store, folder } = await startConversation();
-        await store.saveThreadMeta(makeMeta('other'));
+        const reply = makeReply('a1', [{ kind: 'text', text: 'First' }, { kind: 'text', text: 'Pending' }]);
+        await store.saveTurns('t', [reply]);
+        const pending = (await files.read(`${folder}/pending.json`))!;
+        const shortened = { ...reply, parts: reply.parts.slice(0, count), completedAt: 9 };
+        await store.saveTurns('t', [shortened]);
+        await files.write(`${folder}/pending.json`, pending);
+        expect(await makeFolderStore(files).loadAllTurns('t')).toEqual([shortened]);
+    });
+
+    it('Regression_2026_12_oldPendingWork recovers busywork before lost piece lines', async () => {
+        const { files, store, folder } = await startConversation();
+        const first = makeReply('a1', [makeCall('c1', {}, makeOutput(20))], 9);
+        await store.saveTurns('t', [first]);
+        const pending = (await files.read(`${folder}/pending.json`))!;
+        await store.saveTurns('t', [makeReply('a2', [
+            makeCall('c2', {}, makeOutput(3000)), makeCall('c3', {}, makeOutput(400)),
+        ], 10)]);
+        const path = `${folder}/turns.1.jsonl`;
+        const lines = await readLines(files, path);
+        await files.write(path, bytes(lines.filter(line => !('piece' in line))
+            .map(line => JSON.stringify(line)).join('\n') + '\n'));
+        await files.write(`${folder}/pending.json`, pending);
+        expect((await makeFolderStore(files).loadAllTurns('t'))[0]).toEqual(first);
+        expect((await makeFolderStore(files).loadAllTurns('t'))[0]).toEqual(first);
+    });
+
+    it('Regression_2026_12_pendingGap rejects an unreasonable gap without losing logged parts', async () => {
+        const { files, store, folder } = await startConversation();
+        const turn = makeTextTurn('user', 'Kept');
+        await store.saveTurns('t', [turn]);
+        const size = (await files.read(`${folder}/turns.1.jsonl`))!.length;
+        await files.write(`${folder}/pending.json`, bytes(JSON.stringify({
+            segment: 1, size, piece: 0, work: '', n: 0, from: 100000,
+            parts: [{ kind: 'text', text: 'Bad gap' }],
+        })));
+        const loaded = await makeFolderStore(files).loadWindow('t', { limit: 10 });
+        expect(loaded.turns).toEqual([turn]);
+        expect(loaded.damage?.problems).toHaveLength(1);
+    });
+
+    it('Regression_2026_12_validParts accepts all supported structured parts', async () => {
+        const { files, store } = await startConversation();
+        const reply = { ...makeReply('a1', [
+            { kind: 'question', question: { id: 'q', question: 'Pick', createdAt: 1, status: 'answered',
+                options: ['A'], selectedOptions: ['A'], answer: 'A' } },
+            { kind: 'html-link', link: { id: 'l', path: 'page.html', workspaceMode: 'folder' } },
+            { kind: 'inline-html', html: { id: 'h', html: '<b>Hi</b>' } },
+            { kind: 'compaction' }, makeCall('c1', { nested: [null, { value: 42 }] }, 'Done'),
+        ], 9), pictures: [{ url: 'https://example.com/a.png' }] };
+        await store.saveTurns('t', [reply]);
+        expect(await makeFolderStore(files).loadAllTurns('t')).toEqual([reply]);
+    });
+
+    it.each([
+        { part: { kind: 'text', text: 'bad gap' }, n: 1, i: 100000 },
+        { piece: [0, 1, 1, 'hash'], index: 100000 },
+        { piece: [], index: 2 ** 32 },
+        { piece: [null, 'bad', 10, 'hash'], index: 0 },
+        { turn: { id: 'bad', role: 'assistant', createdAt: 1 }, n: 1, from: 'bad' },
+        { part: { kind: 'reasoning', text: 'head' }, n: 0, i: 1,
+            work: [[['text'], 2 ** 32, 0, 10, 10]] },
+        { part: { kind: 'reasoning', text: 'head' }, n: 0, i: 1,
+            work: [[['text'], 100000, 0, 10, 10]] },
+        { part: { kind: 'reasoning', text: 'head' }, n: 0, i: 1,
+            work: [[['text'], 0]] },
+        { part: { kind: 'question', question: { options: {} } }, n: 0, i: 1 },
+        { part: { kind: 'inline-html', html: { html: 123 } }, n: 0, i: 1 },
+        { turn: { id: 'bad', role: 'assistant', createdAt: 1, pictures: {} }, n: 1, from: 0 },
+    ])('Regression_2026_12_invalidLog skips malformed structured lines ($index)', async line => {
+        const { files, store, folder } = await startConversation();
+        const turn = makeTextTurn('user', 'Kept');
+        await store.saveTurns('t', [turn]);
+        await files.append(`${folder}/turns.1.jsonl`, bytes(JSON.stringify(line) + '\n'));
+        const loaded = await makeFolderStore(files).loadWindow('t', { limit: 10 });
+        expect(loaded.turns).toEqual([turn]);
+        expect(loaded.damage?.problems).toHaveLength(1);
+    });
+
+    it('loads what it can of damaged turns, and tells what is wrong', async () => {
+        const { files, store, folder } = await startConversation();
+        const turns = [
+            makeTextTurn('user', 'First'),
+            makeReply('a1', [
+                { kind: 'text', text: 'One' }, makeCall('c1', {}, makeOutput(400)), { kind: 'text', text: 'Three' },
+            ], 9),
+            makeTextTurn('user', 'Second'),
+            makeReply('a2', [{ kind: 'text', text: 'Four' }], 10),
+        ];
+        for (const turn of turns) {
+            await store.saveTurns('t', [turn]);
+        }
+        const path = `${folder}/turns.1.jsonl`;
+        const lines = text(await files.read(path)).split('\n');
+        const start = lines.findIndex(line => line.includes('"a1"'));
+        // The start of a1, its first part, and the start of the second prompt
+        const second = lines.findIndex(line => line.includes('"turn"') && line.includes('Second'));
+        for (const i of [start, start + 1, second]) {
+            lines[i] = lines[i].slice(5);
+        }
+        await files.write(path, bytes(lines.join('\n')));
+        await files.write(`${folder}/pending.json`, bytes('\0\0'));
+        await files.write(`${folder}/notes.json`, bytes('{}'));
+
+        const reopened = makeFolderStore(files);
+        const { turns: loaded, damage } = await reopened.loadWindow('t', { limit: 10 });
+        expect(loaded.map(turn => [turn.id, turn.role])).toEqual([
+            ['First', 'user'], ['recovered-1', 'assistant'], ['recovered-2', 'user'], ['a2', 'assistant'],
+        ]);
+        expect(loaded[1].parts).toEqual([
+            { kind: 'text', text: expect.stringContaining('could not be read') }, ...turns[1].parts.slice(1),
+        ]);
+        expect([loaded[0], getTurnText(loaded[2]), loaded[3]]).toEqual([turns[0], 'Second', turns[3]]);
+        expect(damage).toEqual({ folder, problems: [
+            `3 line(s) of turns.1.jsonl can't be read: ${start + 1}, ${start + 2}, ${second + 1}`,
+            "notes.json can't be read, so it was renamed to notes.json.damaged",
+            "pending.json can't be read, so it was renamed to pending.json.damaged",
+        ] });
+        expect(text(await files.read(`${folder}/notes.json.damaged`))).toBe('{}');
+
+        // It can go on, and be rewound
+        const next = makeTextTurn('user', 'Third');
+        await reopened.saveTurns('t', [next]);
+        expect(await makeFolderStore(files).loadAllTurns('t')).toEqual([...loaded, next]);
+        await reopened.truncateFrom('t', 'recovered-2');
+        expect(await makeFolderStore(files).loadAllTurns('t')).toEqual(loaded.slice(0, 2));
+    });
+
+    it('tells damaged busywork from busywork that was deleted', async () => {
+        const { files, store, folder } = await startConversation();
+        await store.saveTurns('t', [makeReply('a1', [makeCall('c1', {}, makeOutput(400))], 9)]);
+        const work = (await files.read(`${folder}/work.1.gz`))!.slice();
+        work.fill(0, 50, 90);
+        await files.write(`${folder}/work.1.gz`, work);
+        const { turns, damage } = await makeFolderStore(files).loadWindow('t', { limit: 10 });
+        expect(getToolCalls(turns[0])[0].result?.text).toBe(makeOutput(400).slice(0, 200));
+        expect(damage?.problems).toEqual(["Part of work.1.gz can't be read"]);
+        await files.remove(`${folder}/work.1.gz`);
+        expect((await makeFolderStore(files).loadWindow('t', { limit: 10 })).damage).toBeUndefined();
+    });
+
+    it("guesses a conversation's metadata if that is damaged or missing", async () => {
+        const { files, store } = await startConversation();
+        await store.saveThreadMeta({ ...makeMeta('sub'), parentId: 't' });
+        await store.saveTurns('t', [{ ...makeTextTurn('user', 'Fix it'), workingFolder: '/dev', createdAt: 5 }]);
+        const project = (await files.list('')).find(name => name.startsWith('dev-'))!;
+        const folder = `${project}/${(await files.list(project))[0]}`;
         await files.write(`${folder}/meta.json`, bytes('{ not JSON'));
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-        expect((await makeFolderStore(files).listThreads()).map(meta => meta.id)).toEqual(['other']);
-        expect(warn).toHaveBeenCalledTimes(1);
-        warn.mockRestore();
+        await files.write('no-folder/notes/readme.txt', bytes('Not a conversation'));
+
+        const reopened = makeFolderStore(files);
+        const metas = await reopened.listThreads();
+        const meta = metas.find(item => item.id !== 'sub')!;
+        expect(metas).toHaveLength(2);
+        expect(meta).toMatchObject({ title: 'T', createdAt: 5, turnCount: 1, preview: 'Fix it', workingFolder: '/dev' });
+        expect(metas.find(item => item.id === 'sub')?.parentId).toBe(meta.id);
+        expect((await reopened.loadWindow(meta.id, { limit: 1 })).damage?.problems).toEqual([
+            'There is no usable meta.json, so the title and settings were guessed',
+            "meta.json can't be read, so it was renamed to meta.json.damaged",
+        ]);
+        await reopened.saveThreadMeta({ ...meta, title: 'Named' });
+        expect((await makeFolderStore(files).getThreadMeta(meta.id))?.title).toBe('Named');
+    });
+
+    it.each(Array.from({ length: 40 }, (_, i) => i + 1))('survives random damage (%i)', async seed => {
+        const random = makeRandom(seed);
+        const { files, store, folder } = await startConversation();
+        let turns: ChatTurn[] = [];
+        for (let step = 0; step < 40; step++) {
+            const last = turns.at(-1);
+            if (!last || last.completedAt !== undefined) {
+                turns = [...turns, makeTextTurn('user', `Prompt ${step}`), makeReply(`r${step}`, [])];
+            } else {
+                turns = [...turns.slice(0, -1), changeReply(last, step, random)];
+            }
+            await store.saveTurns('t', turns.slice(-2));
+        }
+        const names = (await files.list(folder)).filter(name => name !== 'subagents' && name !== 'pictures');
+        for (let i = 0; i <= random(4); i++) {
+            const path = `${folder}/${names[random(names.length)]}`;
+            const data = (await files.read(path))!.slice();
+            const start = random(data.length);
+            const kind = random(4);
+            if (kind === 0) {
+                await files.truncate(path, start);
+            } else {
+                // Changes a byte, or fills a disk sector with zeros or something else
+                data.fill(kind === 1 ? 48 + random(75) : kind === 2 ? 0 : random(256), start,
+                    start + (kind === 1 ? 1 : 512));
+                await files.write(path, data);
+            }
+        }
+
+        const reopened = makeFolderStore(files);
+        const [meta] = await reopened.listThreads();
+        const loaded = await reopened.loadAllTurns(meta.id);
+        const next = [makeTextTurn('user', 'Next'), makeReply('next', [makeCall('c', {}, makeOutput(500))], 99)];
+        await reopened.saveTurns(meta.id, next);
+        const again = makeFolderStore(files);
+        const all = await again.loadAllTurns(meta.id);
+        expect(all.slice(-2)).toEqual(next);
+        expect(all.slice(0, -2)).toEqual(loaded);
+        if (loaded.length > 0) {
+            await again.truncateFrom(meta.id, all[loaded.length >> 1].id);
+            expect(await makeFolderStore(files).loadAllTurns(meta.id)).toEqual(loaded.slice(0, loaded.length >> 1));
+        }
     });
 
     it('forgets a change it could not save, rejecting the call', async () => {

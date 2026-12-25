@@ -3,7 +3,8 @@ import { makeReactiveState } from '../reactivity.js';
 import { makeEmptyAnnotations } from '../store/thread-data.js';
 import type {
     AgentHarness, BlockAnnotation, ChatTurn, ContextUsage, EffortLevel, ImageAttachment, MarginNote, Pane,
-    ProviderCapabilities, QueuedFollowup, RunSettings, ThreadAnnotations, ThreadMeta, ThreadStatus,
+    ProviderCapabilities, QueuedFollowup, RunSettings, ThreadAnnotations, ThreadDamage, ThreadMeta, ThreadStatus,
+    ThreadWindow,
 } from '../types.js';
 import { getTurnText } from '../turns.js';
 import type { ActiveConversation } from './ActiveConversation.js';
@@ -93,6 +94,11 @@ export class ThreadViewModel {
         return this.state.isLoaded;
     }
 
+    /** What is wrong with the conversation's stored data, if some of it couldn't be read. */
+    get damage(): ThreadDamage | undefined {
+        return this.state.damage;
+    }
+
     /** The annotations and margin notes, stored out-of-band from the turns. */
     get annotations(): ThreadAnnotations {
         return this.state.annotations;
@@ -103,6 +109,7 @@ export class ThreadViewModel {
         this.loading ??= this.loadCore().catch(error => {
             // A later call tries again
             this.loading = undefined;
+            this.state.damage = { problems: [error instanceof Error ? error.message : String(error)] };
             throw error;
         });
         return this.loading;
@@ -118,10 +125,7 @@ export class ThreadViewModel {
             beforeIndex: this.state.windowStart,
         });
         const existingIds = new Set(this.state.turns.map(turn => turn.id));
-        this.state.turns = [...win.turns.filter(turn => !existingIds.has(turn.id)), ...this.state.turns];
-        this.state.windowStart = win.startIndex;
-        this.state.hasEarlierTurns = win.hasEarlier;
-        this.state.totalTurns = win.totalTurns;
+        this.showWindow(win, [...win.turns.filter(turn => !existingIds.has(turn.id)), ...this.state.turns]);
     }
 
     /** Puts a copy of `turn` in the window, replacing the turn of the same id or else appending
@@ -250,10 +254,7 @@ export class ThreadViewModel {
         await this.vm.catalog.patch(this.id, { contextTokens: findContextTokens(allTurns.slice(0, index)) });
         this.vm.findConversation(this.id)?.cancelQuestionsForTurns(new Set(allTurns.slice(index).map(turn => turn.id)));
         const win = await store.loadWindow(this.id, { limit: this.vm.windowSize });
-        this.state.turns = win.turns;
-        this.state.windowStart = win.startIndex;
-        this.state.hasEarlierTurns = win.hasEarlier;
-        this.state.totalTurns = win.totalTurns;
+        this.showWindow(win, win.turns);
         // The store pruned the annotations of the removed turns
         this.state.annotations = await store.loadAnnotations(this.id);
         this.setDraft(getTurnText(removed), removed.pictures ?? []);
@@ -515,10 +516,8 @@ export class ThreadViewModel {
         ]);
         // Turns added while loading are newer than the window's
         const added = this.state.turns.filter(turn => !win.turns.some(item => item.id === turn.id));
-        this.state.turns = [...win.turns, ...added];
-        this.state.windowStart = win.startIndex;
-        this.state.hasEarlierTurns = win.hasEarlier;
-        this.state.totalTurns = win.totalTurns + added.length;
+        this.showWindow(win, [...win.turns, ...added]);
+        this.state.totalTurns += added.length;
         const live = this.vm.findConversation(this.id)?.liveTurn ?? this.vm.runner.findSubagentTurn(this.id);
         if (live) {
             this.syncTurn(live);
@@ -531,6 +530,15 @@ export class ThreadViewModel {
             this.state.draftText = annotations.draft?.text ?? '';
             this.state.draftPictures = annotations.draft?.pictures ?? [];
         }
+    }
+
+    /** Shows `turns`, the first of which is the first of `win`. */
+    private showWindow(win: ThreadWindow, turns: readonly ChatTurn[]): void {
+        this.state.turns = turns;
+        this.state.windowStart = win.startIndex;
+        this.state.hasEarlierTurns = win.hasEarlier;
+        this.state.totalTurns = win.totalTurns;
+        this.state.damage = win.damage;
     }
 
     private changeNotes(change: (notes: readonly MarginNote[]) => MarginNote[]): void {
@@ -567,6 +575,7 @@ function makeThreadState(vm: ArcViewModel, meta: ThreadMeta | undefined) {
         hasEarlierTurns: false,
         totalTurns: meta?.turnCount ?? 0,
         isLoaded: false,
+        damage: undefined as ThreadDamage | undefined,
         annotations: makeEmptyAnnotations(),
         draftText: '',
         draftPictures: [] as readonly ImageAttachment[],

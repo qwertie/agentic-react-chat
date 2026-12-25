@@ -1437,6 +1437,27 @@ describe('Slot', () => {
         expect(screen.getByTestId('slot').textContent).toBe('outer;inner Hello;last');
     });
 
+    it("tells what is wrong with a conversation's files", async () => {
+        const store = makeMemoryStore();
+        const loadWindow = store.loadWindow.bind(store);
+        store.loadWindow = async (id, options) => ({
+            ...await loadWindow(id, options), damage: { folder: 'C:/chats/x', problems: ['Bad line', 'Bad notes'] },
+        });
+        const vm = await startVm({ provider: makeMockProvider(), store, autoTitle: false });
+        render(<ThreadTranscript thread={vm.active!} />);
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/C:\/chats\/x:• Bad line• Bad notes$/));
+
+        store.loadWindow = () => Promise.reject(new Error('Disk is offline'));
+        const other = vm.getThread('other');
+        await expect(other.load()).rejects.toThrow('Disk is offline');
+        cleanup();
+        render(<ThreadTranscript thread={other} />);
+        expect(screen.getByRole('alert')).toHaveTextContent("can't be loaded:• Disk is offline");
+        store.loadWindow = loadWindow;
+        await act(() => other.load());
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('shows nothing for a slot without contents', () => {
         render(<div data-testid="slot"><Slot name="question.footer" /></div>);
         expect(screen.getByTestId('slot').textContent).toBe('');

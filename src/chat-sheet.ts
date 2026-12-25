@@ -180,6 +180,7 @@ function getComponentRules(): StyleSheet {
             marginLeft: v('gutter-width'), padding: '8px 10px', border: `1px solid ${v('danger')}`,
             borderRadius: v('radius-sm'), color: v('danger'),
         },
+        '.arc-damage-notice': { flexShrink: 0, margin: '8px 10px' },
         '.arc-turn-error': { ...row, columnGap: 10 },
 
         // BlockGutter: a block between its gutter (bars and buttons) and its note gutter

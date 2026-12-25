@@ -1,4 +1,6 @@
+import type { ImageAttachment } from '../types.js';
 import { decodeDataUrl, encodeDataUrl, hashText } from './encoding.js';
+import { hasStrings } from './json-file.js';
 import type { StoreFiles } from './store-files.js';
 import { mapStrings } from './stored-strings.js';
 
@@ -50,6 +52,11 @@ export async function loadPictures<T>(files: StoreFiles, folder: string, value: 
         }
     }
     return urls.size > 0 ? mapStrings(value, text => urls.get(text) ?? text) : value;
+}
+
+/** Whether `value` can be a list of pictures, or their absence. */
+export function areOptionalPictures(value: unknown): value is ImageAttachment[] | undefined {
+    return value === undefined || (Array.isArray(value) && value.every(picture => hasStrings(picture, 'url')));
 }
 
 /** Whether `url` is that of a picture whose file was deleted. */

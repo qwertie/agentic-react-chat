@@ -278,6 +278,15 @@ export interface ThreadWindow {
     /** Zero-based index of `turns[0]` in the full thread. */
     startIndex: number;
     hasEarlier: boolean;
+    /** Set if some of the conversation's stored data couldn't be read. */
+    damage?: ThreadDamage;
+}
+
+/** What is wrong with the stored data of a conversation. */
+export interface ThreadDamage {
+    /** The folder that has the conversation's files, if known. */
+    folder?: string;
+    problems: readonly string[];
 }
 
 /** Search result returned by `ThreadStore.searchThreads`. */

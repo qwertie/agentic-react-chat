@@ -2692,6 +2692,14 @@
     font-size: calc(var(--arc-font-size) * 0.929);
 }
 
+.arc-damage-notice {
+    flex-shrink: 0;
+    max-height: 30%;
+    margin: 8px var(--arc-gutter-width);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
+
 .arc-turn-error {
     display: flex;
     align-items: center;

@@ -1,5 +1,5 @@
 // Node only
-import { mkdir, open, readdir, readFile, rename, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, rm, truncate } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import type { ThreadStore } from '../types.js';
@@ -15,6 +15,7 @@ export function makeFileStore(dir: string): ThreadStore {
 /** Makes `StoreFiles` that are files on disk under `dir`. */
 export function makeDiskFiles(dir: string): StoreFiles {
     return {
+        root: dir.replaceAll('\\', '/'),
         list: async folder => await readdir(join(dir, folder)).catch(ignoreMissing) ?? [],
         async read(path, start, end) {
             if (start === undefined) {
@@ -32,8 +33,14 @@ export function makeDiskFiles(dir: string): StoreFiles {
         async write(path, data) {
             const target = join(dir, path);
             await mkdir(dirname(target), { recursive: true });
-            // A crash can't leave half a file this way
-            await writeFile(`${target}.tmp`, data);
+            // A crash can't leave half a file this way, nor a power failure an empty one
+            const file = await open(`${target}.tmp`, 'w');
+            try {
+                await file.writeFile(data);
+                await file.sync();
+            } finally {
+                await file.close();
+            }
             await rename(`${target}.tmp`, target);
         },
         async append(path, data) {
@@ -43,6 +50,7 @@ export function makeDiskFiles(dir: string): StoreFiles {
             try {
                 const { size } = await file.stat();
                 await file.appendFile(data);
+                await file.sync();
                 return size;
             } finally {
                 await file.close();

@@ -1,7 +1,9 @@
+import { t } from '../translation.js';
 import { getTurnText } from '../turns.js';
-import type { ChatTurn, ThreadAnnotations, ThreadMeta, ThreadStore } from '../types.js';
-import { decodeText, encodeText, hashText } from './encoding.js';
-import { isLostPicture, loadPictures, savePictures } from './picture-files.js';
+import type { ChatTurn, ThreadAnnotations, ThreadDamage, ThreadMeta, ThreadStore } from '../types.js';
+import { hashText } from './encoding.js';
+import { getDamagedNames, hasStrings, isRecord, readJsonFile, writeJsonFile } from './json-file.js';
+import { areOptionalPictures, isLostPicture, loadPictures, savePictures } from './picture-files.js';
 import type { StoreFiles } from './store-files.js';
 import {
     derivePreviewFromTurns, makeEmptyAnnotations, pruneAnnotationsForTurns, sliceThreadWindow, sortAndFilterThreads,
@@ -18,6 +20,8 @@ interface Conversation {
     folder: string;
     /** Absent for turns saved without metadata. */
     meta?: ThreadMeta;
+    /** Whether `meta` had to be guessed (see `recoverMeta`). */
+    isRecovered?: boolean;
     /** Its turns' text, for searches. */
     searchTurns?: readonly ChatTurn[];
 }
@@ -34,7 +38,8 @@ interface Conversation {
  *
  *  So each project's conversations are together, to see how much space they take, and each
  *  conversation can be deleted or copied elsewhere. It keeps its folder if its working folder
- *  changes. All metadata and the turns used last are kept in memory. */
+ *  changes. All metadata and the turns used last are kept in memory. As much as possible of a
+ *  damaged conversation is loaded, and `ThreadWindow.damage` tells what is wrong. */
 export function makeFolderStore(files: StoreFiles): ThreadStore {
     let conversations: Promise<Map<string, Conversation>> | undefined;
     /** The turns of the conversations used last, latest last. */
@@ -70,7 +75,8 @@ export function makeFolderStore(files: StoreFiles): ThreadStore {
             const log = await openLog(all, id);
             const { turns, ...window } = sliceThreadWindow(log?.outlines ?? [], options);
             const { startIndex } = window;
-            return { ...window, turns: await log?.load(startIndex, startIndex + turns.length) ?? [] };
+            const loaded = await log?.load(startIndex, startIndex + turns.length) ?? [];
+            return { ...window, turns: loaded, damage: log && findDamage(all.get(id)!, log) };
         }),
         loadAllTurns: id => run(async all => await (await openLog(all, id))?.load() ?? []),
         saveTurns: (id, turns) => run(async all => {
@@ -161,7 +167,7 @@ export function makeFolderStore(files: StoreFiles): ThreadStore {
         if (!conversation) {
             return undefined;
         }
-        const log = logs.get(id) ?? await TurnLog.open(files, conversation.folder);
+        const log = logs.get(id) ?? await openFiles(conversation);
         logs.delete(id);
         logs.set(id, log);
         for (const old of logs.keys()) {
@@ -171,6 +177,21 @@ export function makeFolderStore(files: StoreFiles): ThreadStore {
             logs.delete(old);
         }
         return log;
+    }
+
+    async function openFiles(conversation: Conversation): Promise<TurnLog> {
+        // If the notes are damaged, sets them aside, which the log then sees
+        await loadNotes(conversation);
+        return TurnLog.open(files, conversation.folder);
+    }
+
+    function findDamage({ folder, meta, isRecovered }: Conversation, log: TurnLog): ThreadDamage | undefined {
+        const problems = [
+            ...isRecovered ? [t("There is no usable meta.json, so the title and settings were guessed")] : [],
+            ...meta?.turnCount && log.length === 0 ? [t('The turns are missing')] : [],
+            ...log.problems,
+        ];
+        return problems.length > 0 ? { folder: files.root ? `${files.root}/${folder}` : folder, problems } : undefined;
     }
 
     /** Renames the folder of a conversation that is getting its first turns after its first prompt
@@ -200,10 +221,11 @@ export function makeFolderStore(files: StoreFiles): ThreadStore {
     async function saveMeta(conversation: Conversation, meta: ThreadMeta): Promise<void> {
         await writeJson(conversation, 'meta.json', meta);
         conversation.meta = meta;
+        conversation.isRecovered = false;
     }
 
     async function loadNotes(conversation: Conversation): Promise<ThreadAnnotations> {
-        const notes = await readJson<ThreadAnnotations>(files, conversation.folder, 'notes.json');
+        const notes = await readJson(files, conversation.folder, 'notes.json', isAnnotations);
         return notes?.draft
             ? { ...notes, draft: { ...notes.draft, pictures: notes.draft.pictures.filter(p => !isLostPicture(p.url)) } }
             : notes ?? makeEmptyAnnotations();
@@ -214,8 +236,7 @@ export function makeFolderStore(files: StoreFiles): ThreadStore {
     }
 
     async function writeJson({ folder }: Conversation, name: string, value: unknown): Promise<void> {
-        const saved = await savePictures(files, `${folder}/pictures`, value);
-        await files.write(`${folder}/${name}`, encodeText(JSON.stringify(saved)));
+        await writeJsonFile(files, folder, name, await savePictures(files, `${folder}/pictures`, value));
     }
 }
 
@@ -226,24 +247,66 @@ async function loadConversations(files: StoreFiles): Promise<Map<string, Convers
     await Promise.all(projects.map(project => loadFolder(project)));
     return all;
 
-    async function loadFolder(parent: string): Promise<void> {
+    async function loadFolder(parent: string, parentId?: string): Promise<void> {
         for (const name of await files.list(parent).catch(() => [])) {
             const folder = `${parent}/${name}`;
-            const meta = await readJson<ThreadMeta>(files, folder, 'meta.json').catch(error => {
-                console.warn(`Skipped the conversation in ${folder}, whose meta.json can't be read:`, error);
-                return undefined;
-            });
-            if (meta) {
-                all.set(meta.id, { folder, meta });
-                await loadFolder(`${folder}/subagents`);
+            try {
+                const stored = await readJson(files, folder, 'meta.json', isMeta);
+                const meta = stored ?? await recoverMeta(files, folder);
+                if (meta) {
+                    // The parent's id may be new if its metadata was recovered
+                    const linked = parentId === undefined ? meta : { ...meta, parentId };
+                    all.set(meta.id, { folder, meta: linked, isRecovered: !stored });
+                    await loadFolder(`${folder}/subagents`, meta.id);
+                }
+            } catch (error) {
+                console.warn(`Skipped the conversation in ${folder}, whose files can't be opened:`, error);
             }
         }
     }
 }
 
-async function readJson<T>(files: StoreFiles, folder: string, name: string): Promise<T | undefined> {
-    const bytes = await files.read(`${folder}/${name}`);
-    return bytes && loadPictures(files, `${folder}/pictures`, JSON.parse(decodeText(bytes)) as T);
+/** Guesses the metadata of the conversation in `folder`, if there is one, from the rest. */
+async function recoverMeta(files: StoreFiles, folder: string): Promise<ThreadMeta | undefined> {
+    const names = await files.list(folder);
+    if (!names.some(name => /^turns\.\d+\.jsonl$/.test(name)) && !getDamagedNames(names).includes('meta.json')) {
+        return undefined;
+    }
+    const { outlines } = await TurnLog.open(files, folder);
+    const last = outlines.at(-1);
+    const { harness, model, effort } = outlines.findLast(turn => turn.harness) ?? {};
+    const [, title, hash] = /([^/]*?)-?(\w*)$/.exec(folder)!;
+    return {
+        id: `recovered-${hash}`,
+        title: title.replaceAll('-', ' '),
+        createdAt: outlines[0]?.createdAt ?? 0,
+        updatedAt: last?.completedAt ?? last?.createdAt ?? 0,
+        turnCount: outlines.length,
+        preview: derivePreviewFromTurns(outlines),
+        workingFolder: outlines.findLast(turn => turn.workingFolder)?.workingFolder,
+        harness, model, effort,
+    };
+}
+
+async function readJson<T>(
+    files: StoreFiles,
+    folder: string,
+    name: string,
+    isValid: (value: unknown) => value is T,
+): Promise<T | undefined> {
+    const value = await readJsonFile(files, folder, name, isValid);
+    return value && loadPictures(files, `${folder}/pictures`, value);
+}
+
+function isMeta(value: unknown): value is ThreadMeta {
+    return hasStrings(value, 'id', 'title') && typeof value.updatedAt === 'number';
+}
+
+function isAnnotations(value: unknown): value is ThreadAnnotations {
+    return isRecord(value) && isRecord(value.blocks)
+        && Array.isArray(value.notes) && value.notes.every(note => hasStrings(note, 'id', 'turnId'))
+        && (value.draft === undefined || (hasStrings(value.draft, 'text') && value.draft.pictures !== undefined
+            && areOptionalPictures(value.draft.pictures)));
 }
 
 /** Picks the folder of a new conversation: in that of its parent, or else of its working folder. */

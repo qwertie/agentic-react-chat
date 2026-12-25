@@ -13,8 +13,8 @@ import type { SettingsStore } from '../store/settings-store.js';
 import { cx } from '../styles.js';
 import { t } from '../translation.js';
 import type {
-    ChatTurn, MarkdownRenderers, OutputPlugin, PartStyle, TextDecoration, ToolCallRecord, ToolPlugin,
-    TranscriptDecorationContext, TranscriptDecorator,
+    ChatTurn, MarkdownRenderers, OutputPlugin, PartStyle, TextDecoration, ThreadDamage, ToolCallRecord,
+    ToolPlugin, TranscriptDecorationContext, TranscriptDecorator,
 } from '../types.js';
 import { BlockList, type BlockListHandle, type BlockPlugins } from '../widgets/BlockList.js';
 
@@ -145,7 +145,8 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
         onClickSymbol: p.onClickSymbol,
     };
 
-    return (
+    return <>
+        {thread.damage && <DamageNotice damage={thread.damage} />}
         <BlockList<TurnBlock, TurnRenderContext>
             handleRef={listRef}
             className={cx('arc-thread-transcript', p.className)}
@@ -174,7 +175,7 @@ export const ThreadTranscript = reactive(function ThreadTranscript(p: ThreadTran
             loadEarlierLabel={t('Load earlier turns')}
             scrollResetKey={thread.id}
         />
-    );
+    </>;
 
     /** Scrolls to the decoration `decorationId` of turn `turnId` and flashes it. */
     function reveal(turnId: string, decorationId: string) {
@@ -227,6 +228,21 @@ const SELECTION_SKIPPED = `button, .arc-footnote-ref, .${DECORATION_AFTER_CLASS}
 const PATH_LINE_RE = /^(.*?):(\d+)(?::\d+)?$/;
 const FLASH_MS = 1500;
 const NO_DECORATIONS = new Map<string, readonly TextDecoration[]>();
+
+/** Tells what is wrong with a conversation's files. It's outside the list, as that opens scrolled to
+ *  its end. */
+function DamageNotice({ damage: { folder, problems } }: { damage: ThreadDamage }) {
+    return (
+        <c.Div className="arc-error arc-damage-notice" role="alert">
+            <c.Div>
+                {folder === undefined
+                    ? t("This conversation can't be loaded:")
+                    : t("Some of this conversation can't be read. What is wrong in {folder}:", { folder })}
+            </c.Div>
+            {problems.map(problem => <c.Div key={problem}>{`• ${problem}`}</c.Div>)}
+        </c.Div>
+    );
+}
 
 /** Gets the decorations of each turn from all `decorators`, in order. */
 function decorateTurns(

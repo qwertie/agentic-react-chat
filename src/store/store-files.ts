@@ -1,6 +1,8 @@
 /** Where `makeFolderStore` keeps conversations: files on disk, or something that acts like them.
  *  Paths are relative and separated by `/`, and folders exist while they contain files. */
 export interface StoreFiles {
+    /** The path of the root folder, if the user can open it. */
+    root?: string;
     /** Lists the names of the files and folders in `folder` (`''` is the root). */
     list(folder: string): Promise<string[]>;
     /** Reads the bytes from `start` to `end` of a file (default: all), or fewer if it is shorter.
