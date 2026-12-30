@@ -6,15 +6,16 @@ export const InnerHeadContext = createContext(false);
 
 /** Combines two heads, since a page has one set of widget registries (`e`, `c`, `m`, `s`): each
  *  widget comes from `inner` where `InnerHeadContext` is true, e.g. in a terminal, and from `outer`
- *  elsewhere on the page. Code that isn't a widget, such as `isHtmlHead()` and `m.installTheme`,
+ *  elsewhere on the page. Code that isn't a widget, such as `isHtmlHead()` and `installTheme`,
  *  can't tell where it is, so it gets `inner`'s answer. */
 export function makeSplitHead(outer: Head, inner: Head): Head {
     return {
         e: splitWidgets(outer.e, inner.e),
         c: splitWidgets(outer.c, inner.c),
-        m: { ...splitWidgets(outer.m, inner.m), installTheme: inner.m?.installTheme },
+        m: splitWidgets(outer.m, inner.m),
         s: splitWidgets(outer.s, inner.s),
         rendersHtml: inner.rendersHtml,
+        installTheme: inner.installTheme,
         useClipboard: () => (useContext(InnerHeadContext) ? inner : outer).useClipboard!(),
     };
 }

@@ -1,4 +1,4 @@
-import { c, isHtmlHead, m, type WidgetMouseEvent } from '@loyc/hydral/react';
+import { c, isHtmlHead, m, type ElementMouseEvent } from '@loyc/hydral/react';
 import type {} from '@loyc/hydral-html';
 import { Marked, type MarkedToken, type Token, type Tokens } from 'marked';
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -1736,7 +1736,7 @@ function isArcToken(token: Token): token is ArcToken {
 }
 
 /** Whether a click on a decoration was on a control inside it, which handles it instead (in a DOM). */
-function isInOtherControl(event: WidgetMouseEvent): boolean {
+function isInOtherControl(event: ElementMouseEvent): boolean {
     const target = 'target' in event ? event.target : undefined;
     return typeof Element !== 'undefined' && target instanceof Element && Boolean(target.closest(OTHER_CONTROLS));
 }

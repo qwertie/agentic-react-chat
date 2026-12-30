@@ -5,7 +5,7 @@ import { lightTheme, themeToCssVars, type ChatTheme } from './theme.js';
 /** Makes a style sheet in Hydral's style language that lays out and colors ARC's components on
  *  heads that cannot read `chat.css`, such as React Native's (`@loyc/hydral-native`) and the
  *  terminal's (`@loyc/hydral-tui`):
- *  `m.installTheme(makeChatStyleSheet())` once at startup, after `initUi({ heads: nativeHead })`.
+ *  `installTheme(makeChatStyleSheet())` once at startup, after `initUi({ heads: nativeHead })`.
  *  It translates the parts of `chat.css` that matter for layout and legibility, selecting ARC's
  *  widgets by their `arc-*` classes, and leaves out floats, pseudo-elements and animations.
  *  `theme` supplies the default `--arc-*` properties; a `ChatTheme` passed to `AgentChat` or

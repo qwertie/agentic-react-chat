@@ -1,6 +1,6 @@
 import type { StyleProperties } from '@loyc/hydral/css';
 import type {} from '@loyc/hydral-html';
-import { c, e, isHtmlHead, m, type WidgetKeyEvent } from '@loyc/hydral/react';
+import { c, e, isHtmlHead, m, type ElementKeyEvent } from '@loyc/hydral/react';
 import React, { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { Slot, useChatConfig } from '../config.js';
@@ -176,7 +176,7 @@ export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
     }
 
     // In the capture phase, since a terminal's text area handles Enter before the event bubbles
-    function handleKeyDown(event: WidgetKeyEvent) {
+    function handleKeyDown(event: ElementKeyEvent) {
         if (isSendKey(event)) {
             event.preventDefault();
             submitMessage();
@@ -265,7 +265,7 @@ export const PromptArea = reactive(function PromptArea(p: PromptAreaProps) {
 
 /** Whether a key pressed in a prompt sends it: Enter without Shift, unless it confirms text in an
  *  input method (IME). */
-export function isSendKey(event: WidgetKeyEvent & { nativeEvent?: { isComposing?: boolean } }): boolean {
+export function isSendKey(event: ElementKeyEvent & { nativeEvent?: { isComposing?: boolean } }): boolean {
     return event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing;
 }
 

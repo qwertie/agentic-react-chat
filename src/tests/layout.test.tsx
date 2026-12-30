@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { initUi } from '@loyc/hydral/react';
+import { htmlHead } from '@loyc/hydral-html';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +10,7 @@ import { SplitPane } from '../layout/SplitPane.js';
 import { legendReactivityAdapter } from '../adapters/legend-adapter.js';
 import { mobxReactivityAdapter } from '../adapters/mobx-adapter.js';
 import {
-    makeReactiveState, simpleReactivityAdapter, reactive, runInAction, installReactivityAdapter, type ReactivityAdapter,
+    makeReactiveState, simpleReactivityAdapter, reactive, runInAction, setReactivityAdapter, type ReactivityAdapter,
 } from '../reactivity.js';
 import { makePartProps } from '../styles.js';
 import { darkTheme, lightTheme, themeToCssVars } from '../theme.js';
@@ -17,7 +18,7 @@ import { placePopover } from '../widgets/place-popover.js';
 
 afterEach(() => {
     cleanup();
-    installReactivityAdapter(simpleReactivityAdapter);
+    setReactivityAdapter(simpleReactivityAdapter);
 });
 
 describe('computeOverhangGeometry', () => {
@@ -84,7 +85,7 @@ describe('placePopover', () => {
 
 describe('OverhangSplitPane & SplitPane', () => {
     it('Regression_2026_12_native_split skips browser focus listeners on other heads', () => {
-        initUi({ heads: { rendersHtml: false } });
+        initUi({ heads: [htmlHead, { rendersHtml: false }] });
         const addListener = vi.spyOn(window, 'addEventListener');
         try {
             render(<OverhangSplitPane rightOpen left="ChatPane" right="RightPane" />);
@@ -92,7 +93,7 @@ describe('OverhangSplitPane & SplitPane', () => {
         } finally {
             cleanup();
             addListener.mockRestore();
-            initUi({ heads: { rendersHtml: true } });
+            initUi({ heads: htmlHead });
         }
     });
 
@@ -149,7 +150,7 @@ describe('reactive state', () => {
     ];
 
     it.each(adapters)('re-renders a reactive component when a field it read changes (%s)', (_name, adapter) => {
-        installReactivityAdapter(adapter);
+        setReactivityAdapter(adapter);
         const state = makeReactiveState({ count: 0, label: 'a' });
         const renders = vi.fn();
         const Counter = reactive(function Counter() {

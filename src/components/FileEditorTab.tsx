@@ -1,6 +1,6 @@
 import type { StyleProperties } from '@loyc/hydral/css';
 import type {} from '@loyc/hydral-html';
-import { c, e, m, type MenuItem, type WidgetKeyEvent } from '@loyc/hydral/react';
+import { c, e, m, type MenuItem, type ElementKeyEvent } from '@loyc/hydral/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useChatConfig, type FileEditorRenderProps } from '../config.js';
@@ -182,7 +182,7 @@ export const FileEditorTab = reactive(function FileEditorTab(p: FileEditorTabPro
         }
     }
 
-    function handleEditorKeyDown(event: WidgetKeyEvent) {
+    function handleEditorKeyDown(event: ElementKeyEvent) {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
             event.preventDefault();
             void handleSave();

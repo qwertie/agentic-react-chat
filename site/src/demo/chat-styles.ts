@@ -5,8 +5,8 @@ import { makeChatStyleSheet } from 'agentic-react-chat';
 /** Styles ARC and the demo's own views on a head that can't read chat.css and demo.css. The colors
  *  come from the demo's `ChatTheme`, which `ChatConfig` gives the shell. */
 export function installChatStyles(head: Head, options?: { isTerminal: boolean }) {
-    head.m!.installTheme!(makeChatStyleSheet(undefined, options));
-    head.m!.installTheme!(makeDemoSheet(options?.isTerminal));
+    head.installTheme!(makeChatStyleSheet(undefined, options));
+    head.installTheme!(makeDemoSheet(options?.isTerminal));
 }
 
 const row = { display: 'flex', flexDirection: 'row', alignItems: 'center' } as const;

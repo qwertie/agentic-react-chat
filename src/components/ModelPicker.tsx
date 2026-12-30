@@ -1,5 +1,5 @@
 import type {} from '@loyc/hydral-html';
-import { c, m, type WidgetKeyEvent } from '@loyc/hydral/react';
+import { c, m, type ElementKeyEvent } from '@loyc/hydral/react';
 import React, { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 
 import { Slot } from '../config.js';
@@ -158,7 +158,7 @@ export const ModelPicker = reactive(function ModelPicker(p: ModelPickerProps) {
         }
     }
 
-    function closeOnEscape(e: WidgetKeyEvent) {
+    function closeOnEscape(e: ElementKeyEvent) {
         if (e.key === 'Escape' && open) {
             close();
             e.preventDefault();

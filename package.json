@@ -1,6 +1,6 @@
 {
   "name": "agentic-react-chat",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Modular, stylable, reactive React components and plugin stack for agentic chat interfaces (in-browser sandbox and server/desktop modes)",
   "license": "MIT",
   "author": "David Piepgrass",
@@ -72,8 +72,8 @@
     "legend-state"
   ],
   "dependencies": {
-    "@loyc/hydral": "^0.6.0",
-    "@loyc/hydral-html": "^0.6.0",
+    "@loyc/hydral": "^0.8.1",
+    "@loyc/hydral-html": "^0.8.1",
     "datatable-tree": "^0.1.1",
     "marked": "^15.0.0"
   },
@@ -130,10 +130,10 @@
     "@emotion/styled": "^11.14.1",
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
     "@legendapp/state": "3.0.0-beta.48",
-    "@loyc/hydral-html-3d": "^0.6.0",
-    "@loyc/hydral-html-mui": "^0.6.0",
-    "@loyc/hydral-native": "^0.6.0",
-    "@loyc/hydral-tui": "^0.6.0",
+    "@loyc/hydral-html-3d": "^0.8.1",
+    "@loyc/hydral-html-mui": "^0.8.1",
+    "@loyc/hydral-native": "^0.8.1",
+    "@loyc/hydral-tui": "^0.8.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@mui/material": "^9.6.0",
     "@testing-library/dom": "^10.4.1",

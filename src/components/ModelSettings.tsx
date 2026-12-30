@@ -56,7 +56,7 @@ const ModelSettingRow = reactive(function ModelSettingRow(p: { catalog: ModelCat
         <SettingRow label={name} controlId={id}>
             {shown && efforts.length > 0 && (
                 <e.Select className="arc-select" label={t('Default effort of {model}', { model: name })}
-                    labelPlacement="none" options={choices} optionLabel={getEffortLabel}
+                    labelPlacement="none" list={choices} getLabel={getEffortLabel}
                     value={{
                         get: () => catalog.getDefaultEffort(harnessId, model),
                         set: effort => catalog.setDefaultEffort(harnessId, model, effort),

@@ -1,4 +1,4 @@
-import { m } from '@loyc/hydral/react';
+import { installTheme } from '@loyc/hydral/react';
 import { renderForTest, type TestTerminal } from '@loyc/hydral-tui';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -16,7 +16,7 @@ describe('AgentChat on the terminal head', () => {
     let removeTheme: () => void;
     let terminal: TestTerminal | undefined;
     beforeAll(() => {
-        removeTheme = m.installTheme(makeChatStyleSheet(darkTheme, { isTerminal: true }));
+        removeTheme = installTheme(makeChatStyleSheet(darkTheme, { isTerminal: true }));
     });
     afterAll(() => removeTheme());
     afterEach(() => {

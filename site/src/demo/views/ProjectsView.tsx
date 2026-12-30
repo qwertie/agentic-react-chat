@@ -1,4 +1,4 @@
-import { c, m, type WidgetPointerEvent } from '@loyc/hydral/react';
+import { c, m, type ElementPointerEvent } from '@loyc/hydral/react';
 import { reactive, ScrollArea, type ArcViewModel, type ThreadMeta } from 'agentic-react-chat';
 import { useRef } from 'react';
 
@@ -88,7 +88,7 @@ function DockThreadList(p: { vm: ArcViewModel; metas: readonly ThreadMeta[]; pro
      *  moves it down by the growth of the items above it (`--shift`), with transforms, so that
      *  nothing is laid out again. The distance is to where the item would be unmagnified, so that
      *  items don't chase the pointer as they grow. */
-    function magnify(event: WidgetPointerEvent) {
+    function magnify(event: ElementPointerEvent) {
         const list = listRef.current;
         if (!list) {
             return; // Heads without HTML have no dock effect

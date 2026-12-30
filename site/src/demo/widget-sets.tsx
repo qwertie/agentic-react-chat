@@ -1,5 +1,5 @@
 import {
-    initUi, m, type FullButtonProps, type FullInfoTipProps, type FullModalProps, type FullPopupProps, type Head,
+    initUi, m, type ButtonProps, type InfoTipProps, type ModalProps, type PopupProps, type Head,
     type SwitchProps, type TextAreaProps, type TextBoxProps,
 } from '@loyc/hydral/react';
 import { Button, CheckBox, htmlHead, InfoTip, Modal, Popup, TextArea, TextBox } from '@loyc/hydral-html';
@@ -83,7 +83,7 @@ export function WidgetTheme(p: { set: WidgetSetId; theme: ChatTheme; children: R
 // chat.css resets the HTML head's own look of ARC's buttons, so these add class names (styled in
 // demo.css) rather than a Hydral theme.
 
-function RetroButton(p: FullButtonProps) {
+function RetroButton(p: ButtonProps) {
     return <Button {...p} className={joinClasses(p.className, 'w95-btn')} />;
 }
 
@@ -100,16 +100,16 @@ function RetroSwitch(p: SwitchProps) {
     return <CheckBox {...p} className={joinClasses(p.className, 'w95-check')} />;
 }
 
-function RetroInfoTip(p: FullInfoTipProps) {
+function RetroInfoTip(p: InfoTipProps) {
     return <InfoTip {...p} className={joinClasses(p.className, 'w95-infotip')}
         icon={p.icon ?? <m.Span className="w95-infotip-icon">?</m.Span>} />;
 }
 
-function RetroPopup(p: FullPopupProps) {
+function RetroPopup(p: PopupProps) {
     return <Popup {...p} className={joinClasses(p.className, 'w95-popup')} />;
 }
 
-function RetroModal(p: FullModalProps) {
+function RetroModal(p: ModalProps) {
     return <Modal {...p} className={joinClasses(p.className, 'w95-modal')} />;
 }
 

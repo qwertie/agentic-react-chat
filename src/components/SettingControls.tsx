@@ -1,5 +1,6 @@
 import type {} from '@loyc/hydral-html';
-import { c, e, getNodeText, m } from '@loyc/hydral/react';
+import { getNodeText } from '@loyc/hydral/impl';
+import { c, e, m } from '@loyc/hydral/react';
 import React, { useEffect, useId, useState, type ReactNode } from 'react';
 
 import { cx } from '../styles.js';
@@ -82,8 +83,8 @@ export function SettingSelect<T extends string>(p: SettingSelectProps<T>) {
         <SettingRow {...p} controlId={id}>
             <e.Select id={id} className="arc-select" label={p.label} labelPlacement="none"
                 value={{ get: () => p.value, set: p.onChange }}
-                options={p.options.map(option => option.value)}
-                optionLabel={value => p.options.find(option => option.value === value)?.label ?? value} />
+                list={p.options.map(option => option.value)}
+                getLabel={value => p.options.find(option => option.value === value)?.label ?? value} />
         </SettingRow>
     );
 }

@@ -1,5 +1,6 @@
 import type { Holder } from '@loyc/hydral';
-import { c, computeOverlapSplit, isHtmlHead, type SplitPaneSide } from '@loyc/hydral/react';
+import { computeOverlapSplit } from '@loyc/hydral/impl';
+import { c, isHtmlHead, type SplitPaneSide } from '@loyc/hydral/react';
 import type {} from '@loyc/hydral-html';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 

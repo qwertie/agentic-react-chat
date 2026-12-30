@@ -1,12 +1,13 @@
 import { batch, observable } from '@legendapp/state';
 import { observer } from '@legendapp/state/react';
-import type { AnyComponent, ReactivityAdapter } from '@loyc/hydral/react';
+import type { ReactivityAdapter } from '@loyc/hydral';
+import type { AnyComponent } from '@loyc/hydral/impl';
 
 /** A `ReactivityAdapter` backed by `@legendapp/state`. Install once at app startup:
  *
- *      import { installReactivityAdapter } from 'agentic-react-chat';
+ *      import { setReactivityAdapter } from 'agentic-react-chat';
  *      import { legendReactivityAdapter } from 'agentic-react-chat/legend';
- *      installReactivityAdapter(legendReactivityAdapter);
+ *      setReactivityAdapter(legendReactivityAdapter);
  */
 export const legendReactivityAdapter: ReactivityAdapter = {
     observer: observeComponent,
@@ -31,7 +32,7 @@ export const legendReactivityAdapter: ReactivityAdapter = {
     },
 };
 
-function observeComponent<F extends AnyComponent>(component: F): F;
+function observeComponent<F extends (props: never) => unknown>(component: F): F;
 function observeComponent(component: AnyComponent): AnyComponent {
     return observer((props: object) => component(props as never));
 }

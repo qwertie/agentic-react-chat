@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
-import { initUi, m, wrapBareText, type FullHtmlProps } from '@loyc/hydral/react';
+import { wrapBareText } from '@loyc/hydral/impl';
+import { initUi, m, type HtmlProps } from '@loyc/hydral/react';
 import { htmlHead } from '@loyc/hydral-html';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Lexer } from 'marked';
@@ -909,12 +910,12 @@ describe('MarginNotes', () => {
 
 describe('output across heads', () => {
     it.each([false, true])('Regression_2026_12_native_user_text keeps user messages in text widgets (%s)', decorated => {
-        initUi({ heads: {
+        initUi({ heads: [htmlHead, {
             c: { Div: p => <div className={p.className}>
                 {wrapBareText(p.children, text => <span>{text}</span>)}
             </div> },
             rendersHtml: false,
-        } });
+        }] });
         try {
             const { container } = render(<UserMessageContent text="Hello there"
                 decorations={decorated ? [{ start: 0, end: 5, className: 'marked' }] : undefined} />);
@@ -929,7 +930,7 @@ describe('output across heads', () => {
 
     it('puts a block\'s notes under it, right-aligned, where c.Html renders its fallback', () => {
         const note: MarginNote = { id: 'n1', turnId: 't1', blockKey: 'b0', text: 'Check this', createdAt: 0 };
-        initUi({ heads: [htmlHead, { c: { Html: (p: FullHtmlProps) => p.fallback } }] });
+        initUi({ heads: [htmlHead, { c: { Html: (p: HtmlProps) => p.fallback } }] });
         try {
             const { container } = render(
                 <MarkdownView text={'First paragraph\n\nSecond'} turnId="t1" turnIndex={0} notes={[note]} />);

@@ -1,4 +1,4 @@
-import { c, e, m, type WidgetKeyEvent } from '@loyc/hydral/react';
+import { c, e, m, type ElementKeyEvent } from '@loyc/hydral/react';
 import { ChatConfig, isSendKey, reactive, ThreadTranscript, type ThreadViewModel } from 'agentic-react-chat';
 import { useState, type CSSProperties } from 'react';
 
@@ -146,7 +146,7 @@ const SimplePrompt = reactive(function SimplePrompt(p: { thread: ThreadViewModel
         void thread.send(thread.draftText);
     }
 
-    function handleKeyDown(event: WidgetKeyEvent) {
+    function handleKeyDown(event: ElementKeyEvent) {
         if (isSendKey(event)) {
             event.preventDefault();
             send();

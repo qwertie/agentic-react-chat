@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 
 // ARC renders through the Hydral widget registries, which the HTML head fills
-initUi({ heads: htmlHead });
+initUi({ heads: htmlHead, language: 'en' });
 
 createRoot(document.getElementById('root')!).render(
     <StrictMode>

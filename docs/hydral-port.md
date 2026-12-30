@@ -30,7 +30,7 @@ that there is one copy of `@loyc/hydral`, whose registries are global. Hydral's 
     `chat.css` resets the HTML head's own look of ARC's buttons and flex boxes (the block after
     `.arc-shell *`); check that what you convert still looks the same.
   - Props every widget takes: `className`, `class`, `style` (Hydral's style language), `id`,
-    `title`, `role`, `aria-*`, and the events of `WidgetEvents` (`onClick`, `onPointerDown`,
+    `title`, `role`, `aria-*`, and the events of `ElementEventProps` (`onClick`, `onPointerDown`,
     `onKeyDown`, `onFocus`...; their event objects follow the DOM's). Head-specific attributes go
     in the head's escape hatch, e.g. `htmlDiv={{ ref, 'data-note-id': id, tabIndex: 0 }}` on
     `c.Div`, `htmlButton={...}` on `m.Button`, `htmlSpan` on `m.Span`; import their types with
@@ -54,11 +54,14 @@ that there is one copy of `@loyc/hydral`, whose registries are global. Hydral's 
   `src/components/slot-names.ts`, where the comment there says (from `../config.js`).
 - Translation (`t`) and reactivity (`reactive`, `box`, `makeReactiveState`) come from Hydral
   through `src/translation.ts` and `src/reactivity.ts`; keep importing them from there.
+  Whole heads register translations of their own phrases, which `t` asks after the app's
+  translators. An English-only app should pass `language: 'en'` to `initUi`; otherwise these
+  phrases follow the user's language even where the app has no translations of its other text.
 
 ## Styling on heads without CSS
 
 `chat.css` styles only heads that render HTML. On other heads, such as React Native's, apps install
-`makeChatStyleSheet(theme?)` (`src/chat-sheet.ts`) with `m.installTheme`: the parts of
+`makeChatStyleSheet(theme?)` (`src/chat-sheet.ts`) with `installTheme`: the parts of
 `chat.css` that matter for layout and legibility, in Hydral's style language, selecting widgets by
 the same `arc-*` classes. When you add or change a class in `chat.css` that affects layout (rows
 versus columns, sizes, padding) or legibility (colors, font sizes), make the same change there.
@@ -83,8 +86,8 @@ the aliases of that project (`react-native` → `react-native-web`), or run it o
 emulator (see Hydral's `CONTRIBUTING.md`).
 
 `src/tests/terminal/` does the same on `@loyc/hydral-tui`'s head (the vitest project `terminal`), whose
-`renderForTest` gives the screen as text. That head draws no SVG, so apps give ARC `textIcons`, and it
-rejects containers and `m.Svg` inside `m.Span`.
+`renderForTest` gives the screen as text. That head draws SVG with terminal characters; apps can
+give ARC `textIcons` for icons made of text instead. Containers and SVG can flow inside `m.Span`.
 
 ARC's reactivity needs an adapter that tracks boxes, unlike Hydral's default. So `src/reactivity.ts`
 installs `simpleReactivityAdapter` when ARC loads, unless the app has installed one, and one that the

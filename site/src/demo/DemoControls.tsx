@@ -36,8 +36,8 @@ export const DemoControls = reactive(function DemoControls(p: {
                     className="demo-segments demo-features"
                     label="Features"
                     labelPlacement="none"
-                    options={FEATURES.map(feature => feature.id)}
-                    optionLabel={id => FEATURES.find(feature => feature.id === id)?.label}
+                    list={FEATURES.map(feature => feature.id)}
+                    getLabel={id => FEATURES.find(feature => feature.id === id)?.label}
                     value={{ get: getFeatures, set: setFeatures }}
                 />
             </div>
@@ -53,8 +53,8 @@ export const DemoControls = reactive(function DemoControls(p: {
                 className="demo-segments"
                 label={label}
                 labelPlacement={labelPlacement}
-                options={options.map(option => option.id)}
-                optionLabel={id => options.find(option => option.id === id)?.label}
+                list={options.map(option => option.id)}
+                getLabel={id => options.find(option => option.id === id)?.label}
                 value={{ get: () => p.settings[key], set: value => p.onChange({ [key]: value }) }}
             />
         );

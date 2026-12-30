@@ -22,7 +22,7 @@ export const FolderCombo = reactive(function FolderCombo(p: {
     return (
         <e.ComboBox className="arc-folder-combo" label={t('Working folder')} labelPlacement="none"
             placeholder={t('Working folder')}
-            options={p.browse ? [...folders, BROWSE] : folders}
+            list={p.browse ? [...folders, BROWSE] : folders}
             stringify={folder => (folder === BROWSE ? t('Browse folder...') : folder)}
             value={{ get: () => edited ?? p.value.get(), set: store }}
             onFocus={() => void p.listFolders().then(setFolders)}

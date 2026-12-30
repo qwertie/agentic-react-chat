@@ -1,5 +1,5 @@
 import type { StyleProperties } from '@loyc/hydral/css';
-import { c, isHtmlHead, m, type WidgetEvents, type WidgetFocusEvent } from '@loyc/hydral/react';
+import { c, isHtmlHead, m, type ElementEventProps, type ElementFocusEvent } from '@loyc/hydral/react';
 import type {} from '@loyc/hydral-html';
 import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -473,7 +473,7 @@ function describeHiddenSize(size: HiddenSize): string {
  *  they are mouse events, since after a tap on a touch screen, they stay until the next tap
  *  elsewhere, while pointer events end with the touch; other heads emulate hovering from taps
  *  with pointer events. */
-function makeHoverHandlers(setHovered: (hovered: boolean) => void): Pick<WidgetEvents,
+function makeHoverHandlers(setHovered: (hovered: boolean) => void): Pick<ElementEventProps,
     'onPointerEnter' | 'onPointerLeave'> & { htmlDiv?: { onMouseEnter(): void; onMouseLeave(): void } } {
     return isHtmlHead()
         ? { htmlDiv: { onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false) } }
@@ -481,7 +481,7 @@ function makeHoverHandlers(setHovered: (hovered: boolean) => void): Pick<WidgetE
 }
 
 /** Whether focus is leaving for an element inside the widget that it is leaving (in a DOM). */
-function isFocusStayingInside(event: WidgetFocusEvent): boolean {
+function isFocusStayingInside(event: ElementFocusEvent): boolean {
     const { currentTarget, relatedTarget } = event as Partial<React.FocusEvent>;
     return typeof Node !== 'undefined' && relatedTarget instanceof Node && currentTarget instanceof Node
         && currentTarget.contains(relatedTarget);

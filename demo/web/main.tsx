@@ -13,7 +13,7 @@ import { DemoApp } from './DemoApp.js';
 import { PairingForm } from './PairingForm.js';
 
 // ARC renders through the Hydral widget registries, which the HTML head fills
-initUi({ heads: htmlHead });
+initUi({ heads: htmlHead, language: 'en' });
 
 const TOKEN_KEY = 'arc-demo-token';
 const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${ENGINE_PATH}`;

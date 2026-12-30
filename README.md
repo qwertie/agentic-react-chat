@@ -78,7 +78,7 @@ model that runs entirely in your browser.
   own elements in about two dozen places, in `AgentChat` or in views assembled from its parts.
 - **Pluggable reactivity, theming, storage, tab bars, and translation:** Works with plain React,
   Legend-State (`agentic-react-chat/legend`), or MobX (`agentic-react-chat/mobx`), through
-  Hydral's reactivity adapter (`installReactivityAdapter`); CSS-variable
+  Hydral's reactivity adapter (`setReactivityAdapter`); CSS-variable
   themes (`lightTheme`, `darkTheme`, `autoTheme`); windowed `ThreadStore` with search and rewind;
   `t()` asks the translators you install with `setTranslators()` (any translation system, such as
   Strataq's `t` or `makeTranslator()` over a `TranslationMap`; shared with Hydral), and `setLanguage()` tells plugins
@@ -130,12 +130,12 @@ React Native can't read `chat.css`, so on `@loyc/hydral-native`'s head, install
 `makeChatStyleSheet()`, the same layout and colors in Hydral's style language, as a theme:
 
 ```tsx
-import { initUi, m } from '@loyc/hydral/react';
+import { initUi, installTheme } from '@loyc/hydral/react';
 import { nativeHead } from '@loyc/hydral-native';
 import { AgentChat, darkTheme, makeChatStyleSheet } from 'agentic-react-chat';
 
 initUi({ heads: nativeHead });
-m.installTheme(makeChatStyleSheet(darkTheme)); // lightTheme by default
+installTheme(makeChatStyleSheet(darkTheme)); // lightTheme by default
 
 export function App() {
     return <AgentChat provider={provider} />;
@@ -143,8 +143,8 @@ export function App() {
 ```
 
 For a terminal, use `tuiHead` from `@loyc/hydral-tui` in the same way, with
-`makeChatStyleSheet(darkTheme, { isTerminal: true })`, and give the chat icons made of text, since
-terminals can't draw SVG: `<ChatConfig icons={textIcons}>`.
+`makeChatStyleSheet(darkTheme, { isTerminal: true })`. The terminal head draws SVG with terminal
+characters; for icons made of text instead, use `<ChatConfig icons={textIcons}>`.
 
 Pass `lightTheme`, `darkTheme` or your own `ChatTheme`, not `autoTheme`, whose `light-dark()` colors
 need CSS. HTML-only features (previews in iframes, terminals, text selection notes) show fallbacks,

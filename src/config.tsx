@@ -167,7 +167,7 @@ export function useShellProps(p: { theme?: ChatTheme | string; className?: strin
     return makePartProps(themeProps(theme, cx('arc-shell', p.className), p.style));
 }
 
-/** Icons made of text, for a head that cannot draw SVG, such as Hydral's terminal head:
+/** Icons made of text, for compact terminal output or a head that cannot draw SVG:
  *  `<ChatConfig icons={textIcons}>`. */
 export const textIcons: Required<ChatIcons> = {
     sidebarToggle: '☰', bottomTray: '⊥', rightSidebar: '⊣', newChat: '+', picture: '▣', folder: '▤', send: '➤', stop: '■',
