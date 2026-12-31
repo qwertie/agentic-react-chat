@@ -149,12 +149,14 @@ describe('decomposeTurns', () => {
 
     it('offers to retry only the last failed turn, and marks only it as streaming', () => {
         const turns = [
-            makeTurn('a1', 'assistant', { error: 'boom' }),
-            makeTurn('a2', 'assistant', { error: 'boom', parts: [{ kind: 'text', text: 'x' }] }),
+            makeTurn('a1', 'assistant', { error: 'boom', createdAt: 100 }),
+            makeTurn('a2', 'assistant', { error: 'boom', createdAt: 250, parts: [{ kind: 'text', text: 'x' }] }),
         ];
         const blocks = decomposeTurns({ ...makeContext(turns), isStreaming: true });
         expect(blocks.filter(block => block.kind === 'error').map(block => block.canRetry)).toEqual([false, true]);
         expect(blocks.find(block => block.kind === 'markdown')).toMatchObject({ isStreaming: true });
+        expect(blocks.filter(block => block.kind === 'turn-end').map(block => block.streamingSince))
+            .toEqual([undefined, 250]);
     });
 
     it('reuses the blocks of each turn whose inputs did not change', () => {

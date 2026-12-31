@@ -41,6 +41,8 @@ export interface ToolCallRecord {
     result?: ToolCallResult;
     /** Set while the tool is still running. */
     running?: boolean;
+    /** Raw argument JSON streamed so far while the model is still writing the call (absent once it starts). */
+    streamingArgs?: string;
     /** The subagent this call started or resumed, if any. */
     agent?: SubagentRecord;
 }
@@ -409,6 +411,9 @@ export type InferenceEvent =
     | { kind: 'reasoning'; text: string }
     /** Ends a stretch of reasoning (a finished thought), when the provider can tell. */
     | { kind: 'reasoning_end' }
+    /** Incremental tool-call progress before `tool_call`: `name` is the full name so far, and
+     *  `argumentsDelta` is a newly streamed JSON fragment to append. */
+    | { kind: 'tool_delta'; id: string; name?: string; argumentsDelta?: string }
     | { kind: 'tool_call'; id: string; name: string; arguments: Record<string, unknown> }
     | { kind: 'done'; metrics: TurnMetrics; finish: 'stop' | 'length' | 'tool_calls' | 'cancel' };
 
@@ -519,7 +524,7 @@ export type AgentEvent = AgentEventBody & {
 };
 
 type AgentEventBody =
-    | Extract<InferenceEvent, { kind: 'content' | 'reasoning' | 'reasoning_end' }>
+    | Extract<InferenceEvent, { kind: 'content' | 'reasoning' | 'reasoning_end' | 'tool_delta' }>
     | { kind: 'tool_start'; id: string; name: string; arguments: Record<string, unknown> }
     | { kind: 'tool_end'; id: string; result: ToolCallResult }
     /** Withdraws a started tool call that will never run because its response broke off. */

@@ -1042,6 +1042,33 @@ describe('ToolCallCard', () => {
 
         expect(screen.getByTestId('custom-tool-body')).toHaveTextContent('Custom: custom_tool');
     });
+
+    it('shows live streaming progress collapsed by default, and raw streamed args when expanded', () => {
+        const record: ToolCallRecord = {
+            id: 'tc4',
+            name: 'write',
+            arguments: {},
+            streamingArgs: '{"path":"horse.html","content":"<svg/>"}',
+        };
+        const renderCard = vi.fn(() => <div>Custom</div>);
+        const { container, rerender } = render(<ToolCallCard record={record} renderCard={renderCard} />);
+
+        expect(container.querySelector('.arc-collapsed-line')).toHaveTextContent('write');
+        expect(container.querySelector('.arc-tool-status-streaming')).toHaveTextContent('Preparing');
+        expect(container.querySelector('.arc-tool-snippet')).toHaveTextContent('40 chars');
+        expect(measureToolSize(record)).toEqual({ chars: 40, barChars: 40 });
+        expect(renderCard).not.toHaveBeenCalled();
+
+        hoverBlock(container);
+        fireEvent.click(screen.getByRole('button', { name: 'Expand block' }));
+        expect(container.querySelector('.arc-tool-args')).toHaveTextContent('{"path":"horse.html","content":"<svg/>"}');
+        expect(renderCard).not.toHaveBeenCalled();
+
+        const big = { ...record, streamingArgs: 'x'.repeat(2048) };
+        rerender(<ToolCallCard record={big} defaultCollapsed renderCard={renderCard} />);
+        expect(container.querySelector('.arc-tool-args')).toHaveTextContent('x'.repeat(2048));
+        expect(measureToolSize(big)).toEqual({ chars: 2048, barChars: 2048 });
+    });
 });
 
 describe('measureToolSize & sumHiddenSizes', () => {

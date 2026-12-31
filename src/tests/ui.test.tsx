@@ -399,6 +399,113 @@ describe('AgentChat end-to-end UI', () => {
         expect(container.querySelector('.arc-list-block-work .arc-collapsed-line')).toHaveTextContent(/^Worked for awhile$/);
     });
 
+    it('shows a timed progress indicator while streaming, and keeps an expanded in-progress tool open when done', async () => {
+        let releasePrefill!: () => void;
+        let releaseTool!: () => void;
+        const waitPrefill = new Promise<void>(resolve => { releasePrefill = resolve; });
+        const waitTool = new Promise<void>(resolve => { releaseTool = resolve; });
+        let round = 0;
+        const provider: InferenceProvider = {
+            id: 'slow-writer',
+            async *streamChat() {
+                if (round++ === 0) {
+                    await waitPrefill;
+                    yield { kind: 'reasoning', text: 'Planning horse.' };
+                    yield { kind: 'content', text: 'Writing file now.' };
+                    yield { kind: 'tool_delta', id: 'w1', name: 'write', argumentsDelta: '{"path":"horse.html",' };
+                    yield { kind: 'tool_delta', id: 'w1', argumentsDelta: '"content":"<html/>"}' };
+                    await waitTool;
+                    yield { kind: 'tool_call', id: 'w1', name: 'write', arguments: { path: 'horse.html', content: '<html/>' } };
+                    yield { kind: 'done', finish: 'tool_calls', metrics: {} };
+                } else {
+                    yield { kind: 'content', text: 'All done.' };
+                    yield { kind: 'done', finish: 'stop', metrics: {} };
+                }
+            },
+        };
+        const writePlugin: ToolPlugin = {
+            id: 'writer',
+            tools: [{
+                name: 'write',
+                description: 'Write a file',
+                parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } } },
+                execute: async args => ({ ok: true, text: `wrote ${String(args.path)}` }),
+            }],
+        };
+        const vm = await startVm({ provider, plugins: [writePlugin], store: makeMemoryStore(), autoTitle: false });
+        const { container } = render(<AgentChat vm={vm} />);
+
+        const sendPromise = vm.active!.send('draw a horse');
+        // Before the first token arrives, the turn still shows a working progress indicator
+        await waitFor(() => expect(container.querySelector('.arc-turn-status.arc-working')).toHaveTextContent(/^Working\.\.\./));
+
+        // While the tool call is streaming, it appears collapsed by default with Preparing status
+        releasePrefill();
+        await waitFor(() => expect(container.querySelector('.arc-tool-status-streaming')).toHaveTextContent('Preparing'));
+        expect(container.querySelector('.arc-tool-args')).toBeNull();
+
+        // User expands the in-progress tool call and sees the streamed arguments live
+        const toolBlock = container.querySelector('.arc-tool-card')!;
+        fireEvent.mouseEnter(toolBlock);
+        fireEvent.click(within(toolBlock as HTMLElement).getByRole('button', { name: 'Expand block' }));
+        expect(container.querySelector('.arc-tool-args')).toHaveTextContent('{"path":"horse.html","content":"<html/>"}');
+
+        // Once the tool and turn finish, the progress indicator disappears and the tool stays expanded
+        releaseTool();
+        await act(() => sendPromise);
+        expect(container.querySelector('.arc-turn-status')).toBeNull();
+        expect(container.querySelector('.arc-tool-result')).toHaveTextContent('wrote horse.html');
+    });
+
+    it('ticks elapsed time while working and shows "Waiting for your answer" on a blocking question', async () => {
+        vi.useFakeTimers();
+        try {
+            let askRound = 0;
+            const provider: InferenceProvider = {
+                id: 'asker',
+                async *streamChat() {
+                    if (askRound++ === 0) {
+                        await new Promise(resolve => setTimeout(resolve, 2500));
+                        yield {
+                            kind: 'tool_call', id: 'q1', name: 'ask_user',
+                            arguments: { question: 'Color?', options: ['Red', 'Blue'] },
+                        };
+                        yield { kind: 'done', finish: 'tool_calls', metrics: {} };
+                    } else {
+                        yield { kind: 'content', text: 'Noted.' };
+                        yield { kind: 'done', finish: 'stop', metrics: {} };
+                    }
+                },
+            };
+            const vm = await startVm({
+                provider, plugins: [makeQuestionPlugin()], store: makeMemoryStore(), autoTitle: false,
+            });
+            const { container } = render(<AgentChat vm={vm} />);
+
+            const sendPromise = vm.active!.send('paint');
+            await act(async () => {
+                await Promise.resolve();
+            });
+            expect(container.querySelector('.arc-turn-status.arc-working')).toHaveTextContent('Working...');
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(2000);
+            });
+            expect(container.querySelector('.arc-turn-status.arc-working')).toHaveTextContent('Working... 2s');
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(500);
+            });
+            expect(container.querySelector('.arc-turn-status.arc-waiting')).toHaveTextContent('Waiting for your answer');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Red' }));
+            await act(() => sendPromise);
+            expect(container.querySelector('.arc-turn-status')).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('offers a model picker and marks model handoffs in the conversation', async () => {
         const provider: InferenceProvider = {
             ...makeMockProvider(),

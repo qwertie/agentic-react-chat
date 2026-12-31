@@ -505,6 +505,7 @@ function makeTranslator() {
     const streamingAgents = new Set<string>();
     // The main agent's turn in progress
     const thinkingBlocks = new Set<string>();
+    const streamingTools = new Map<string, string>();
     const unfinishedTools = new Set<string>();
     let usage: ResponseUsage | undefined;
     /** Whether the next message that Claude Code makes up is the summary of a compaction. */
@@ -522,16 +523,33 @@ function makeTranslator() {
             if (agentId) {
                 streamingAgents.add(agentId);
             }
-            if (event.type === 'content_block_start' && event.content_block.type === 'thinking') {
-                thinkingBlocks.add(`${agentId}:${event.index}`);
+            if (event.type === 'content_block_start') {
+                const blockKey = `${agentId}:${event.index}`;
+                const block = event.content_block;
+                if (block.type === 'thinking') {
+                    thinkingBlocks.add(blockKey);
+                } else if (block.type === 'tool_use' || block.type === 'mcp_tool_use'
+                    || block.type === 'server_tool_use') {
+                    streamingTools.set(blockKey, block.id);
+                    yield { event: { kind: 'tool_delta', id: block.id, name: stripToolPrefix(block.name), ...agent } };
+                }
             } else if (event.type === 'content_block_delta') {
                 if (event.delta.type === 'text_delta') {
                     yield { event: { kind: 'content', text: event.delta.text, ...agent } };
                 } else if (event.delta.type === 'thinking_delta') {
                     yield { event: { kind: 'reasoning', text: event.delta.thinking, ...agent } };
+                } else if (event.delta.type === 'input_json_delta' && event.delta.partial_json) {
+                    const id = streamingTools.get(`${agentId}:${event.index}`);
+                    if (id) {
+                        yield { event: { kind: 'tool_delta', id, argumentsDelta: event.delta.partial_json, ...agent } };
+                    }
                 }
-            } else if (event.type === 'content_block_stop' && thinkingBlocks.delete(`${agentId}:${event.index}`)) {
-                yield { event: { kind: 'reasoning_end', ...agent } };
+            } else if (event.type === 'content_block_stop') {
+                const blockKey = `${agentId}:${event.index}`;
+                streamingTools.delete(blockKey);
+                if (thinkingBlocks.delete(blockKey)) {
+                    yield { event: { kind: 'reasoning_end', ...agent } };
+                }
             }
         } else if (message.type === 'assistant') {
             if (agentId) {
@@ -627,6 +645,7 @@ function makeTranslator() {
             yield { end: { unfinished: [...unfinishedTools], error } };
             unfinishedTools.clear();
             thinkingBlocks.clear();
+            streamingTools.clear();
             usage = undefined;
         }
     }

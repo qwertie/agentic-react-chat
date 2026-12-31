@@ -20,9 +20,27 @@ export function recordAgentEvent(turn: ChatTurn, event: AgentEvent, isNewStep = 
         } else {
             recordPart(turn, { kind, text: event.text });
         }
+    } else if (event.kind === 'tool_delta') {
+        const { id, name, argumentsDelta = '' } = event;
+        if (hasStreamingTool(turn, id)) {
+            turn.parts = mapToolCalls(turn.parts, call => (call.id === id && call.streamingArgs !== undefined
+                ? { ...call, ...name && { name }, streamingArgs: call.streamingArgs + argumentsDelta }
+                : call));
+        } else {
+            recordPart(turn, {
+                kind: 'tool',
+                call: { id, name: name ?? '', arguments: {}, streamingArgs: argumentsDelta },
+            });
+        }
     } else if (event.kind === 'tool_start') {
-        const { id, name, arguments: args } = event;
-        recordPart(turn, { kind: 'tool', call: { id, name, arguments: args, running: true } });
+        const call = { id: event.id, name: event.name, arguments: event.arguments, running: true };
+        if (hasStreamingTool(turn, event.id)) {
+            turn.parts = mapToolCalls(turn.parts, item => (
+                item.id === event.id && item.streamingArgs !== undefined ? call : item
+            ));
+        } else {
+            recordPart(turn, { kind: 'tool', call });
+        }
     } else if (event.kind === 'tool_end') {
         turn.parts = mapToolCalls(turn.parts, call => (
             call.id === event.id ? { ...call, running: false, result: event.result } : call
@@ -45,10 +63,13 @@ export function recordPart(turn: ChatTurn, part: TurnPart): void {
     turn.parts = [...turn.parts, { ...part, at: Date.now() }];
 }
 
-/** Ends the tool calls of a finished `turn` (in place) that never reported a result, and removes a
- *  compaction that didn't finish. */
+/** Ends the tool calls of a finished `turn` (in place) that never reported a result, and removes
+ *  compactions or streamed tool calls that didn't finish. */
 export function finishRunningParts(turn: ChatTurn): void {
-    const parts = turn.parts.filter(part => part.kind !== 'compaction' || !part.running);
+    const parts = turn.parts.filter(part => (
+        !(part.kind === 'compaction' && part.running)
+        && !(part.kind === 'tool' && part.call.streamingArgs !== undefined)
+    ));
     turn.parts = mapToolCalls(parts, call => (call.running
         ? { ...call, running: false, result: call.result ?? { ok: false, text: t('Ended without a result.') } }
         : call));
@@ -117,4 +138,8 @@ function isDecodeTimed(metrics: TurnMetrics): boolean {
 
 function addIfDefined(a: number | undefined, b: number | undefined): number | undefined {
     return a === undefined ? b : a + (b ?? 0);
+}
+
+function hasStreamingTool(turn: ChatTurn, id: string): boolean {
+    return turn.parts.some(part => part.kind === 'tool' && part.call.id === id && part.call.streamingArgs !== undefined);
 }

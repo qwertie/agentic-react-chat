@@ -96,7 +96,9 @@ function getComponentRules(): StyleSheet {
             backgroundColor: v('surface-subtle'),
         },
         '.arc-thread-status, .arc-thread-hotkey': { fontSize: '0.79em', fontWeight: 500, color: v('text-muted') },
-        '.arc-thread-status.arc-working': { color: v('accent') },
+        '.arc-thread-status.arc-working, .arc-turn-status.arc-working, .arc-tool-status-streaming': {
+            color: v('accent'),
+        },
         '.arc-thread-status.arc-waiting': { color: v('text') },
         '.arc-thread-status.arc-question': { color: v('question') },
         '.arc-thread-status.arc-done': { color: v('ok') },

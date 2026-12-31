@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { recordAgentEvent, recordPart } from '../core/turn-recording.js';
+import { finishRunningParts, recordAgentEvent, recordPart } from '../core/turn-recording.js';
 import { makeApiHarness } from '../harnesses/api-harness.js';
 import { getTextOffsets, getToolCalls, getTurnReasoning, getTurnText, mapToolCalls } from '../turns.js';
 import type { AgentEvent, ChatTurn, ProviderMessage, ToolExecutionContext } from '../types.js';
@@ -39,6 +39,36 @@ describe('recordAgentEvent', () => {
         expect(mapToolCalls(turn.parts, call => call)).toBe(turn.parts);
         expect(before).toHaveLength(3);
     });
+
+    it('accumulates tool_delta args, replaces in place on tool_start, and strips unfinished deltas on finish', () => {
+        const turn = record([
+            { kind: 'tool_delta', id: 'w1', name: 'write', argumentsDelta: '{"path":"a.txt",' },
+            { kind: 'tool_delta', id: 'w1', argumentsDelta: '"content":"hi"}' },
+            { kind: 'tool_delta', id: 'w2', name: 'edit', argumentsDelta: '{"path":' },
+        ]);
+        const startedAt = turn.parts[0].at;
+        expect(getToolCalls(turn)).toEqual([
+            { id: 'w1', name: 'write', arguments: {}, streamingArgs: '{"path":"a.txt","content":"hi"}' },
+            { id: 'w2', name: 'edit', arguments: {}, streamingArgs: '{"path":' },
+        ]);
+
+        recordAgentEvent(turn, { kind: 'tool_start', id: 'w1', name: 'write', arguments: { path: 'a.txt', content: 'hi' } });
+        expect(turn.parts[0].at).toBe(startedAt);
+        expect(getToolCalls(turn)[0]).toEqual({
+            id: 'w1', name: 'write', arguments: { path: 'a.txt', content: 'hi' }, running: true,
+        });
+
+        finishRunningParts(turn);
+        expect(getToolCalls(turn)).toEqual([{
+            id: 'w1', name: 'write', arguments: { path: 'a.txt', content: 'hi' }, running: false,
+            result: { ok: false, text: 'Ended without a result.' },
+        }]);
+
+        // A later tool call with a repeated fallback id appends instead of overwriting an earlier call
+        recordAgentEvent(turn, { kind: 'tool_delta', id: 'w1', name: 'write', argumentsDelta: '{"path":"b.txt"}' });
+        expect(getToolCalls(turn)).toHaveLength(2);
+        expect(getToolCalls(turn)[1]).toMatchObject({ id: 'w1', streamingArgs: '{"path":"b.txt"}' });
+    });
 });
 
 describe('makeApiHarness', () => {
@@ -76,6 +106,37 @@ describe('makeApiHarness', () => {
             { role: 'assistant', content: 'New\n\nNewer' },
             { role: 'user', content: 'More' },
         ]);
+    });
+
+    it('discards half-streamed tool calls when a stream errors or is aborted', async () => {
+        const runWith = async (mode: 'abort' | 'error') => {
+            const controller = new AbortController();
+            const harness = makeApiHarness({
+                id: 'test',
+                async *streamChat() {
+                    yield { kind: 'tool_delta', id: 'w1', name: 'write', argumentsDelta: '{"path":"a.html"}' };
+                    if (mode === 'abort') {
+                        controller.abort();
+                        yield { kind: 'done', finish: 'cancel', metrics: {} };
+                    } else {
+                        throw new Error('stream dropped');
+                    }
+                },
+            });
+            const session = harness.openSession({ threadId: 't', systemPrompt: '', tools: [] });
+            const context = { threadId: 't', turnId: 'new', signal: controller.signal } as ToolExecutionContext;
+            const events: AgentEvent[] = [];
+            try {
+                for await (const event of session.run({ history: [makeTextTurn('user', 'Go')], context })) {
+                    events.push(event);
+                }
+            } catch {
+                // Expected for the error case
+            }
+            return events;
+        };
+        expect(await runWith('abort')).toContainEqual({ kind: 'tool_discard', id: 'w1' });
+        expect(await runWith('error')).toContainEqual({ kind: 'tool_discard', id: 'w1' });
     });
 
     async function getSentMessages(history: readonly ChatTurn[]) {

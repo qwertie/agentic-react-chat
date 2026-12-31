@@ -79,6 +79,30 @@ describe('getTurnChange', () => {
         expect(getTurnChange(old, next)).toEqual({ keep: 1, append: ' world', parts: [] });
     });
 
+    it('sends just the streamed tool arguments that were added', () => {
+        const args = {};
+        const old: ChatTurn = {
+            id: 'a1', role: 'assistant', createdAt: 1,
+            parts: [{ kind: 'tool', at: 2, call: { id: 'w1', name: 'write', arguments: args, streamingArgs: '{"path":' } }],
+        };
+        const next: ChatTurn = {
+            ...old,
+            parts: [{ kind: 'tool', at: 2, call: { id: 'w1', name: 'write', arguments: args, streamingArgs: '{"path":"a"}' } }],
+        };
+        const change = getTurnChange(old, next);
+        expect(change).toEqual({ keep: 1, append: '"a"}', parts: [] });
+        expect(applyTurnChange(old, JSON.parse(JSON.stringify(change)))).toEqual(next);
+
+        // If `arguments` also changes, it sends the whole part rather than losing the argument change
+        const replaced: ChatTurn = {
+            ...old,
+            parts: [{ kind: 'tool', at: 2, call: {
+                id: 'w1', name: 'write', arguments: { path: 'a' }, streamingArgs: '{"path":"a"}',
+            } }],
+        };
+        expect(applyTurnChange(old, JSON.parse(JSON.stringify(getTurnChange(old, replaced))))).toEqual(replaced);
+    });
+
     it.each<[string, (turn: ChatTurn) => ChatTurn]>([
         ['nothing', turn => turn],
         ['a new part', turn => ({ ...turn, parts: [...turn.parts, { kind: 'reasoning', text: 'Hm' }] })],

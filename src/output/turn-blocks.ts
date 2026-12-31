@@ -64,8 +64,12 @@ export interface TurnBlockKinds {
     /** The turn's non-fatal notice (`ChatTurn.notice`). */
     notice: NoFields;
     error: { canRetry: boolean };
-    /** Ends an assistant turn: its time, token counts and output plugins' extras. */
-    'turn-end': NoFields;
+    /** Ends an assistant turn: a live progress status while streaming, or its time, token counts
+     *  and output plugins' extras once done. */
+    'turn-end': {
+        /** Unix ms when the turn started streaming, while it is still in progress. */
+        streamingSince?: number;
+    };
 }
 
 /** A block of a conversation's transcript, made from a turn by `decomposeTurn` (or by an app's
@@ -206,7 +210,12 @@ export function decomposeTurn(turn: ChatTurn, index: number, context: TurnDecomp
         if (turn.error) {
             blocks.push({ ...base, key: `${turn.id}:error`, kind: 'error', canRetry: context.canRetry && isLast });
         }
-        blocks.push({ ...base, key: `${turn.id}:end`, kind: 'turn-end' });
+        blocks.push({
+            ...base,
+            key: `${turn.id}:end`,
+            kind: 'turn-end',
+            ...isStreaming && { streamingSince: turn.createdAt },
+        });
         return blocks;
 
         function decomposePart(part: TurnPart, i: number): TurnBlock {

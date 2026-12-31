@@ -161,6 +161,7 @@ function makeApiSession(
                 let content = '';
                 let reasoning = '';
                 const toolCalls: WireToolCall[] = [];
+                const streamingTools = new Set<string>();
                 let finish = 'stop';
                 let reportedTokens: number | undefined;
                 try {
@@ -175,6 +176,7 @@ function makeApiSession(
                     });
                     for await (const event of stream) {
                         if (event.kind === 'tool_call') {
+                            streamingTools.delete(event.id);
                             const call = { id: event.id, name: event.name, arguments: event.arguments };
                             toolCalls.push(call);
                             yield { kind: 'tool_start', ...call };
@@ -187,6 +189,8 @@ function makeApiSession(
                                 content += event.text;
                             } else if (event.kind === 'reasoning') {
                                 reasoning += event.text;
+                            } else if (event.kind === 'tool_delta') {
+                                streamingTools.add(event.id);
                             }
                             yield event;
                         }
@@ -197,7 +201,7 @@ function makeApiSession(
                 } catch (error) {
                     // Providers may throw on abort, which stops the run like a cancelled response.
                     if (!signal.aborted) {
-                        const hasOutput = content || reasoning || toolCalls.length > 0;
+                        const hasOutput = content || reasoning || toolCalls.length > 0 || streamingTools.size > 0;
                         if (!hasOutput && isContextOverflow(error) && canCompact()) {
                             // The window is smaller, or the messages are longer, than was thought
                             yield* compact(error);
@@ -207,11 +211,14 @@ function makeApiSession(
                         if (content || reasoning) {
                             push(makeAssistantWireMessage(content, reasoning, []));
                         }
-                        for (const call of toolCalls) {
-                            yield { kind: 'tool_discard', id: call.id };
+                        for (const id of [...streamingTools, ...toolCalls.map(call => call.id)]) {
+                            yield { kind: 'tool_discard', id };
                         }
                         throw error;
                     }
+                }
+                for (const id of streamingTools) {
+                    yield { kind: 'tool_discard', id };
                 }
 
                 const cancelled = finish === 'cancel';

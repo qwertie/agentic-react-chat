@@ -118,7 +118,7 @@ export function makeOpenAIProvider(options: OpenAIProviderOptions): InferencePro
                     if (delta.tool_calls && delta.tool_calls.length > 0) {
                         firstTokenTime ??= performance.now();
                         streamedChunks += 1;
-                        accumulateToolCalls(pendingTools, delta.tool_calls);
+                        yield* accumulateToolCalls(pendingTools, delta.tool_calls);
                     }
                 }
             } catch (err) {
@@ -299,10 +299,10 @@ function convertMessageToOpenAI(msg: ProviderMessage): OpenAIMessageWire {
     return wire;
 }
 
-function accumulateToolCalls(
+function* accumulateToolCalls(
     pendingTools: Map<number, PendingToolCall>,
     deltas: readonly OpenAIStreamToolCallDelta[],
-) {
+): Generator<InferenceEvent> {
     for (const delta of deltas) {
         const idx = delta.index ?? 0;
         let existing = pendingTools.get(idx);
@@ -310,14 +310,21 @@ function accumulateToolCalls(
             existing = { id: '', name: '', argsText: '' };
             pendingTools.set(idx, existing);
         }
-        if (delta.id) {
+        if (delta.id && !existing.id) {
             existing.id = delta.id;
         }
-        if (delta.function?.name) {
-            existing.name += delta.function.name;
-        }
-        if (delta.function?.arguments) {
-            existing.argsText += delta.function.arguments;
+        const nameDelta = delta.function?.name || '';
+        const argumentsDelta = delta.function?.arguments || '';
+        existing.name += nameDelta;
+        existing.argsText += argumentsDelta;
+        if (delta.id || nameDelta || argumentsDelta) {
+            existing.id ||= `call_${idx}`;
+            yield {
+                kind: 'tool_delta',
+                id: existing.id,
+                ...nameDelta && { name: existing.name },
+                ...argumentsDelta && { argumentsDelta },
+            };
         }
     }
 }

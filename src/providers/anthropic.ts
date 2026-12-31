@@ -93,11 +93,13 @@ export function makeAnthropicProvider(options: AnthropicProviderOptions): Infere
                     } else if (eventType === 'content_block_start') {
                         const block = payload.content_block;
                         if (block?.type === 'tool_use' && typeof payload.index === 'number') {
-                            pendingTools.set(payload.index, {
+                            const pending: PendingToolUse = {
                                 id: block.id ?? `toolu_${payload.index}`,
                                 name: block.name ?? '',
                                 argsText: '',
-                            });
+                            };
+                            pendingTools.set(payload.index, pending);
+                            yield { kind: 'tool_delta', id: pending.id, name: pending.name };
                         }
                     } else if (eventType === 'content_block_delta') {
                         const delta = payload.delta;
@@ -127,6 +129,9 @@ export function makeAnthropicProvider(options: AnthropicProviderOptions): Infere
                             const pending = pendingTools.get(payload.index);
                             if (pending) {
                                 pending.argsText += delta.partial_json;
+                                if (delta.partial_json) {
+                                    yield { kind: 'tool_delta', id: pending.id, argumentsDelta: delta.partial_json };
+                                }
                             }
                         }
                     } else if (eventType === 'content_block_stop' && typeof payload.index === 'number') {

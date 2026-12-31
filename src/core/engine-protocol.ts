@@ -88,9 +88,8 @@ export function getTurnChange(old: ChatTurn, next: ChatTurn): TurnChange {
     const firstChange = parts.findIndex((part, i) => part !== oldParts[i]);
     const keep = firstChange < 0 ? parts.length : firstChange;
     const [before, after] = [oldParts[keep], parts[keep]];
-    const append = before && after && 'text' in before && 'text' in after && before.kind === after.kind
-        && before.at === after.at && after.text.startsWith(before.text)
-        ? after.text.slice(before.text.length)
+    const append = before && after && before.kind === after.kind && before.at === after.at
+        ? getAppendedText(before, after)
         : undefined;
     return {
         ...!isSameFields && { fields },
@@ -103,8 +102,28 @@ export function getTurnChange(old: ChatTurn, next: ChatTurn): TurnChange {
 export function applyTurnChange(old: ChatTurn, { fields, keep, append, parts }: TurnChange): ChatTurn {
     const kept = old.parts.slice(0, keep);
     const last = kept.at(-1);
-    if (append !== undefined && last && 'text' in last) {
-        kept[keep - 1] = { ...last, text: last.text + append };
+    if (append !== undefined && last) {
+        if ('text' in last) {
+            kept[keep - 1] = { ...last, text: last.text + append };
+        } else if (last.kind === 'tool' && last.call.streamingArgs !== undefined) {
+            kept[keep - 1] = { ...last, call: { ...last.call, streamingArgs: last.call.streamingArgs + append } };
+        }
     }
     return { ...fields ?? old, parts: [...kept, ...parts] };
+}
+
+function getAppendedText(before: TurnPart, after: TurnPart): string | undefined {
+    if ('text' in before && 'text' in after && after.text.startsWith(before.text)) {
+        return after.text.slice(before.text.length);
+    }
+    if (before.kind === 'tool' && after.kind === 'tool'
+        && before.call.streamingArgs !== undefined && after.call.streamingArgs !== undefined
+        && before.call.id === after.call.id && before.call.name === after.call.name
+        && before.call.arguments === after.call.arguments
+        && before.call.running === after.call.running && before.call.result === after.call.result
+        && before.call.agent === after.call.agent
+        && after.call.streamingArgs.startsWith(before.call.streamingArgs)) {
+        return after.call.streamingArgs.slice(before.call.streamingArgs.length);
+    }
+    return undefined;
 }

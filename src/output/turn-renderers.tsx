@@ -1,6 +1,6 @@
 import { c, m } from '@loyc/hydral/react';
 import type {} from '@loyc/hydral-html';
-import React, { type ReactNode } from 'react';
+import React, { useEffect, useState, type ReactNode } from 'react';
 
 import { Slot } from '../config.js';
 import { makeHtmlPane } from '../core/panes.js';
@@ -188,7 +188,9 @@ export function makeTurnPlugins(): BlockPlugins<TurnBlock, TurnRenderContext> {
                     )}
                 </c.FlexRow>
             ),
-            'turn-end': (block, ctx) => <TurnEnd turn={block.turn} ctx={ctx} />,
+            'turn-end': (block, ctx) => (
+                <TurnEnd turn={block.turn} streamingSince={block.streamingSince} ctx={ctx} />
+            ),
         },
         estimateHeight: estimateTurnBlockHeight,
     };
@@ -242,11 +244,15 @@ function UserTurnView(p: { turn: ChatTurn; ctx: TurnRenderContext }) {
     );
 }
 
-/** The end of an assistant turn: output plugins' extras, then its time and token counts. */
-function TurnEnd(p: { turn: ChatTurn; ctx: TurnRenderContext }) {
-    const { turn, ctx } = p;
+/** The end of an assistant turn: output plugins' extras, then a live progress status while
+ *  streaming or its completion time and token counts once done. */
+function TurnEnd(p: { turn: ChatTurn; streamingSince?: number; ctx: TurnRenderContext }) {
+    const { turn, streamingSince, ctx } = p;
     const tokens = turn.metrics?.outputTokens ?? turn.metrics?.promptTokens;
     const speed = turn.metrics?.tokensPerSecond;
+    const isWaitingForAnswer = streamingSince !== undefined && turn.parts.some(
+        part => part.kind === 'question' && !part.question.async && part.question.status === 'pending',
+    );
     const pluginCtx = {
         openHtmlLink: (link: HtmlFileLink) => openHtmlLink(ctx, link),
         onAnswerQuestion: (id: string, answer: string, options?: string[]) => (
@@ -260,12 +266,36 @@ function TurnEnd(p: { turn: ChatTurn; ctx: TurnRenderContext }) {
             ))}
             <Slot name="turn.agent" context={{ turn }} />
             <c.FlexRow className="arc-turn-footer" gap={10}>
-                <m.Span>{formatTurnTimestamp(turn.completedAt ?? turn.createdAt)}</m.Span>
+                {streamingSince !== undefined ? (
+                    <StreamingStatus since={streamingSince} isWaitingForAnswer={isWaitingForAnswer} />
+                ) : (
+                    <m.Span>{formatTurnTimestamp(turn.completedAt ?? turn.createdAt)}</m.Span>
+                )}
                 {tokens !== undefined && <m.Span>{t('{n} tokens', { n: tokens })}</m.Span>}
                 {speed !== undefined && <m.Span>{t('{s} tok/s', { s: speed.toFixed(1) })}</m.Span>}
             </c.FlexRow>
         </>
     );
+}
+
+/** Shows that the model is working (with elapsed time) or waiting for the user's answer. */
+function StreamingStatus(p: { since: number; isWaitingForAnswer: boolean }) {
+    const [, setTick] = useState(0);
+    useEffect(() => {
+        if (p.isWaitingForAnswer) {
+            return;
+        }
+        const timer = setInterval(() => setTick(n => n + 1), 1000);
+        return () => clearInterval(timer);
+    }, [p.since, p.isWaitingForAnswer]);
+    if (p.isWaitingForAnswer) {
+        return <m.Span className="arc-turn-status arc-waiting" role="status">{t('Waiting for your answer')}</m.Span>;
+    }
+    const elapsed = Math.max(0, Date.now() - p.since);
+    const label = elapsed >= 1000
+        ? t('Working... {time}', { time: formatWorkDuration(elapsed) })
+        : t('Working...');
+    return <m.Span className="arc-turn-status arc-working" role="status">{label}</m.Span>;
 }
 
 /** Links a tool call to the run of the subagent it started, whose conversation it opens in a pane,

@@ -38,7 +38,7 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
 
     const totalSize = useMemo(
         () => measureToolSize(p.record),
-        [p.record.arguments, p.record.result?.estimatedTokens, p.record.result?.text],
+        [p.record.arguments, p.record.streamingArgs, p.record.result?.estimatedTokens, p.record.result?.text],
     );
 
     const status = getToolStatus(p.record);
@@ -81,7 +81,9 @@ export const ToolCallCard = reactive(function ToolCallCard(p: ToolCallCardProps)
             canWordWrap
         >
             <c.Div className="arc-tool-expanded">
-                {p.renderCard ? p.renderCard(p.record) : renderDefaultToolBody(p.record)}
+                {p.renderCard && p.record.streamingArgs === undefined
+                    ? p.renderCard(p.record)
+                    : renderDefaultToolBody(p.record)}
             </c.Div>
         </BlockGutter>
     );
@@ -103,7 +105,10 @@ const CHARS_PER_TOKEN = 4;
 /** Measures a tool call's hidden content: the characters of its JSON arguments and result text,
  *  with bars sized from four characters per token when its result reports a token count. */
 export function measureToolSize(record: ToolCallRecord): HiddenSize {
-    const chars = JSON.stringify(record.arguments).length + (record.result?.text?.length ?? 0);
+    const argsChars = record.streamingArgs !== undefined
+        ? record.streamingArgs.length
+        : JSON.stringify(record.arguments).length;
+    const chars = argsChars + (record.result?.text?.length ?? 0);
     const tokens = record.result?.estimatedTokens;
     return tokens === undefined
         ? { chars, barChars: chars }
@@ -111,7 +116,7 @@ export function measureToolSize(record: ToolCallRecord): HiddenSize {
 }
 
 function renderDefaultToolBody(record: ToolCallRecord): ReactNode {
-    const formattedArgs = formatArguments(record.arguments);
+    const formattedArgs = record.streamingArgs ?? formatArguments(record.arguments);
     return (
         <c.Div className="arc-tool-body">
             {formattedArgs && <Preformatted className="arc-tool-args">{formattedArgs}</Preformatted>}
@@ -144,7 +149,12 @@ function renderDefaultToolBody(record: ToolCallRecord): ReactNode {
     );
 }
 
-function getToolStatus(record: ToolCallRecord): { kind: 'running' | 'ok' | 'error' | 'pending'; label: string } {
+function getToolStatus(
+    record: ToolCallRecord,
+): { kind: 'streaming' | 'running' | 'ok' | 'error' | 'pending'; label: string } {
+    if (record.streamingArgs !== undefined) {
+        return { kind: 'streaming', label: t('Preparing') };
+    }
     if (record.running) {
         return { kind: 'running', label: t('Running') };
     }
@@ -172,6 +182,15 @@ function formatArguments(args: Record<string, unknown>): string {
 }
 
 function buildToolSummary(record: ToolCallRecord): string {
+    if (record.streamingArgs !== undefined) {
+        const len = record.streamingArgs.length;
+        if (len === 0) {
+            return '';
+        }
+        return len >= 1000
+            ? t('{kb} KB', { kb: (len / 1024).toFixed(1) })
+            : t('{n} chars', { n: len });
+    }
     const firstArg = Object.entries(record.arguments)[0];
     const argPreview = firstArg ? `${firstArg[0]}=${stringifyShort(firstArg[1])}` : '';
     const resultLine = record.result?.text

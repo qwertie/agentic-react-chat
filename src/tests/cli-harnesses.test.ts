@@ -97,6 +97,8 @@ describe('ModelCatalog', () => {
 
 describe('makeClaudeCodeHarness', () => {
     it('streams Claude Code\'s turn, serves the chat\'s tools and asks permission in a question', async () => {
+        let releaseAssistant!: () => void;
+        const waitAssistant = new Promise<void>(resolve => { releaseAssistant = resolve; });
         const fake = makeFakeClaude(async function* (userMessage, options) {
             expect(userMessage.message.content).toEqual([{ type: 'text', text: 'List files' }]);
             yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
@@ -105,6 +107,14 @@ describe('makeClaudeCodeHarness', () => {
                 type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Hmm' } } });
             yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
                 type: 'content_block_stop', index: 0 } });
+            yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
+                type: 'content_block_start', index: 1,
+                content_block: { type: 'tool_use', id: 't1', name: 'mcp__arc__probe', input: {} } } });
+            yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
+                type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"x":1}' } } });
+            await waitAssistant;
+            yield sdk({ type: 'stream_event', parent_tool_use_id: null, event: {
+                type: 'content_block_stop', index: 1 } });
             yield sdk({ type: 'assistant', parent_tool_use_id: null, message: {
                 content: [{ type: 'tool_use', id: 't1', name: 'mcp__arc__probe', input: { x: 1 } }],
                 usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100 } } });
@@ -135,6 +145,10 @@ describe('makeClaudeCodeHarness', () => {
             store: makeMemoryStore(), autoTitle: false, plugins: [probe],
         });
         const run = thread.send('List files');
+        await vi.waitFor(() => expect(getToolCalls(thread.turns.at(-1)!)).toEqual([
+            { id: 't1', name: 'probe', arguments: {}, streamingArgs: '{"x":1}' },
+        ]));
+        releaseAssistant();
         await vi.waitFor(() => expect(getQuestions(thread.turns.at(-1)!)).toHaveLength(1));
         const question = getQuestions(thread.turns.at(-1)!)[0];
         expect(question).toMatchObject({ source: 'harness', question: 'Claude wants to run ls', status: 'pending' });

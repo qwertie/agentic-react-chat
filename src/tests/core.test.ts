@@ -90,6 +90,7 @@ describe('makeOpenAIProvider', () => {
             `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'Think ' } }] })}\n\n`,
             `data: ${JSON.stringify({ choices: [{ delta: { reasoning: 'more.' } }] })}\n\n`,
             `data: ${JSON.stringify({ choices: [{ delta: { content: 'Checking file.' } }] })}\n\n`,
+            `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0 }] } }] })}\n\n`,
             `data: ${JSON.stringify({
                 choices: [{
                     delta: {
@@ -208,6 +209,8 @@ describe('makeOpenAIProvider', () => {
             { kind: 'reasoning', text: 'more.' },
             { kind: 'reasoning_end' },
             { kind: 'content', text: 'Checking file.' },
+            { kind: 'tool_delta', id: 'call_1', name: 'read_file', argumentsDelta: '{"pa' },
+            { kind: 'tool_delta', id: 'call_1', argumentsDelta: 'th":"a.txt"}' },
             { kind: 'tool_call', id: 'call_1', name: 'read_file', arguments: { path: 'a.txt' } },
             {
                 kind: 'done',
@@ -377,13 +380,16 @@ describe('makeAnthropicProvider', () => {
             },
         ]);
 
-        expect(events.slice(0, 4)).toEqual([
+        expect(events.slice(0, 7)).toEqual([
             { kind: 'reasoning', text: 'Reasoning step.' },
             { kind: 'reasoning_end' },
             { kind: 'content', text: 'Answer text.' },
+            { kind: 'tool_delta', id: 'toolu_1', name: 'lookup' },
+            { kind: 'tool_delta', id: 'toolu_1', argumentsDelta: '{"q":' },
+            { kind: 'tool_delta', id: 'toolu_1', argumentsDelta: '"cats"}' },
             { kind: 'tool_call', id: 'toolu_1', name: 'lookup', arguments: { q: 'cats' } },
         ]);
-        const done = events[4];
+        const done = events[7];
         expect(done.kind).toBe('done');
         if (done.kind === 'done') {
             expect(done.finish).toBe('tool_calls');
