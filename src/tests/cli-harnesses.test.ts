@@ -665,6 +665,25 @@ describe('makeCodexHarness', () => {
         expect(thread.turns[2].parts).toMatchObject([{ kind: 'compaction' }]);
     });
 
+    it('shows how full the context window is, once Codex tells its size', async () => {
+        const codex = makeFakeCodex();
+        codex.onTurn = async () => {
+            codex.notify('thread/tokenUsage/updated', { tokenUsage: {
+                last: { inputTokens: 20, outputTokens: 7 }, modelContextWindow: 1000 } });
+            codex.notify('turn/completed', { turn: { id: 'turn1', status: 'completed' } });
+        };
+        const thread = await startChat({
+            harnesses: [makeCodexHarness({ connect: () => codex.transport })], store: makeMemoryStore(),
+            autoTitle: false,
+        });
+        expect(thread.contextUsage.maxTokens).toBeUndefined();
+        await thread.send('one');
+        expect(thread.contextUsage).toEqual({ usedTokens: 27, maxTokens: 1000 });
+        // Another model's window may differ
+        thread.setModel('other', 'codex');
+        expect(thread.contextUsage.maxTokens).toBeUndefined();
+    });
+
     it('Bug_2026_12_codexInterrupt uses the response turn id before a started notification', async () => {
         const codex = makeFakeCodex();
         codex.onTurn = async () => {

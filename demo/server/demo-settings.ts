@@ -64,7 +64,10 @@ function guessBilling(baseUrl: string): HarnessBilling {
 
 function makeProvider(id: ApiHarnessId, settings: DemoSettings): InferenceProvider {
     const api = settings[id];
-    const common = { id, apiKey: api.apiKey || undefined, model: api.model, models: 'fetch' as const };
+    const common = {
+        id, apiKey: api.apiKey || undefined, model: api.model, models: 'fetch' as const,
+        capabilities: { maxContext: api.maxContext },
+    };
     return id === 'openai'
         ? makeOpenAIProvider({ ...common, baseUrl: api.baseUrl })
         : makeAnthropicProvider({ ...common, baseUrl: api.baseUrl || 'https://api.anthropic.com' });

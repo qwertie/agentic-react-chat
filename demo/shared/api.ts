@@ -30,6 +30,8 @@ export interface ApiSettings {
     baseUrl: string;
     apiKey: string;
     model: string;
+    /** Fallback context window, in tokens, when the server's model list omits it. */
+    maxContext?: number;
     /** Whether the API harness offers the `spawn_agent` tool. */
     subagents: boolean;
 }

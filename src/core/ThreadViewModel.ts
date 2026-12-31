@@ -326,9 +326,13 @@ export class ThreadViewModel {
 
     /** How full the agent's context window is. */
     get contextUsage(): ContextUsage {
+        const { turns } = this.state;
+        const { harness, model } = this.runSettings;
         return {
-            usedTokens: findContextTokens(this.state.turns) ?? this.meta?.contextTokens ?? 0,
-            maxTokens: this.capabilities.maxContext,
+            usedTokens: findContextTokens(turns) ?? this.meta?.contextTokens ?? 0,
+            maxTokens: this.capabilities.maxContext ?? turns.findLast(turn => (
+                turn.metrics?.maxContext && turn.harness === harness && turn.model === model
+            ))?.metrics?.maxContext,
         };
     }
 

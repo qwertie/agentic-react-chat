@@ -47,6 +47,14 @@ export function makeDemoSettingsTabs(defaultTabs: SettingsTab[], draft: DemoSett
                 <SettingTextField label="Model" value={api.model}
                     hint={!api.model && 'Required: the model to use until you pick another'}
                     onCommit={model => change({ model })} />
+                <SettingTextField label="Context window (tokens)" type="number" value={String(api.maxContext ?? '')}
+                    placeholder="Unknown"
+                    info={'Used when the server\'s model list omits the context window size. '
+                        + 'Lets the agent compact a conversation before it gets too long.'}
+                    onCommit={text => {
+                        const tokens = Number(text);
+                        change({ maxContext: Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined });
+                    }} />
                 <SettingToggle label="Let the agent start subagents" info="Offers it the spawn_agent tool."
                     checked={api.subagents} onChange={subagents => change({ subagents })} />
             </>

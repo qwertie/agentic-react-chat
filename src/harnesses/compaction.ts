@@ -77,7 +77,8 @@ export function fitMessages(messages: readonly ProviderMessage[], maxTokens: num
  *  window. APIs only tell in words. */
 export function isContextOverflow(error: unknown): boolean {
     const text = error instanceof Error ? error.message : String(error);
-    return /context[_ ](length|window|size|limit)|prompt is too long|too many tokens|maximum context/i.test(text);
+    return new RegExp('context[_ ](length|window|size|limit)|maximum context|exceeds (the )?context'
+        + '|(prompt|input) (is )?too long|too many tokens', 'i').test(text);
 }
 
 function cut(text: string, length: number): string {

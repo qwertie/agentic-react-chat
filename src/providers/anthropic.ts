@@ -9,7 +9,7 @@ import type {
     ProviderMessage,
     TurnMetrics,
 } from '../types.js';
-import { fetchJson, joinUrl, listProviderModels, type ProviderModels } from './models.js';
+import { fetchModelList, joinUrl, listProviderModels, type ProviderModels } from './models.js';
 import { readSseEvents } from './sse.js';
 
 const THINKING_BUDGETS = { minimal: 1024, low: 1024, medium: 4096, high: 8192, xhigh: 16384, max: 32768 };
@@ -48,12 +48,10 @@ export function makeAnthropicProvider(options: AnthropicProviderOptions): Infere
             return { modelName: options.model, ...resolved };
         },
         // Without an effort, `buildAnthropicBody` asks for no thinking budget
-        listModels: async signal => (await listProviderModels(options, async () => {
-            const init = { headers: makeHeaders(), signal };
-            const url = joinUrl(options.baseUrl, '/v1/models?limit=1000');
-            const list = await fetchJson<{ data?: { id: string; display_name?: string }[] }>(fetchFn, url, init);
-            return (list.data ?? []).map(({ id, display_name: name }) => ({ id, name }));
-        })).map((model): ModelInfo => ({ defaultEffort: 'none', ...model })),
+        listModels: async signal => (await listProviderModels(options, () => (
+            fetchModelList(fetchFn, joinUrl(options.baseUrl, '/v1/models?limit=1000'),
+                { headers: makeHeaders(), signal })
+        ))).map((model): ModelInfo => ({ defaultEffort: 'none', ...model })),
         async *streamChat(request: InferenceRequest): AsyncIterable<InferenceEvent> {
             const headers = makeHeaders();
             const body = buildAnthropicBody(options, request);
@@ -88,7 +86,9 @@ export function makeAnthropicProvider(options: AnthropicProviderOptions): Infere
                     }
                     const eventType = payload.type ?? frame.event;
 
-                    if (eventType === 'message_start') {
+                    if (eventType === 'error') {
+                        throw new Error(`Anthropic request failed: ${JSON.stringify(payload.error)}`);
+                    } else if (eventType === 'message_start') {
                         applyAnthropicUsage(metrics, payload.message?.usage);
                     } else if (eventType === 'content_block_start') {
                         const block = payload.content_block;
@@ -232,6 +232,8 @@ interface AnthropicEventPayload {
         stop_reason?: string | null;
     };
     usage?: AnthropicUsageWire;
+    /** Why the server gave up after the response began (in an `error` event). */
+    error?: unknown;
 }
 
 function buildAnthropicBody(options: AnthropicProviderOptions, request: InferenceRequest): Record<string, unknown> {
@@ -405,7 +407,7 @@ function resolveAnthropicFinish(
     if (stopReason === 'tool_use' || hasToolCalls) {
         return 'tool_calls';
     }
-    if (stopReason === 'max_tokens') {
+    if (stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded') {
         return 'length';
     }
     return 'stop';

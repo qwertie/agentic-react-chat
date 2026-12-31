@@ -116,6 +116,8 @@ export interface TurnMetrics {
     decodeMs?: number;
     /** On a `ChatTurn`, the context size after it: the last response's prompt plus output. */
     contextTokens?: number;
+    /** The size of the context window, from harnesses that learn it only as they run (e.g. Codex). */
+    maxContext?: number;
 }
 
 /** A block of a turn: a stretch of text (Markdown) or reasoning, a tool call with its result, a

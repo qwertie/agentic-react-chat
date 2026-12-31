@@ -358,7 +358,7 @@ attachment limits) from that shared code, with one shared component drawing them
 - **Budgets.** A result may take at most 25K tokens, however big the window: a user who enlarges
   the window shouldn't see it fill faster. Claude Code limits its file reads and MCP results to
   25K tokens (Bash output to 30K characters); Codex limits shell and MCP output to 10K tokens.
-  That's all Claude Code and Codex get, since they don't tell ARC the window. `makeApiHarness` knows
+  That's all Claude Code and Codex get, since they don't tell ARC the window in advance. `makeApiHarness` knows
   it from `AgentRunRequest.maxContext` (the model's `ProviderCapabilities.maxContext`, which
   `TurnRunner` passes, including over the remote protocol): a result may take no more than an
   eighth of a window smaller than 200K tokens, nor more than its share of what is left after room
@@ -388,6 +388,11 @@ Claude Code and Codex compact their own conversations. `makeApiHarness` does it 
   window (so any one tool result still fits); or after the server says that a request was too long,
   as ARC may not know the window, or misjudge tokens; or when the user sends `/compact`, which every
   harness supports (`AgentRunRequest.compact`).
+- **The window's size** comes from the server's model list (`models: 'fetch'`; `fetchModelList` knows
+  the names that Anthropic, llama.cpp, vLLM and OpenRouter use) or else from the provider's
+  `capabilities`. If neither tells it, ARC compacts only after an overflow error, and never for a
+  server that silently drops the start of long prompts. Codex tells its window with its token counts
+  (`TurnMetrics.maxContext`), which only the context meter uses.
 - **How:** the request for a summary is the last request plus one message, so a server with a prefix
   cache (e.g. Strata's) has little new to read. If it wouldn't fit, long messages are cut in their
   middle, and then the oldest are left out.

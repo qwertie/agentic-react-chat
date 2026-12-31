@@ -425,6 +425,70 @@ describe('model lists', () => {
         await collectEvents(streaming.streamChat({ messages: [{ role: 'user', content: 'Hi' }], model: 'claude-x' }));
         expect(body.model).toBe('claude-x');
     });
+
+    it('Bug_2026_12_unknownWindow learns context windows from the server, however it names them', async () => {
+        const fetch = makeJsonFetch({ data: [
+            { id: 'llama.cpp', meta: { n_ctx: 1000, n_ctx_train: 9000 } },
+            { id: 'vllm', max_model_len: 2000 },
+            { id: 'openrouter', context_length: 3000 },
+            { id: 'anthropic', max_input_tokens: 4000 },
+            { id: 'invalid-primary', meta: { n_ctx: -1 }, max_model_len: 5000 },
+            { id: 'invalid-window', context_length: -1 },
+            { id: 'unknown', max_input_tokens: null, meta: null },
+        ] });
+        for (const makeProvider of [makeOpenAIProvider, makeAnthropicProvider]) {
+            const provider = makeProvider({
+                baseUrl: 'http://x', model: 'vllm', models: 'fetch', fetch, capabilities: { maxContext: 6000 },
+            });
+            const models = await provider.listModels!();
+            expect(models.map(model => model.capabilities?.maxContext))
+                .toEqual([1000, 2000, 3000, 4000, 5000, undefined, undefined]);
+            // Omitting capabilities lets the provider's fallback apply
+            expect(models.at(-1)!.capabilities).toBeUndefined();
+            const thread = await startChat({ provider, autoTitle: false });
+            expect(thread.capabilities.maxContext).toBe(2000);
+            thread.setModel('unknown');
+            expect(thread.capabilities.maxContext).toBe(6000);
+        }
+    });
+
+    it('assumes that a server with one model uses it whatever the name', async () => {
+        const [only, other] = [{ id: 'only', context_length: 1000 }, { id: 'other', context_length: 2000 }];
+        const findWindow = async (data: object[]) => {
+            const provider = makeOpenAIProvider({
+                baseUrl: 'http://x', model: 'alias', models: 'fetch', fetch: makeJsonFetch({ data }),
+            });
+            return (await provider.listModels!()).find(model => model.isDefault)!.capabilities?.maxContext;
+        };
+        expect(await findWindow([only])).toBe(1000);
+        expect(await findWindow([only, other])).toBeUndefined();
+    });
+});
+
+describe('streams that fail', () => {
+    it('Bug_2026_12_streamError throws errors that arrive after the response began', async () => {
+        const message = 'maximum context length exceeded';
+        const openai = makeOpenAIProvider({ baseUrl: 'http://x', model: 'm', fetch: makeMockFetch([
+            'data: {"choices":[{"delta":{"content":"Hi"}}],"error":null}\n\n',
+            `data: {"error":{"code":400,"message":"${message}"}}\n\n`, 'data: [DONE]\n\n',
+        ]) });
+        const anthropic = makeAnthropicProvider({ baseUrl: 'http://x', model: 'm', fetch: makeMockFetch([
+            `event: error\ndata: {"type":"error","error":{"type":"api_error","message":"${message}"}}\n\n`,
+        ]) });
+        for (const provider of [openai, anthropic]) {
+            await expect(collectEvents(provider.streamChat({ messages: [{ role: 'user', content: 'Hi' }] })))
+                .rejects.toThrow(message);
+        }
+    });
+
+    it('Bug_2026_12_windowExceeded reports a reply cut off by the end of the context window', async () => {
+        const provider = makeAnthropicProvider({ baseUrl: 'http://x', model: 'm', fetch: makeMockFetch([
+            'data: {"type":"message_delta","delta":{"stop_reason":"model_context_window_exceeded"}}\n\n',
+            'data: {"type":"message_stop"}\n\n',
+        ]) });
+        const events = await collectEvents(provider.streamChat({ messages: [{ role: 'user', content: 'Hi' }] }));
+        expect(events.at(-1)).toMatchObject({ kind: 'done', finish: 'length' });
+    });
 });
 
 describe('buildSystemPrompt', () => {

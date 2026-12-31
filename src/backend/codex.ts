@@ -82,7 +82,7 @@ interface CodexParams {
     delta?: string;
     item?: CodexItem;
     turn?: CodexTurn;
-    tokenUsage?: { last: { inputTokens: number; outputTokens: number } };
+    tokenUsage?: { last: { inputTokens: number; outputTokens: number }; modelContextWindow?: number | null };
     willRetry?: boolean;
     error?: { message: string };
     tool?: string;
@@ -492,8 +492,9 @@ function makeNotificationTranslator(handlers: TurnHandlers) {
                 }
             }
         } else if (method === 'thread/tokenUsage/updated' && params.tokenUsage) {
-            const { inputTokens, outputTokens } = params.tokenUsage.last;
-            handlers.emit({ kind: 'metrics', metrics: { promptTokens: inputTokens, outputTokens } });
+            const { last: { inputTokens, outputTokens }, modelContextWindow } = params.tokenUsage;
+            const maxContext = modelContextWindow ?? undefined;
+            handlers.emit({ kind: 'metrics', metrics: { promptTokens: inputTokens, outputTokens, maxContext } });
         } else if (method === 'turn/started' && params.turn) {
             handlers.start?.(params.turn.id);
         } else if (method === 'turn/completed' && params.turn) {

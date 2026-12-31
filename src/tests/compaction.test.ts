@@ -5,6 +5,8 @@ import { ArcViewModel } from '../core/ArcViewModel.js';
 import type { ThreadViewModel } from '../core/ThreadViewModel.js';
 import { fitMessages, getCompactionThreshold, isContextOverflow, SUMMARY_PROMPT } from '../harnesses/compaction.js';
 import { estimateMessageTokens } from '../harnesses/tool-result-limit.js';
+import { makeAnthropicProvider } from '../providers/anthropic.js';
+import { makeOpenAIProvider } from '../providers/openai.js';
 import { makeMemoryStore } from '../store/memory-store.js';
 import { makeMemorySettingsStorage } from '../store/settings-store.js';
 import { getTurnsSinceSummary, getTurnText } from '../turns.js';
@@ -81,6 +83,37 @@ describe('compaction by the API harness', () => {
         }
         expect(thread.turns.map(turn => turn.error)).toEqual(thread.turns.map(() => undefined));
         expect(calls.some(isSummaryRequest)).toBe(true);
+    });
+
+    it.each([
+        ['openai', makeOpenAIProvider], ['anthropic', makeAnthropicProvider],
+    ] as const)('Bug_2026_12_builtInWindow compacts before the window of the %s provider\'s server fills', async (
+        id, makeProvider,
+    ) => {
+        const server = makeHttpServer(id);
+        const thread = await startChat(makeProvider({
+            baseUrl: 'http://x', model: 'm', models: 'fetch', fetch: server.fetch,
+        }));
+        for (let i = 1; i <= 10; i++) {
+            await thread.send(`${LONG}Prompt ${i}`);
+        }
+        expect(thread.turns.some(turn => turn.parts[0]?.kind === 'compaction')).toBe(true);
+        expect(thread.turns.map(turn => turn.error)).toEqual(thread.turns.map(() => undefined));
+        expect(server.countOverflows()).toBe(0);
+    });
+
+    it.each([
+        ['openai', makeOpenAIProvider], ['anthropic', makeAnthropicProvider],
+    ] as const)('Bug_2026_12_streamOverflow compacts after an overflow in the %s stream', async (id, makeProvider) => {
+        // Without `models: 'fetch'`, ARC doesn't know the window
+        const server = makeHttpServer(id);
+        const thread = await startChat(makeProvider({ baseUrl: 'http://x', model: 'm', fetch: server.fetch }));
+        for (let i = 1; i <= 10; i++) {
+            await thread.send(`${LONG}Prompt ${i}`);
+        }
+        expect(server.countOverflows()).toBeGreaterThan(0);
+        expect(thread.turns.some(turn => turn.parts[0]?.kind === 'compaction')).toBe(true);
+        expect(thread.turns.map(turn => turn.error)).toEqual(thread.turns.map(() => undefined));
     });
 
     it('compacts when told to, even as a follow-up, and says so if there is nothing to compact', async () => {
@@ -182,6 +215,10 @@ describe('compaction helpers', () => {
             "This model's maximum context length is 8192 tokens.",
             '{"error":{"code":"context_length_exceeded"}}',
             'the request exceeds the available context size, try increasing it',
+            'prompt (9000 tokens) exceeds the context (8192)',
+            'prompt exceeds context (9000 of 8192)',
+            'Prompt too long',
+            'Input is too long for requested model.',
         ]) {
             expect(isContextOverflow(new Error(text)), text).toBe(true);
         }
@@ -236,6 +273,35 @@ function makeServer(
         },
     };
     return { calls, provider };
+}
+
+/** Fakes the HTTP API of a server with a window of `MAX_CONTEXT`, which its model list tells. It
+ *  reports longer requests within the stream. */
+function makeHttpServer(api: 'openai' | 'anthropic') {
+    let overflows = 0;
+    const fetch: typeof globalThis.fetch = async (_url, init) => {
+        if (!init?.body) {
+            return Response.json({ data: [{ id: 'm',
+                [api === 'openai' ? 'context_length' : 'max_input_tokens']: MAX_CONTEXT }] });
+        }
+        const tokens = Math.ceil(String(init.body).length / 3);
+        const isTooLong = tokens > MAX_CONTEXT;
+        overflows += isTooLong ? 1 : 0;
+        const error = { message: 'prompt is too long' };
+        const events = api === 'openai'
+            ? isTooLong ? [{ error }] : [
+                { choices: [{ delta: { content: 'Reply' }, finish_reason: 'stop' }] },
+                { choices: [], usage: { prompt_tokens: tokens, completion_tokens: 5 } },
+            ]
+            : isTooLong ? [{ type: 'error', error }] : [
+                { type: 'message_start', message: { usage: { input_tokens: tokens } } },
+                { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Reply' } },
+                { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } },
+                { type: 'message_stop' },
+            ];
+        return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''));
+    };
+    return { fetch, countOverflows: () => overflows };
 }
 
 function isSummaryRequest(request: InferenceRequest): boolean {

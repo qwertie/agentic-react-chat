@@ -94,7 +94,7 @@ export interface SettingTextFieldProps extends SettingRowBaseProps {
     value: string;
     /** The input's `type` (default: `text`); `password` hides what is typed, e.g. an API key
      *  (only on HTML heads, for now). */
-    type?: 'text' | 'password' | 'url';
+    type?: 'text' | 'password' | 'url' | 'number';
     placeholder?: string;
     /** Called with the text when the field loses focus or the user presses Enter. */
     onCommit(value: string): void;

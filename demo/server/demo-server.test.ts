@@ -14,10 +14,18 @@ import { WebSocket, type ClientOptions } from 'ws';
 
 import { CLI_HARNESSES, DEFAULT_SETTINGS, ENGINE_PATH, type DemoSettings } from '../shared/api.js';
 import { makeDemoServer, type DemoServer } from './demo-server.js';
+import { listHarnesses } from './demo-settings.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
     await Promise.all(cleanups.splice(0).map(cleanup => cleanup()));
+});
+
+it('uses the context window in the settings of an API whose server doesn\'t tell it', () => {
+    const settings = { ...DEFAULT_SETTINGS, harnesses: ['openai', 'anthropic'],
+        openai: { ...DEFAULT_SETTINGS.openai, maxContext: 32768 } };
+    expect(listHarnesses(settings, []).map(harness => harness.getCapabilities?.().maxContext))
+        .toEqual([32768, undefined]);
 });
 
 describe('demo server', () => {

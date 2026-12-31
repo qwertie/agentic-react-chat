@@ -32,6 +32,20 @@ it('enables a harness alongside the others', () => {
     expect(onExit).toHaveBeenCalledWith(expect.objectContaining({ harnesses: ['claude-code', 'codex', 'anthropic'] }));
 });
 
+it('edits the context window as a number, which may be left out', () => {
+    const onExit = vi.fn();
+    render(<SettingsTab tabId="openai" onExit={onExit} />);
+    const field = screen.getByLabelText('Context window (tokens)');
+    for (const [value, maxContext] of [
+        ['32768', 32768], ['', undefined], ['-5', undefined], ['0.5', undefined],
+    ] as const) {
+        fireEvent.change(field, { target: { value } });
+        fireEvent.blur(field);
+        act(() => window.dispatchEvent(new Event('pagehide')));
+        expect(onExit.mock.lastCall![0].openai.maxContext).toBe(maxContext);
+    }
+});
+
 /** Shows one demo tab with the General tab's notes, editing settings the way `DemoApp` does. */
 function SettingsTab(p: { tabId: string; onExit(settings: DemoSettings): void }) {
     const [settings, setSettings] = useState(DEFAULT_SETTINGS);

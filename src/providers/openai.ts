@@ -6,7 +6,7 @@ import type {
     ProviderMessage,
     TurnMetrics,
 } from '../types.js';
-import { fetchJson, joinUrl, listProviderModels, type ProviderModels } from './models.js';
+import { fetchModelList, joinUrl, listProviderModels, type ProviderModels } from './models.js';
 import { readSseEvents } from './sse.js';
 
 /** Configuration options for `makeOpenAIProvider`. */
@@ -40,12 +40,9 @@ export function makeOpenAIProvider(options: OpenAIProviderOptions): InferencePro
                 : options.capabilities;
             return { modelName: options.model, ...resolved };
         },
-        listModels: signal => listProviderModels(options, async () => {
-            const init = { headers: makeHeaders(), signal };
-            const url = joinUrl(options.baseUrl, '/models');
-            const list = await fetchJson<{ data?: { id: string }[] }>(fetchFn, url, init);
-            return (list.data ?? []).map(({ id }) => ({ id }));
-        }),
+        listModels: signal => listProviderModels(options, () => (
+            fetchModelList(fetchFn, joinUrl(options.baseUrl, '/models'), { headers: makeHeaders(), signal })
+        )),
         async *streamChat(request: InferenceRequest): AsyncIterable<InferenceEvent> {
             const headers = makeHeaders();
             const body = buildOpenAIBody(options, request);
@@ -83,6 +80,9 @@ export function makeOpenAIProvider(options: OpenAIProviderOptions): InferencePro
                     const chunk = parseJsonChunk(raw);
                     if (!chunk) {
                         continue;
+                    }
+                    if (chunk.error) {
+                        throw new Error(`OpenAI request failed: ${JSON.stringify(chunk.error)}`);
                     }
 
                     applyUsageMetrics(metrics, chunk.usage);
@@ -218,6 +218,8 @@ interface OpenAIStreamChunk {
     }[];
     usage?: OpenAIStreamUsage;
     timings?: OpenAIStreamTimings;
+    /** Why the server gave up after the response began. */
+    error?: unknown;
 }
 
 function buildOpenAIBody(options: OpenAIProviderOptions, request: InferenceRequest): Record<string, unknown> {
